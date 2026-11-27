@@ -29,14 +29,20 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.Canvas
 import androidx.compose.material3.Slider
+import androidx.compose.ui.geometry.Offset
+import app.beatcomposer.core.audio.Waveform
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -49,14 +55,23 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.unit.dp
 import app.beatcomposer.core.compose.BeatSnap
 import app.beatcomposer.core.compose.EditTool
+import app.beatcomposer.core.compose.Marker
+import app.beatcomposer.core.compose.MarkerKind
+import app.beatcomposer.core.compose.effectsOf
+import app.beatcomposer.core.compose.multiplierOf
+import app.beatcomposer.core.compose.stageNumberOf
+import app.beatcomposer.core.model.BeatstarChart
+import app.beatcomposer.core.model.Effects
 import app.beatcomposer.core.model.Note
 import app.beatcomposer.core.model.NoteSize
 import app.beatcomposer.core.model.Swipe
 import kotlinx.coroutines.delay
+import app.beatcomposer.core.play.Judgement
 import app.beatcomposer.player.PlayMode
 import app.beatcomposer.player.PlayerViewModel
 import kotlin.math.roundToInt
@@ -82,9 +97,24 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit) 
             override fun drag(laneX: Double, position: Double) = vm.editDrag(laneX, position)
             override fun release() = vm.editRelease()
             override fun tap(laneX: Double, position: Double) = vm.editTap(laneX, position)
+            override fun longPress(laneX: Double, position: Double) = vm.editLongPress(laneX, position)
             override fun cancel() = vm.editCancel()
             override fun scroll(units: Double) = vm.scrollBy(units)
             override fun zoom(factor: Double) = vm.zoomBy(factor)
+        }
+    }
+    // Test and Record, paused: one finger scrolls the track, nothing else. The record view runs
+    // the other way, so the same drag goes the other way in time.
+    val scrollInput = remember(vm) {
+        object : EditInput {
+            override fun press(laneX: Double, position: Double) = false
+            override fun drag(laneX: Double, position: Double) {}
+            override fun release() {}
+            override fun tap(laneX: Double, position: Double) {}
+            override fun longPress(laneX: Double, position: Double) {}
+            override fun cancel() {}
+            override fun scroll(units: Double) = vm.scrollBy(if (vm.mode == PlayMode.Record) -units else units)
+            override fun zoom(factor: Double) {}
         }
     }
     val recording = vm.mode == PlayMode.Record
@@ -108,123 +138,174 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit) 
         while (true) withFrameNanos { vm.onFrame() }
     }
 
-    Column(Modifier.fillMaxSize().background(Palette.background)) {
-        // Header
-        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
-            Column(Modifier.weight(1f)) {
-                Text(vm.loaded?.title ?: vm.loaded?.sourceName ?: "", style = MaterialTheme.typography.titleSmall, maxLines = 1)
-                Text(
-                    "Stage ${playfield.stageAt(vm.songSeconds) + 1} of ${playfield.chart.sections.size.coerceAtLeast(1)}  ·  ${formatTime(vm.songSeconds)} / ${formatTime(vm.lengthSeconds)}",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-            TextButton(onClick = { saveLauncher.launch(vm.saveName) }) { Text("Save") }
-            TextButton(onClick = onExport) { Text("Export") }
-            TextButton(onClick = { showSettings = !showSettings }) { Text(if (showSettings) "Close" else "Settings") }
-        }
+    var topInset by remember { mutableStateOf(0f) }
+    var bottomInset by remember { mutableStateOf(0f) }
 
-        if (showSettings) SettingsPanel(vm)
-
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            PlayfieldCanvas(
-                playfield = playfield,
-                session = null,
-                songSeconds = vm.songSeconds,
-                frame = vm.frame,
-                acceptInput = false,
-                now = vm::now,
-                modifier = Modifier.fillMaxSize(),
-                composeInput = if (live) composeInput else null,
-                grid = if (recording || editing) vm.snap else null,
-                pressedLanes = if (live) vm.pressedLanes else emptySet(),
-                reversed = recording,
-                previewNotes = if (live) vm.previewNotes() else emptyList(),
-                editor = if (editing) vm.editor else null,
-                editInput = if (editing) editInput else null,
-            )
-            vm.message?.let { msg ->
-                Text(
-                    msg,
-                    Modifier.align(Alignment.TopCenter).padding(8.dp).background(Palette.surface).padding(horizontal = 12.dp, vertical = 6.dp),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
-            // Recorded touches that are often late land one grid step late after snapping.
-            // Drawn over the track so the lanes never move when it appears.
-            val late = vm.measuredLatenessMs
-            if (recording && late != null && kotlin.math.abs(late) >= 20) {
+    // The track fills the screen; the header and the controls float over it on see-through panels.
+    Box(Modifier.fillMaxSize().background(Palette.background)) {
+        PlayfieldCanvas(
+            playfield = playfield,
+            // Judgements (and Miss) only in play mode.
+            session = if (vm.mode == PlayMode.Test) vm.session else null,
+            songSeconds = vm.songSeconds,
+            frame = vm.frame,
+            acceptInput = vm.mode == PlayMode.Test && vm.isPlaying,
+            now = vm::now,
+            modifier = Modifier.fillMaxSize(),
+            composeInput = if (live) composeInput else null,
+            grid = if (recording || editing) vm.snap else null,
+            pressedLanes = if (live) vm.pressedLanes else emptySet(),
+            reversed = recording,
+            previewNotes = if (live) vm.previewNotes() else emptyList(),
+            editor = if (editing) vm.editor else null,
+            editInput = when {
+                editing -> editInput
+                !vm.isPlaying -> scrollInput
+                else -> null
+            },
+            topInset = topInset,
+            bottomInset = bottomInset,
+        )
+        Column(Modifier.fillMaxSize()) {
+            // Header (and settings when open). Only the header row's height counts for the track,
+            // so opening the settings does not move the hit line.
+            Column(Modifier.fillMaxWidth().background(PANEL).blockTouches()) {
                 Row(
-                    Modifier.align(Alignment.TopCenter).padding(top = 44.dp, start = 8.dp, end = 8.dp)
-                        .background(Palette.surface, RoundedCornerShape(8.dp)).padding(start = 12.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 4.dp).onSizeChanged { topInset = it.height.toFloat() },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+                    Column(Modifier.weight(1f)) {
+                        Text(vm.loaded?.title ?: vm.loaded?.sourceName ?: "", style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                        Text(
+                            "Stage ${playfield.stageAt(vm.songSeconds) + 1} of ${playfield.chart.sections.size.coerceAtLeast(1)}  ·  ${formatTime(vm.songSeconds)} / ${formatTime(vm.lengthSeconds)}",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    TextButton(onClick = { saveLauncher.launch(vm.saveName) }) { Text("Save") }
+                    TextButton(onClick = onExport) { Text("Export") }
+                    TextButton(onClick = { showSettings = !showSettings }) { Text(if (showSettings) "Close" else "Settings") }
+                }
+                if (showSettings) SettingsPanel(vm)
+            }
+
+            // The open part of the track: touches go through to it.
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                vm.message?.let { msg ->
                     Text(
-                        "Your taps are about ${kotlin.math.abs(late)} ms " + (if (late > 0) "late" else "early") + " on the beat",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Palette.great,
+                        msg,
+                        Modifier.align(Alignment.TopCenter).padding(8.dp).background(Palette.surface).padding(horizontal = 12.dp, vertical = 6.dp),
+                        style = MaterialTheme.typography.bodyMedium,
                     )
-                    TextButton(onClick = vm::applyMeasuredLateness) { Text("Correct") }
+                }
+                // Recorded touches that are often late land one grid step late after snapping.
+                val late = vm.measuredLatenessMs
+                if (recording && late != null && kotlin.math.abs(late) >= 20) {
+                    Row(
+                        Modifier.align(Alignment.TopCenter).padding(top = 44.dp, start = 8.dp, end = 8.dp)
+                            .background(Palette.surface, RoundedCornerShape(8.dp)).padding(start = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "Your taps are about ${kotlin.math.abs(late)} ms " + (if (late > 0) "late" else "early") + " on the beat",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Palette.great,
+                        )
+                        TextButton(onClick = vm::applyMeasuredLateness) { Text("Correct") }
+                    }
+                }
+                if (vm.mode == PlayMode.Test) vm.session?.let { s ->
+                    if (vm.frame >= 0) {
+                        val c = s.counts
+                        Column(
+                            Modifier.align(Alignment.TopEnd).padding(8.dp).background(PANEL, RoundedCornerShape(8.dp))
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            horizontalAlignment = Alignment.End,
+                        ) {
+                            Text("Combo ${s.combo}", style = MaterialTheme.typography.titleMedium)
+                            Text("${(s.accuracy * 100).roundToInt()}%  ·  max ${s.maxCombo}", style = MaterialTheme.typography.bodySmall)
+                            Text(
+                                "P+ ${c[Judgement.PerfectPlus]}  P ${c[Judgement.Perfect]}  G ${c[Judgement.Great]}  M ${c[Judgement.Miss]}",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
                 }
             }
-            if ((recording || editMode) && vm.editVersion >= 0) {
-                Text(
-                    when {
-                        live -> "Tap, hold, slide or swipe along the music"
-                        recording -> "Press play to record"
-                        vm.isPlaying -> "Listening: pause to go back"
-                        else -> editHint(vm.editTool)
-                    },
-                    Modifier.align(Alignment.BottomCenter).padding(8.dp),
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-        }
 
-        // Transport
-        Slider(
-            value = vm.songSeconds.toFloat().coerceIn(0f, vm.lengthSeconds.toFloat().coerceAtLeast(1f)),
-            onValueChange = { vm.seekTo(it.toDouble()) },
-            valueRange = 0f..vm.lengthSeconds.toFloat().coerceAtLeast(1f),
-            modifier = Modifier.padding(horizontal = 12.dp),
-        )
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            IconButton(onClick = vm::restart) { Icon(Icons.Filled.Replay, "Restart") }
-            IconButton(onClick = vm::togglePlay) {
-                Icon(if (vm.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (vm.isPlaying) "Pause" else "Play")
-            }
-            FilterChip(selected = editMode, onClick = { vm.selectMode(PlayMode.Edit) }, label = { Text("Edit") })
-            FilterChip(selected = recording, onClick = { vm.selectMode(PlayMode.Record) }, label = { Text("Record") })
-        }
-        if (recording || editMode) {
-            val draft = vm.draft
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            // Transport and editor controls.
+            Column(
+                Modifier.fillMaxWidth().background(PANEL).blockTouches().onSizeChanged { bottomInset = it.height.toFloat() },
             ) {
-                // Reading editVersion refreshes this row after every edit.
-                val canUndo = vm.editVersion >= 0 && draft?.canUndo == true
-                IconButton(onClick = vm::undo, enabled = canUndo) { Icon(Icons.AutoMirrored.Filled.Undo, "Undo") }
-                IconButton(onClick = vm::redo, enabled = draft?.canRedo == true) { Icon(Icons.AutoMirrored.Filled.Redo, "Redo") }
-                Text(
-                    "${playfield.chart.notes.size} notes" + if (draft?.isDirty == true) " · not saved" else "",
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.weight(1f),
-                )
-                Text("Snap ${vm.snap.label}", style = MaterialTheme.typography.bodySmall)
-            }
-            // Fixed height, so the track never moves when the controls change.
-            if (editMode) {
-                Column(
-                    Modifier.fillMaxWidth().height(EDITOR_CONTROLS_HEIGHT)
-                        .background(Palette.surface.copy(alpha = 0.55f)).padding(horizontal = 6.dp, vertical = 2.dp),
+                if ((recording || editMode) && vm.editVersion >= 0) {
+                    Text(
+                        when {
+                            live -> "Tap, hold, slide or swipe along the music"
+                            recording && vm.isPlaying -> "Listening: press the red button to record"
+                            recording -> "Press the red button to record, or play to listen"
+                            vm.isPlaying -> "Listening: pause to go back"
+                            else -> editHint(vm.editTool)
+                        },
+                        Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 2,
+                    )
+                }
+                Box(Modifier.padding(horizontal = 12.dp)) {
+                    val range = vm.lengthSeconds.toFloat().coerceAtLeast(1f)
+                    vm.waveform?.let { WaveformBackdrop(it, range.toDouble(), Modifier.matchParentSize()) }
+                    Slider(
+                        value = vm.songSeconds.toFloat().coerceIn(0f, range),
+                        onValueChange = { vm.seekTo(it.toDouble()) },
+                        valueRange = 0f..range,
+                    )
+                }
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    EditorControls(vm, enabled = editing)
+                    IconButton(onClick = vm::restart) { Icon(Icons.Filled.Replay, "Restart") }
+                    IconButton(onClick = vm::togglePlay) {
+                        Icon(if (vm.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (vm.isPlaying) "Pause" else "Play")
+                    }
+                    FilterChip(selected = editMode, onClick = { vm.selectMode(PlayMode.Edit) }, label = { Text("Edit") })
+                    FilterChip(selected = vm.mode == PlayMode.Test, onClick = { vm.selectMode(PlayMode.Test) }, label = { Text("Test") })
+                    FilterChip(selected = recording, onClick = { vm.selectMode(PlayMode.Record) }, label = { Text("Record") })
+                    if (recording) {
+                        // Play only listens in record mode; this button records.
+                        IconButton(
+                            onClick = vm::toggleRecording,
+                            modifier = if (live) Modifier.background(RECORD_RED.copy(alpha = 0.25f), RoundedCornerShape(50)) else Modifier,
+                        ) {
+                            Icon(Icons.Filled.FiberManualRecord, if (live) "Stop recording" else "Record", tint = RECORD_RED)
+                        }
+                    }
+                }
+                if (recording || editMode) {
+                    val draft = vm.draft
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        // Reading editVersion refreshes this row after every edit.
+                        val canUndo = vm.editVersion >= 0 && draft?.canUndo == true
+                        IconButton(onClick = vm::undo, enabled = canUndo) { Icon(Icons.AutoMirrored.Filled.Undo, "Undo") }
+                        IconButton(onClick = vm::redo, enabled = draft?.canRedo == true) { Icon(Icons.AutoMirrored.Filled.Redo, "Redo") }
+                        Text(
+                            "${playfield.chart.notes.size} notes" + if (draft?.isDirty == true) " · not saved" else "",
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text("Snap ${vm.snap.label}", style = MaterialTheme.typography.bodySmall)
+                    }
+                    // Fixed height, so the hit line never moves when the controls change.
+                    if (editMode) {
+                        Column(Modifier.fillMaxWidth().height(EDITOR_CONTROLS_HEIGHT).padding(horizontal = 6.dp, vertical = 2.dp)) {
+                            EditorControls(vm, enabled = editing)
+                        }
+                    }
                 }
             }
         }
@@ -232,10 +313,11 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit) 
 }
 
 private fun editHint(tool: EditTool): String = when (tool) {
-    EditTool.Select -> "Tap a note to select it, drag it to move it. Drag elsewhere to scroll"
+    EditTool.Select -> "Tap a note to select it, drag it to move it, long press to select several. Drag elsewhere to scroll"
     EditTool.Tap -> "Tap to add a tap. Drag to scroll"
     EditTool.Hold -> "Tap where the hold starts, then where it ends"
     EditTool.Rail -> "Tap each point of the rail, then Done"
+    EditTool.Mark -> "Tap a line to edit it, or an empty spot to add a stage end, speed, perfect or effect"
     EditTool.Erase -> "Tap a note to delete it"
 }
 
@@ -252,6 +334,16 @@ private val Swipe.arrow: String
     }
 
 private val EDITOR_CONTROLS_HEIGHT = 126.dp
+
+/** Background of the panels floating over the track: the track shows through. */
+private val PANEL = Palette.background.copy(alpha = 0.6f)
+
+/** Touches on a floating panel stay there instead of reaching the track below. */
+private fun Modifier.blockTouches(): Modifier = pointerInput(Unit) {
+    awaitPointerEventScope {
+        while (true) awaitPointerEvent()
+    }
+}
 
 /** One button of a row of equal buttons that always fits the screen width. */
 @Composable
@@ -279,8 +371,9 @@ private fun RowScope.Segment(text: String, selected: Boolean = false, enabled: B
 }
 
 /**
- * The manual editor's tools, then the rail tool's buttons or the selected note's swipe, then
- * its size and actions. Every row fits the width; nothing scrolls sideways.
+ * The manual editor's tools, then two rows for what the tool has in hand: the rail tool's
+ * buttons, a new or selected marker, several selected notes, or one selected note's swipe,
+ * size and actions. Every row fits the width; nothing scrolls sideways.
  */
 @Composable
 private fun EditorControls(vm: PlayerViewModel, enabled: Boolean) {
@@ -292,8 +385,11 @@ private fun EditorControls(vm: PlayerViewModel, enabled: Boolean) {
             Segment(tool.name, selected = vm.editTool == tool, enabled = enabled) { vm.selectTool(tool) }
         }
     }
-    val railPoints = if (version >= 0) editor.railPoints else emptyList()
-    val note = if (enabled) editor.selected else null
+    if (!enabled || version < 0) return
+    val chart = vm.playfield?.chart ?: return
+    val railPoints = editor.railPoints
+    val marker = editor.selectedMarker
+    val note = editor.selected
     when {
         vm.editTool == EditTool.Rail && railPoints.isNotEmpty() -> Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -304,23 +400,114 @@ private fun EditorControls(vm: PlayerViewModel, enabled: Boolean) {
             Segment("Cancel", onClick = vm::cancelRail)
             Segment("Done", enabled = railPoints.size >= 2, onClick = vm::finishRail)
         }
-        note != null -> Row(Modifier.fillMaxWidth()) {
-            // No swipe, then the 8 directions (diagonals are Deluxe). On holds and rails: the end swipe.
-            Segment("–", selected = note.swipe == null) { vm.setSwipe(null) }
-            for (s in Swipe.entries) Segment(s.arrow, selected = note.swipe == s) { vm.setSwipe(s) }
+        vm.editTool == EditTool.Mark && editor.pendingMarkerBeat != null -> Row(Modifier.fillMaxWidth()) {
+            for (kind in MarkerKind.entries) Segment(kind.name) { vm.createMarker(kind) }
+            Segment("Cancel", onClick = vm::cancelMarker)
+        }
+        vm.editTool == EditTool.Mark && marker != null -> MarkerControls(vm, chart, marker)
+        editor.multiSelect && editor.selection.isNotEmpty() -> {
+            val size = editor.selection.map { it.size }.distinct().singleOrNull()
+            Row(Modifier.fillMaxWidth()) {
+                Segment("↓ Step") { vm.nudge(-1, 0) }
+                Segment("↑ Step") { vm.nudge(1, 0) }
+                Segment("◀ Lane") { vm.nudge(0, -1) }
+                Segment("Lane ▶") { vm.nudge(0, 1) }
+                Segment("Mirror", onClick = vm::mirror)
+            }
+            Row(Modifier.fillMaxWidth()) {
+                Segment("Copy", onClick = vm::copySelection)
+                Segment("Paste", enabled = editor.canPaste, onClick = vm::paste)
+                Segment("Normal", selected = size == null) { vm.setSize(null) }
+                Segment("/1", selected = size == NoteSize.SameAsPrevious) { vm.setSize(NoteSize.SameAsPrevious) }
+                Segment("/2", selected = size == NoteSize.SameAsNext) { vm.setSize(NoteSize.SameAsNext) }
+                Segment("Delete", onClick = vm::deleteSelected)
+            }
+        }
+        note != null -> {
+            Row(Modifier.fillMaxWidth()) {
+                // No swipe, then the 8 directions (diagonals are Deluxe). On holds and rails: the end swipe.
+                Segment("–", selected = note.swipe == null) { vm.setSwipe(null) }
+                for (s in Swipe.entries) Segment(s.arrow, selected = note.swipe == s) { vm.setSwipe(s) }
+            }
+            val point = editor.selectedPoint
+            Row(Modifier.fillMaxWidth()) {
+                Segment("Normal", selected = note.size == null) { vm.setSize(null) }
+                Segment("/1", selected = note.size == NoteSize.SameAsPrevious) { vm.setSize(NoteSize.SameAsPrevious) }
+                Segment("/2", selected = note.size == NoteSize.SameAsNext) { vm.setSize(NoteSize.SameAsNext) }
+                if (note is Note.Rail) {
+                    Segment("+ Point", enabled = point != null, onClick = vm::addPointAfterSelected)
+                    Segment("− Point", enabled = point != null && note.points.size > 2, onClick = vm::deleteSelectedPoint)
+                }
+                Segment("Delete", onClick = vm::deleteSelected)
+            }
+        }
+        vm.editTool == EditTool.Select && editor.canPaste -> Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Long press a note to select several",
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.weight(2f).padding(start = 8.dp),
+            )
+            Segment("Paste", onClick = vm::paste)
         }
     }
-    if (note != null) {
-        val point = editor.selectedPoint
-        Row(Modifier.fillMaxWidth()) {
-            Segment("Normal", selected = note.size == null) { vm.setSize(null) }
-            Segment("/1", selected = note.size == NoteSize.SameAsPrevious) { vm.setSize(NoteSize.SameAsPrevious) }
-            Segment("/2", selected = note.size == NoteSize.SameAsNext) { vm.setSize(NoteSize.SameAsNext) }
-            if (note is Note.Rail) {
-                Segment("+ Point", enabled = point != null, onClick = vm::addPointAfterSelected)
-                Segment("− Point", enabled = point != null && note.points.size > 2, onClick = vm::deleteSelectedPoint)
+}
+
+/** Every effect the game knows, as (id, name). */
+private val effectList: List<Pair<Int, String>> = (1..200).mapNotNull { id -> Effects.name(id)?.let { id to it } }
+
+@Composable
+private fun MarkerControls(vm: PlayerViewModel, chart: BeatstarChart, marker: Marker) {
+    when (marker.kind) {
+        MarkerKind.Speed, MarkerKind.Perfect -> {
+            Row(Modifier.fillMaxWidth()) {
+                Segment("−0.05") { vm.changeMultiplier(-0.05) }
+                Segment("−0.01") { vm.changeMultiplier(-0.01) }
+                Segment("%.2f".format(chart.multiplierOf(marker) ?: 0.0), selected = true) {}
+                Segment("+0.01") { vm.changeMultiplier(0.01) }
+                Segment("+0.05") { vm.changeMultiplier(0.05) }
             }
-            Segment("Delete", onClick = vm::deleteSelected)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    (if (marker.kind == MarkerKind.Speed) "Speed" else "Perfect size") +
+                        if (marker.isStart) " from the start" else " change. Drag the line to move it",
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.weight(2f).padding(start = 8.dp),
+                )
+                Segment("Delete", enabled = !marker.isStart, onClick = vm::deleteMarker)
+            }
+        }
+        MarkerKind.Stage -> Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "End of stage ${chart.stageNumberOf(marker)} of ${chart.sections.size}. Drag the line to move it",
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.weight(2f).padding(start = 8.dp),
+            )
+            Segment("Delete", enabled = chart.sections.size > 1, onClick = vm::deleteMarker)
+        }
+        MarkerKind.Effect -> {
+            val ids = chart.effectsOf(marker)
+            var open by remember { mutableStateOf(false) }
+            Row(Modifier.fillMaxWidth()) {
+                Box(Modifier.weight(3f)) {
+                    Row(Modifier.fillMaxWidth()) {
+                        Segment(ids.joinToString(" + ") { Effects.name(it) ?: "#$it" } + "  ▾") { open = true }
+                    }
+                    DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                        for ((id, name) in effectList) {
+                            DropdownMenuItem(
+                                text = { Text((if (id in ids) "✓ " else "    ") + name) },
+                                onClick = { vm.toggleEffect(id) },
+                            )
+                        }
+                    }
+                }
+                Segment("Delete", onClick = vm::deleteMarker)
+            }
+            Text(
+                "Pick one or more effects. Drag the line to move it",
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(start = 8.dp, top = 4.dp),
+            )
         }
     }
 }
@@ -328,7 +515,7 @@ private fun EditorControls(vm: PlayerViewModel, enabled: Boolean) {
 @Composable
 private fun SettingsPanel(vm: PlayerViewModel) {
     Column(
-        Modifier.fillMaxWidth().heightIn(max = 380.dp).background(Palette.surface).verticalScroll(rememberScrollState()).padding(12.dp),
+        Modifier.fillMaxWidth().heightIn(max = 380.dp).background(Palette.surface.copy(alpha = 0.5f)).verticalScroll(rememberScrollState()).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text("Tempo: ${vm.bpmText} BPM. Tap tempo: tap on the beat while the music plays", style = MaterialTheme.typography.labelLarge)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -415,3 +602,34 @@ private fun formatTime(seconds: Double): String {
     val s = seconds.coerceAtLeast(0.0).toInt()
     return "%d:%02d".format(s / 60, s % 60)
 }
+
+/**
+ * The song's loudness drawn behind the scrub bar, one thin bar per few pixels, so loud and
+ * quiet parts are easy to find. [lengthSeconds] is the slider's full range.
+ */
+@Composable
+private fun WaveformBackdrop(waveform: Waveform, lengthSeconds: Double, modifier: Modifier = Modifier) {
+    Canvas(modifier.padding(horizontal = 10.dp)) { // the slider's track starts half a thumb in
+        val step = 3.dp.toPx()
+        val barWidth = 2.dp.toPx()
+        val mid = size.height / 2
+        val maxHalf = size.height * 0.45f
+        var x = 0f
+        while (x < size.width) {
+            val from = x / size.width * lengthSeconds
+            val to = (x + step) / size.width * lengthSeconds
+            val half = waveform.peakBetween(from, to) * maxHalf
+            if (half > 0.5f) {
+                drawLine(
+                    Palette.accent.copy(alpha = 0.35f),
+                    Offset(x + barWidth / 2, mid - half),
+                    Offset(x + barWidth / 2, mid + half),
+                    strokeWidth = barWidth,
+                )
+            }
+            x += step
+        }
+    }
+}
+
+private val RECORD_RED = Color(0xFFE53935)

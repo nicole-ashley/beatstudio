@@ -2,6 +2,7 @@ package app.beatcomposer.core.compose
 
 import app.beatcomposer.core.model.BeatstarChart
 import app.beatcomposer.core.model.Difficulty
+import app.beatcomposer.core.model.EffectEvent
 import app.beatcomposer.core.model.Note
 import app.beatcomposer.core.model.NotePoint
 import app.beatcomposer.core.model.TimedMultiplier
@@ -9,37 +10,49 @@ import kotlin.math.abs
 import kotlin.math.ceil
 
 /**
- * A chart being composed: the notes can change, with undo and redo. Everything else
- * (sections, speeds, perfect sizes, effects, ids) comes from [base].
+ * A chart being composed, with undo and redo. The notes and the timelines (stages, speeds,
+ * perfect sizes, effects) can change; the ids come from [base].
  *
  * When [base] has no sections (a new chart), [toChart] splits the song into
- * [STAGE_COUNT] equal stages and uses [difficulty]'s default speeds and perfect sizes.
+ * [STAGE_COUNT] equal stages and uses [difficulty]'s default speeds and perfect sizes, until
+ * [materializeTimelines] makes them part of the draft (before editing them).
  */
 class ChartDraft(
     base: BeatstarChart,
     var difficulty: Difficulty = Difficulty.Normal,
 ) {
-    var base: BeatstarChart = base
+    /** The chart without its notes: ids and timelines. */
+    var base: BeatstarChart = base.copy(notes = emptyList())
         private set
 
-    var notes: List<Note> = base.notes.sortedBy { it.startBeat }
+    var notes: List<Note> = sortNotes(base.notes)
         private set
 
-    private val undoStack = ArrayDeque<List<Note>>()
-    private val redoStack = ArrayDeque<List<Note>>()
+    private class Snapshot(val notes: List<Note>, val base: BeatstarChart)
+
+    private val undoStack = ArrayDeque<Snapshot>()
+    private val redoStack = ArrayDeque<Snapshot>()
 
     val canUndo: Boolean get() = undoStack.isNotEmpty()
     val canRedo: Boolean get() = redoStack.isNotEmpty()
 
-    /** True when the notes differ from the last [markSaved] (or from [base]). */
+    /** True when the chart differs from the last [markSaved] (or from the start). */
     var isDirty: Boolean = false
         private set
 
-    private fun change(newNotes: List<Note>) {
-        undoStack.addLast(notes)
+    private fun snapshot() = Snapshot(notes, base)
+
+    private fun restore(s: Snapshot) {
+        notes = s.notes
+        base = s.base
+    }
+
+    private fun change(newNotes: List<Note> = notes, newBase: BeatstarChart = base) {
+        undoStack.addLast(snapshot())
         if (undoStack.size > MAX_UNDO) undoStack.removeFirst()
         redoStack.clear()
-        notes = newNotes.sortedWith(compareBy({ it.startBeat }, { it.lane }))
+        notes = sortNotes(newNotes)
+        base = newBase
         isDirty = true
     }
 
@@ -53,13 +66,27 @@ class ChartDraft(
         change(kept + note)
     }
 
+    /** Adds several notes in one undo step; each one replaces notes it overlaps, like [add]. */
+    fun addAll(added: List<Note>) = replaceAll(emptyList(), added)
+
     /**
      * Replaces [old] with [new] in one undo step (a move or a change of the note). Like [add],
      * other notes that [new] overlaps in its lane are removed.
      */
     fun replace(old: Note, new: Note) {
         if (old == new || old !in notes) return
-        val kept = (notes - old).filterNot { it.lane == new.lane && overlaps(it, new) }
+        replaceAll(listOf(old), listOf(new))
+    }
+
+    /**
+     * Replaces the notes [old] with [new] in one undo step (a group move, a mirror, a paste).
+     * Other notes that a new note overlaps in its lane are removed.
+     */
+    fun replaceAll(old: List<Note>, new: List<Note>) {
+        if (old == new && new.isNotEmpty()) return
+        val oldSet = old.toSet()
+        val kept = notes.filterNot { it in oldSet }
+            .filterNot { existing -> new.any { n -> existing.lane == n.lane && overlaps(existing, n) } }
         change(kept + new)
     }
 
@@ -68,27 +95,69 @@ class ChartDraft(
         change(notes - note)
     }
 
+    fun removeAll(removed: Collection<Note>) {
+        val set = removed.toSet()
+        if (notes.none { it in set }) return
+        change(notes.filterNot { it in set })
+    }
+
     fun clear() {
         if (notes.isNotEmpty()) change(emptyList())
     }
 
+    /** Replaces the stages and timelines in one undo step. Lists are kept sorted by beat. */
+    fun setTimelines(
+        sections: List<Double> = base.sections,
+        speeds: List<TimedMultiplier> = base.speeds,
+        perfectSizes: List<TimedMultiplier> = base.perfectSizes,
+        effects: List<EffectEvent> = base.effects,
+    ) {
+        val newBase = base.copy(
+            sections = sections.sorted(),
+            speeds = speeds.sortedBy { it.beat ?: Double.NEGATIVE_INFINITY },
+            perfectSizes = perfectSizes.sortedBy { it.beat ?: Double.NEGATIVE_INFINITY },
+            effects = effects.sortedBy { it.beat },
+        )
+        if (newBase != base) change(newBase = newBase)
+    }
+
+    /**
+     * Makes the default stages and timelines of a new chart (see [toChart]) part of the draft,
+     * without an undo step, so they can be edited. Does nothing if the draft has stages.
+     */
+    fun materializeTimelines(songBeats: Double?) {
+        if (base.sections.isNotEmpty()) return
+        val chart = toChart(songBeats)
+        if (chart.sections.isEmpty()) return
+        val newBase = base.copy(sections = chart.sections, speeds = chart.speeds, perfectSizes = chart.perfectSizes)
+        base = newBase
+        // Earlier states had no stages either; give them the same defaults so undo keeps them.
+        fun fill(s: Snapshot) = if (s.base.sections.isEmpty()) {
+            Snapshot(s.notes, s.base.copy(sections = newBase.sections, speeds = newBase.speeds, perfectSizes = newBase.perfectSizes))
+        } else s
+        val undo = undoStack.map(::fill)
+        undoStack.clear(); undoStack.addAll(undo)
+        val redo = redoStack.map(::fill)
+        redoStack.clear(); redoStack.addAll(redo)
+    }
+
     fun undo() {
         val previous = undoStack.removeLastOrNull() ?: return
-        redoStack.addLast(notes)
-        notes = previous
+        redoStack.addLast(snapshot())
+        restore(previous)
         isDirty = true
     }
 
     fun redo() {
         val next = redoStack.removeLastOrNull() ?: return
-        undoStack.addLast(notes)
-        notes = next
+        undoStack.addLast(snapshot())
+        restore(next)
         isDirty = true
     }
 
     /**
-     * Moves every beat through [map]: notes (also in the undo history), stages, speed and
-     * perfect-size changes, and effects. Used when the tempo changes, so that notes keep their
+     * Moves every beat through [map]: notes, stages, speed and perfect-size changes, and
+     * effects, also in the undo history. Used when the tempo changes, so that notes keep their
      * song time (they were placed against the music), not their beat number.
      */
     fun remapBeats(map: (Double) -> Double) {
@@ -98,20 +167,19 @@ class ChartDraft(
             is Note.Hold -> n.copy(start = point(n.start), end = point(n.end))
             is Note.Rail -> n.copy(points = n.points.map(::point))
         }
-        fun list(l: List<Note>) = l.map(::note)
         fun multipliers(l: List<TimedMultiplier>) = l.map { m -> m.copy(beat = m.beat?.let(map)) }
-        notes = list(notes)
-        val undo = undoStack.map(::list)
-        undoStack.clear(); undoStack.addAll(undo)
-        val redo = redoStack.map(::list)
-        redoStack.clear(); redoStack.addAll(redo)
-        base = base.copy(
-            notes = list(base.notes),
-            sections = base.sections.map(map),
-            speeds = multipliers(base.speeds),
-            perfectSizes = multipliers(base.perfectSizes),
-            effects = base.effects.map { it.copy(beat = map(it.beat)) },
+        fun chart(c: BeatstarChart) = c.copy(
+            sections = c.sections.map(map),
+            speeds = multipliers(c.speeds),
+            perfectSizes = multipliers(c.perfectSizes),
+            effects = c.effects.map { it.copy(beat = map(it.beat)) },
         )
+        fun snap(s: Snapshot) = Snapshot(s.notes.map(::note), chart(s.base))
+        restore(snap(snapshot()))
+        val undo = undoStack.map(::snap)
+        undoStack.clear(); undoStack.addAll(undo)
+        val redo = redoStack.map(::snap)
+        redoStack.clear(); redoStack.addAll(redo)
         isDirty = true
     }
 
@@ -144,6 +212,8 @@ class ChartDraft(
         const val STAGE_COUNT = 5
         private const val MAX_UNDO = 200
         private const val SAME_BEAT = 1e-6
+
+        private fun sortNotes(l: List<Note>) = l.sortedWith(compareBy({ it.startBeat }, { it.lane }))
 
         /** An empty chart with the custom-chart ids, ready to compose. */
         fun empty(): BeatstarChart = BeatstarChart(

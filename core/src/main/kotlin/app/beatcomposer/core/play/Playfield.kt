@@ -66,9 +66,12 @@ class Playfield(
         }
     }
 
-    /** Song time of whatever is at the top of the track (position 1) at [songSeconds]. */
-    fun horizonSeconds(songSeconds: Double): Double {
-        var remaining = 1.0
+    /**
+     * Song time of whatever is at the top of the track (position 1) at [songSeconds], or at
+     * position [units] (the screen may show more than one unit above the hit line).
+     */
+    fun horizonSeconds(songSeconds: Double, units: Double = 1.0): Double {
+        var remaining = units
         var i = stepIndexAt(songSeconds)
         var t = songSeconds
         while (true) {
@@ -103,10 +106,10 @@ class Playfield(
 
     /**
      * Notes that overlap the visible window at [songSeconds], from [behindSeconds] past
-     * the hit line up to the top of the track.
+     * the hit line up to the top of the track ([aheadUnits] track units above the hit line).
      */
-    fun visibleNotes(songSeconds: Double, behindSeconds: Double = 0.3): List<Note> {
-        val top = horizonSeconds(songSeconds)
+    fun visibleNotes(songSeconds: Double, behindSeconds: Double = 0.3, aheadUnits: Double = 1.0): List<Note> {
+        val top = horizonSeconds(songSeconds, aheadUnits)
         val bottom = songSeconds - behindSeconds
         val result = ArrayList<Note>()
         for (i in notesByStart.indices) {

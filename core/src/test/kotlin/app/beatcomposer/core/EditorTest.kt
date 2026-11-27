@@ -5,6 +5,15 @@ import app.beatcomposer.core.compose.ChartDraft
 import app.beatcomposer.core.compose.ChartEditor
 import app.beatcomposer.core.compose.EditTool
 import app.beatcomposer.core.compose.EditView
+import app.beatcomposer.core.compose.Marker
+import app.beatcomposer.core.compose.MarkerKind
+import app.beatcomposer.core.compose.addMarker
+import app.beatcomposer.core.compose.effectsOf
+import app.beatcomposer.core.compose.moveMarker
+import app.beatcomposer.core.compose.multiplierOf
+import app.beatcomposer.core.compose.removeMarker
+import app.beatcomposer.core.compose.setEffects
+import app.beatcomposer.core.compose.setMultiplier
 import app.beatcomposer.core.compose.noteFromPoints
 import app.beatcomposer.core.compose.shifted
 import app.beatcomposer.core.compose.withPointAfter
@@ -37,6 +46,7 @@ class EditorTest {
     private fun view(draft: ChartDraft) = object : EditView {
         val pf get() = playfield(draft.notes)
         override fun beatAt(position: Double) = timing.beatAt(pf.secondsAtPosition(position, 0.0))
+        override fun positionOfBeat(beat: Double) = pf.positionOfBeat(beat, 0.0)
         override fun noteAt(laneX: Double, position: Double) = pf.noteNear(laneX, position, 0.0)
         override fun pointAt(points: List<NotePoint>, laneX: Double, position: Double) = pf.pointNear(points, laneX, position, 0.0)
     }
@@ -126,8 +136,8 @@ class EditorTest {
         assertTrue(e.press(1.2, pos(1.05), v))
         assertEquals(tap, e.selected)
         e.drag(2.2, pos(1.5), v)
-        assertEquals(tap, e.hidden)
-        assertEquals(Note.Tap(1.5, 2), e.preview)
+        assertEquals(setOf(tap), e.hidden)
+        assertEquals(listOf(Note.Tap(1.5, 2)), e.previews)
         assertTrue(e.release())
         assertEquals(listOf(Note.Tap(1.5, 2)), d.notes)
         assertEquals(Note.Tap(1.5, 2), e.selected)
@@ -245,5 +255,137 @@ class EditorTest {
         assertNull(pf.noteNear(laneX = 1.0, position = pos(2.5), songSeconds = 0.0))
         assertEquals(Note.Tap(1.0, 3), pf.noteNear(3.0, pos(1.0), 0.0))
         assertEquals(1, pf.pointNear(rail.points, 2.8, pos(3.05), 0.0))
+    }
+
+    @Test
+    fun `undo covers timeline changes too`() {
+        val d = ChartDraft(chart(emptyList()).copy(sections = listOf(8.0)))
+        d.setTimelines(sections = listOf(8.0, 4.0))
+        assertEquals(listOf(4.0, 8.0), d.toChart().sections)
+        d.add(Note.Tap(1.0, 1))
+        d.undo()
+        d.undo()
+        assertEquals(listOf(8.0), d.toChart().sections)
+        d.redo()
+        assertEquals(listOf(4.0, 8.0), d.toChart().sections)
+    }
+
+    @Test
+    fun `a new chart's default stages become editable`() {
+        val d = ChartDraft(ChartDraft.empty())
+        d.add(Note.Tap(1.0, 1))
+        d.materializeTimelines(songBeats = 98.0)
+        assertEquals(listOf(20.0, 40.0, 60.0, 80.0, 100.0), d.base.sections)
+        assertEquals(5, d.base.speeds.size)
+        // Undoing the tap keeps the stages.
+        d.undo()
+        assertEquals(5, d.toChart().sections.size)
+    }
+
+    @Test
+    fun `markers are added, moved, changed and deleted`() {
+        val d = ChartDraft(
+            chart(emptyList()).copy(
+                sections = listOf(8.0, 16.0),
+                speeds = listOf(TimedMultiplier(null, 0.8), TimedMultiplier(8.0, 0.6)),
+                perfectSizes = listOf(TimedMultiplier(null, 1.0)),
+            ),
+        )
+        val speed = d.addMarker(MarkerKind.Speed, 4.0)!!
+        assertEquals(0.8, d.base.multiplierOf(speed))
+        assertNull(d.addMarker(MarkerKind.Speed, 4.0)) // one per beat
+        assertTrue(d.setMultiplier(speed, 0.537))
+        assertEquals(0.54, d.base.multiplierOf(speed))
+        // Moving a stage end takes the speed change on the same beat along.
+        val stage = Marker(MarkerKind.Stage, 8.0)
+        assertEquals(Marker(MarkerKind.Stage, 10.0), d.moveMarker(stage, 10.0))
+        assertEquals(listOf(10.0, 16.0), d.base.sections)
+        assertEquals(listOf(null, 4.0, 10.0), d.base.speeds.map { it.beat })
+        // The start entry stays, and the last stage stays.
+        val start = Marker(MarkerKind.Speed, 0.0, isStart = true)
+        assertEquals(start, d.moveMarker(start, 2.0))
+        assertFalse(d.removeMarker(start))
+        assertTrue(d.removeMarker(Marker(MarkerKind.Stage, 10.0)))
+        assertFalse(d.removeMarker(Marker(MarkerKind.Stage, 16.0)))
+        // Effects.
+        val fx = d.addMarker(MarkerKind.Effect, 2.0)!!
+        assertTrue(d.setEffects(fx, listOf(1, 13)))
+        assertEquals(listOf(1, 13), d.base.effectsOf(fx))
+        assertFalse(d.setEffects(fx, emptyList()))
+        // Six stages are refused.
+        listOf(1.0, 2.0, 3.0, 4.0).forEach { d.addMarker(MarkerKind.Stage, it) }
+        assertNull(d.addMarker(MarkerKind.Stage, 5.0))
+        assertEquals(5, d.base.sections.size)
+    }
+
+    @Test
+    fun `mark tool selects a marker line or adds a marker where tapped`() {
+        val d = ChartDraft(chart(emptyList()).copy(sections = listOf(2.0, 8.0)))
+        val e = ChartEditor(d)
+        val v = view(d)
+        e.tool = EditTool.Mark
+        e.tap(1.0, pos(2.02), v)
+        assertEquals(Marker(MarkerKind.Stage, 2.0), e.selectedMarker)
+        assertTrue(e.press(3.0, pos(2.0), v))
+        e.drag(3.0, pos(3.0), v)
+        assertTrue(e.release())
+        assertEquals(listOf(3.0, 8.0), d.base.sections)
+        e.tap(2.0, pos(1.0), v) // empty spot
+        assertNull(e.selectedMarker)
+        assertEquals(1.0, e.pendingMarkerBeat)
+        assertTrue(e.createMarker(MarkerKind.Perfect))
+        assertEquals(Marker(MarkerKind.Perfect, 1.0), e.selectedMarker)
+        assertTrue(e.changeMultiplier(-0.1))
+        assertEquals(listOf(TimedMultiplier(1.0, 0.9)), d.base.perfectSizes.filter { it.beat != null })
+        assertTrue(e.deleteMarker())
+        d.undo()
+        e.sync()
+        assertEquals(2, d.base.perfectSizes.size)
+    }
+
+    @Test
+    fun `long press builds a multi-selection that moves together`() {
+        val a = Note.Tap(1.0, 1)
+        val b = Note.Tap(2.0, 2)
+        val (d, e) = editor(a, b)
+        val v = view(d)
+        e.longPress(1.0, pos(1.0), v)
+        assertTrue(e.multiSelect)
+        e.tap(2.0, pos(2.0), v) // a tap adds in multi-select
+        assertEquals(listOf(a, b), e.selection)
+        assertNull(e.selected)
+        assertTrue(e.press(2.0, pos(2.0), v))
+        e.drag(3.0, pos(3.0), v)
+        assertTrue(e.release())
+        assertEquals(listOf(Note.Tap(2.0, 2), Note.Tap(3.0, 3)), d.notes)
+        d.undo()
+        assertEquals(listOf(a, b), d.notes)
+    }
+
+    @Test
+    fun `group nudge, mirror, size, copy and paste`() {
+        val a = Note.Tap(1.0, 1, Swipe.Left)
+        val b = Note.Hold(NotePoint(2.0, 2), NotePoint(3.0, 2))
+        val (d, e) = editor(a, b)
+        val v = view(d)
+        e.longPress(1.0, pos(1.0), v)
+        e.longPress(2.0, pos(2.0), v)
+        assertTrue(e.nudge(steps = 2, lanes = 0))
+        assertEquals(listOf(1.5, 2.5), d.notes.map { it.startBeat })
+        assertFalse(e.nudge(steps = 0, lanes = -1)) // lane 1 cannot go further left
+        assertTrue(e.mirror())
+        assertEquals(Note.Tap(1.5, 3, Swipe.Right), d.notes[0])
+        assertTrue(e.setSize(NoteSize.SameAsPrevious))
+        assertTrue(d.notes.all { it.size == NoteSize.SameAsPrevious })
+        e.copy()
+        // Paste at the hit line of a view scrolled to beat 8.
+        val scrolled = object : EditView by v {
+            override fun beatAt(position: Double) = 8.0 + v.beatAt(position)
+        }
+        assertTrue(e.paste(scrolled))
+        assertEquals(listOf(8.0, 9.0), d.notes.drop(2).map { it.startBeat })
+        assertEquals(2, e.selection.size)
+        assertTrue(e.deleteSelected())
+        assertEquals(2, d.notes.size)
     }
 }

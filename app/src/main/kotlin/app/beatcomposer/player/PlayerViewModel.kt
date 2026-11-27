@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.media3.common.C
@@ -25,6 +26,7 @@ import app.beatcomposer.core.compose.ChartDraft
 import app.beatcomposer.core.compose.ChartEditor
 import app.beatcomposer.core.compose.EditTool
 import app.beatcomposer.core.compose.EditView
+import app.beatcomposer.core.compose.MarkerKind
 import app.beatcomposer.core.compose.TapRecorder
 import app.beatcomposer.core.compose.TapTempo
 import app.beatcomposer.core.compose.TempoEstimate
@@ -36,19 +38,25 @@ import app.beatcomposer.core.moonscraper.MoonscraperWriter
 import app.beatcomposer.core.moonscraper.RailMode
 import app.beatcomposer.core.moonscraper.SongMeta
 import app.beatcomposer.core.play.Cues
+import app.beatcomposer.core.audio.Waveform
+import app.beatcomposer.core.play.Judgement
 import app.beatcomposer.core.play.PlaySession
 import app.beatcomposer.core.play.Playfield
 import app.beatcomposer.core.play.SongTiming
 import app.beatcomposer.export.ExportInput
 
-/** Edit: the manual editor, and playing there only listens. Record: live recording. */
-enum class PlayMode { Edit, Record }
+/** Edit: the manual editor, and playing there only listens. Test: judged play, as in the game. Record: live recording. */
+enum class PlayMode { Edit, Test, Record }
 
 class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private val loader = SongLoader(app)
 
     var loaded by mutableStateOf<LoadedChart?>(null); private set
     var audioUri by mutableStateOf<Uri?>(null); private set
+
+    /** The music's loudness outline for the scrub bar, or null while it is read (or without music). */
+    var waveform by mutableStateOf<Waveform?>(null); private set
+    private var waveformJob: Job? = null
     var audioName by mutableStateOf<String?>(null); private set
     /** The music file as picked, before any conversion for playback (used by the export). */
     var audioSourceUri by mutableStateOf<Uri?>(null); private set
@@ -119,7 +127,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     val isEditing: Boolean get() = mode == PlayMode.Edit && !isPlaying
 
     /** Playing in record mode: touches record notes. */
-    val isLiveRecording: Boolean get() = mode == PlayMode.Record && isPlaying
+    /** In record mode, Play only listens; the Record button plays and records. */
+    var recordArmed by mutableStateOf(false); private set
+    val isLiveRecording: Boolean get() = mode == PlayMode.Record && isPlaying && recordArmed
 
     val bpm: Double? get() = bpmText.replace(',', '.').toDoubleOrNull()?.takeIf { it > 0 }
     val canStart: Boolean get() = loaded != null && bpm != null && !audioConverting
@@ -151,18 +161,36 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openAudio(uri: Uri, name: String = loader.displayName(uri)) {
         audioUri = null
+        waveformJob?.cancel()
+        waveform = null
         audioName = name
         audioSourceUri = uri
         audioConverting = true
         viewModelScope.launch {
             try {
-                audioUri = withContext(Dispatchers.IO) { loader.prepareAudio(uri) }
+                val prepared = withContext(Dispatchers.IO) { loader.prepareAudio(uri) }
+                audioUri = prepared
+                readWaveform(prepared)
             } catch (e: Exception) {
                 audioName = null
                 audioSourceUri = null
                 error = "Could not read the audio: ${e.message ?: e}"
             } finally {
                 audioConverting = false
+            }
+        }
+    }
+
+    /** Reads the waveform in the background. Without one, the scrub bar is a plain slider. */
+    private fun readWaveform(uri: Uri) {
+        waveformJob?.cancel()
+        waveformJob = viewModelScope.launch {
+            waveform = try {
+                withContext(Dispatchers.Default) { WaveformReader.read(getApplication<Application>(), uri) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
             }
         }
     }
@@ -263,15 +291,29 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun togglePlay() = if (isPlaying) pause() else play()
 
+    /** The Record button: starts recording from here (playing if needed), or stops it. */
+    fun toggleRecording() {
+        if (isLiveRecording) {
+            pause()
+            return
+        }
+        if (mode != PlayMode.Record) selectMode(PlayMode.Record)
+        if (!isPlaying) play()
+        recordArmed = true
+    }
+
     fun selectMode(newMode: PlayMode) {
         if (newMode == mode) return
         if (isPlaying) pause()
         editor?.cancel()
+        recordArmed = false
         mode = newMode
+        if (newMode == PlayMode.Test) restartJudging()
     }
 
     fun play() {
         if (playfield == null) return
+        recordArmed = false
         if (pendingSeek) seekTo(songSeconds)
         editor?.cancel()
         // In edit mode, playing is listening from here: pause comes back.
@@ -282,6 +324,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun pause() {
+        recordArmed = false
         recorder?.cancelAll()
         player?.pause()
         clock.pause()
@@ -293,18 +336,20 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * Scrolls the paused editor: [units] is how far the finger moved down, in track units
+     * Scrolls the paused track (in every mode): [units] is how far the finger moved down, in track units
      * (dragging down brings later beats into view). The audio seeks only when it plays.
      */
     fun scrollBy(units: Double) {
         val pf = playfield ?: return
-        if (!isEditing) return
+        if (isPlaying) return
         val max = maxOf(lengthSeconds + 10.0, 30.0)
         val t = pf.secondsAtPosition(units, songSeconds).coerceIn(0.0, max)
         clock.seek(t)
         songSeconds = t
         lastFrameSeconds = t
         pendingSeek = true
+        // In Test, judging starts again from wherever the scroll stops.
+        if (mode == PlayMode.Test) restartJudging()
     }
 
     /** Pinch zoom in the editor: [factor] above 1 shows more of the song. */
@@ -371,7 +416,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 rebuildChart() // a new chart gets its stages from the song length
             }
         }
-        session?.update(t)
+        // Judge only while the music plays: scrolling a paused track must not count misses.
+        if (isPlaying) session?.update(t)
         if (isPlaying) playCues(lastFrameSeconds, t)
         lastFrameSeconds = t
         val pf = playfield
@@ -388,8 +434,16 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         if (metronome && cueFinder.beatIn(from, to)) {
             c.play(if (cueFinder.barIn(from, to)) ClickPlayer.Sound.Accent else ClickPlayer.Sound.Tick)
         }
-        if (!hitSounds || mode == PlayMode.Record) return // record mode clicks on each touch instead
-        if (cueFinder.noteStartsIn(from, to) > 0) c.play(ClickPlayer.Sound.Hit)
+        if (!hitSounds || isLiveRecording) return // recording clicks on each touch instead
+        if (mode != PlayMode.Test) {
+            if (cueFinder.noteStartsIn(from, to) > 0) c.play(ClickPlayer.Sound.Hit)
+        } else {
+            // In play mode, sound only the notes the player actually hit.
+            val events = session?.events ?: return
+            val fresh = events.subList(lastEventCount.coerceAtMost(events.size), events.size)
+            if (fresh.any { it.judgement != Judgement.Miss }) c.play(ClickPlayer.Sound.Hit)
+            lastEventCount = events.size
+        }
     }
 
     // --- composer ---
@@ -404,6 +458,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val d = draft ?: return
         val pf = playfield ?: return
         val chart = d.toChart(songBeats())
+        editor?.songBeats = songBeats()
         playfield = Playfield(chart, pf.timing, viewScale)
         cues = Cues(chart, pf.timing)
         editVersion++
@@ -489,6 +544,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             return pf.timing.beatAt(pf.secondsAtPosition(position, songSeconds))
         }
 
+        override fun positionOfBeat(beat: Double): Double =
+            playfield?.positionOfBeat(beat, songSeconds) ?: 0.0
+
         override fun noteAt(laneX: Double, position: Double): Note? =
             playfield?.noteNear(laneX, position, songSeconds)
 
@@ -526,6 +584,16 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun deleteSelected() = edit { it.deleteSelected() }
     fun deleteSelectedPoint() = edit { it.deleteSelectedPoint() }
     fun addPointAfterSelected() = edit { it.addPointAfterSelected() }
+    fun editLongPress(laneX: Double, position: Double) = edit { it.longPress(laneX, position, editView) }
+    fun nudge(steps: Int, lanes: Int) = edit { it.nudge(steps, lanes) }
+    fun mirror() = edit { it.mirror() }
+    fun copySelection() = edit { it.copy() }
+    fun paste() = edit { it.paste(editView) }
+    fun createMarker(kind: MarkerKind) = edit { it.createMarker(kind) }
+    fun cancelMarker() = edit { it.cancelMarker(); false }
+    fun changeMultiplier(delta: Double) = edit { it.changeMultiplier(delta) }
+    fun toggleEffect(id: Int) = edit { it.toggleEffect(id) }
+    fun deleteMarker() = edit { it.deleteMarker() }
 
     /**
      * Touch input while recording (the song plays). Paused, the manual editor gets the touches.

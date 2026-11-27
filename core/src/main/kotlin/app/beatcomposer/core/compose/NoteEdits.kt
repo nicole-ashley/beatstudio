@@ -108,3 +108,37 @@ fun noteFromPoints(points: List<NotePoint>): Note? {
         Note.Rail(sorted, first.lane)
     }
 }
+
+/**
+ * The notes moved together by [dBeats] and [dLanes], keeping their shapes and their places
+ * relative to each other. The move is limited so every note stays on the field.
+ */
+fun List<Note>.shiftedGroup(dBeats: Double, dLanes: Int, laneCount: Int): List<Note> {
+    if (isEmpty()) return this
+    val used = flatMap { it.lanes }
+    val dl = dLanes.coerceIn(1 - used.min(), laneCount - used.max())
+    val db = maxOf(dBeats, -minOf { it.startBeat })
+    return map { it.shifted(db, dl, laneCount) }
+}
+
+private fun Swipe.mirrored(): Swipe = when (this) {
+    Swipe.Left -> Swipe.Right
+    Swipe.Right -> Swipe.Left
+    Swipe.UpLeft -> Swipe.UpRight
+    Swipe.UpRight -> Swipe.UpLeft
+    Swipe.DownLeft -> Swipe.DownRight
+    Swipe.DownRight -> Swipe.DownLeft
+    Swipe.Up, Swipe.Down -> this
+}
+
+/** The note flipped left to right: lanes and sideways swipes are mirrored. */
+fun Note.mirrored(laneCount: Int): Note {
+    fun lane(l: Int) = laneCount + 1 - l
+    fun point(p: NotePoint) = p.copy(lane = lane(p.lane))
+    val swipe = swipe?.mirrored()
+    return when (this) {
+        is Note.Tap -> copy(lane = lane(lane), swipe = swipe)
+        is Note.Hold -> copy(start = point(start), end = point(end), lane = lane(lane), swipe = swipe)
+        is Note.Rail -> copy(points = points.map(::point), lane = lane(lane), swipe = swipe)
+    }
+}
