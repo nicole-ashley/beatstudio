@@ -36,6 +36,17 @@ import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -700,11 +711,25 @@ private fun ProjectSection(vm: PlayerViewModel) {
         )
         OutlinedButton(onClick = vm::newSongId) { Text("New id") }
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        OutlinedButton(onClick = { pickPicture.launch(arrayOf("image/*")) }, modifier = Modifier.weight(1f)) {
-            Text(vm.artworkName?.let { "Cover: $it" } ?: "Choose a cover picture", maxLines = 1)
+    // The cover: a small preview with its file name, or a button to choose one.
+    val cover = vm.artworkUri
+    if (cover == null) {
+        OutlinedButton(onClick = { pickPicture.launch(arrayOf("image/*")) }, modifier = Modifier.fillMaxWidth()) {
+            Text("Choose a cover picture")
         }
-        if (vm.artworkUri != null) TextButton(onClick = { vm.changeCover(null) }) { Text("None") }
+    } else {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            CoverPreview(cover, Modifier.size(64.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Cover", style = MaterialTheme.typography.labelLarge)
+                Text(
+                    vm.artworkName ?: "picture", style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+                )
+            }
+            TextButton(onClick = { pickPicture.launch(arrayOf("image/*")) }) { Text("Change") }
+            TextButton(onClick = { vm.changeCover(null) }) { Text("None") }
+        }
     }
     Text(
         "Saved by itself in ${vm.projectsFolderName ?: "the projects folder"}/${vm.projectName ?: ""}, with the music and the cover. " +
@@ -712,4 +737,32 @@ private fun ProjectSection(vm: PlayerViewModel) {
         style = MaterialTheme.typography.bodySmall,
     )
     vm.projectError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Palette.miss) }
+}
+
+/** A small square preview of the cover picture, decoded in the background at about the size shown. */
+@Composable
+private fun CoverPreview(uri: android.net.Uri, modifier: Modifier) {
+    val context = LocalContext.current
+    val image by produceState<ImageBitmap?>(null, uri) {
+        value = withContext(Dispatchers.IO) {
+            try {
+                val resolver = context.contentResolver
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+                var sample = 1
+                while (minOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 256) sample *= 2
+                val options = BitmapFactory.Options().apply { inSampleSize = sample }
+                resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }?.asImageBitmap()
+            } catch (e: Exception) {
+                null
+            }
+        }
+    }
+    val shaped = modifier.clip(RoundedCornerShape(8.dp)).background(Palette.surface)
+    val img = image
+    if (img != null) {
+        Image(img, contentDescription = "Cover", contentScale = ContentScale.Crop, modifier = shaped)
+    } else {
+        Box(shaped)
+    }
 }
