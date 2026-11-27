@@ -23,6 +23,7 @@ import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -188,6 +189,24 @@ private fun SettingsPanel(vm: PlayerViewModel) {
     Column(
         Modifier.fillMaxWidth().heightIn(max = 380.dp).background(Palette.surface).verticalScroll(rememberScrollState()).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("Tempo: ${vm.bpmText} BPM. Tap tempo: tap on the beat while the music plays", style = MaterialTheme.typography.labelLarge)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = vm::tempoTap) { Text("Tap") }
+            val estimate = vm.tempoEstimate
+            Text(
+                when {
+                    estimate != null -> "%.2f BPM, offset %d ms".format(estimate.bpm, Math.round(estimate.offsetSeconds * 1000)) +
+                        " (${estimate.tapCount} taps)"
+                    vm.tempoTapCount > 0 -> "${vm.tempoTapCount} taps, keep going"
+                    else -> "At least 4 taps"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = vm::applyTempoEstimate, enabled = estimate != null) { Text("Apply") }
+            TextButton(onClick = vm::resetTempoTaps, enabled = vm.tempoTapCount > 0) { Text("Reset") }
+        }
+        Text("Apply sets the BPM and the audio offset. Notes keep their beats.", style = MaterialTheme.typography.bodySmall)
         Text("Music speed", style = MaterialTheme.typography.labelLarge)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             for (r in listOf(0.5, 0.75, 1.0)) {

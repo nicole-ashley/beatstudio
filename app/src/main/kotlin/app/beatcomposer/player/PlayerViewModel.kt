@@ -19,6 +19,8 @@ import androidx.media3.exoplayer.ExoPlayer
 import app.beatcomposer.core.compose.BeatSnap
 import app.beatcomposer.core.compose.ChartDraft
 import app.beatcomposer.core.compose.TapRecorder
+import app.beatcomposer.core.compose.TapTempo
+import app.beatcomposer.core.compose.TempoEstimate
 import app.beatcomposer.core.model.Note
 import app.beatcomposer.core.model.Swipe
 import app.beatcomposer.core.moonscraper.MoonscraperWriter
@@ -69,6 +71,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** Notes placed by a touch while paused, so a swipe can turn them into swipe notes. */
     private val pausedPlaced = HashMap<Long, Note>()
     private var audioDurationSeconds: Double? = null
+    private val tapTempo = TapTempo()
+    /** The tempo found by tap tempo so far, or null below 4 taps. */
+    var tempoEstimate by mutableStateOf<TempoEstimate?>(null); private set
+    var tempoTapCount by mutableIntStateOf(0); private set
 
     /** Song length for the timeline: the chart or the audio, whichever is longer. */
     val lengthSeconds: Double
@@ -109,6 +115,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun newChart() {
         lastChartUri = null
         applyLoaded(LoadedChart(ChartDraft.empty(), "New chart", bpm = null, title = "New chart"))
+        // A placeholder so the player opens; find the real tempo with tap tempo.
+        if (bpm == null) bpmText = "120"
     }
 
     fun openAudio(uri: Uri, name: String = loader.displayName(uri)) {
@@ -238,9 +246,16 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun changeAudioOffset(ms: Int) {
-        audioOffsetMs = ms
+        val pf = playfield ?: run { audioOffsetMs = ms; return }
+        retime(pf.timing.bpm, ms)
+    }
+
+    /** Changes the tempo and offset of the open chart. Notes keep their beats. */
+    private fun retime(bpm: Double, offsetMs: Int) {
+        audioOffsetMs = offsetMs
+        bpmText = formatBpm(bpm)
         val pf = playfield ?: return
-        val timing = SongTiming(pf.timing.bpm, ms / 1000.0)
+        val timing = SongTiming(bpm, offsetMs / 1000.0)
         recorder?.timing = timing
         playfield = Playfield(pf.chart, timing, scrollScale)
         session = PlaySession(pf.chart, timing)
@@ -302,6 +317,30 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         playfield = Playfield(chart, pf.timing, scrollScale)
         cues = Cues(chart, pf.timing)
         editVersion++
+    }
+
+    /** One tap tempo tap, on the beat of the music. Starts the music if it is paused. */
+    fun tempoTap() {
+        if (!isPlaying) {
+            tapTempo.reset()
+            play()
+        }
+        tempoEstimate = tapTempo.tap(now() - tapLatencyMs / 1000.0)
+        tempoTapCount = tapTempo.tapCount
+    }
+
+    fun resetTempoTaps() {
+        tapTempo.reset()
+        tempoEstimate = null
+        tempoTapCount = 0
+    }
+
+    /** Uses the tap tempo result as the chart's BPM and audio offset. */
+    fun applyTempoEstimate() {
+        val e = tempoEstimate ?: return
+        retime(TapTempo.roundBpm(e.bpm), Math.round(e.offsetSeconds * 1000).toInt())
+        resetTempoTaps()
+        message = "BPM set to $bpmText"
     }
 
     fun changeSnap(value: BeatSnap) {
