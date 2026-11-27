@@ -44,7 +44,6 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.text.input.KeyboardType
@@ -711,7 +710,7 @@ private fun ProjectSection(vm: PlayerViewModel) {
         )
         OutlinedButton(onClick = vm::newSongId) { Text("New id") }
     }
-    // The cover: a small preview with its file name, or a button to choose one.
+    // The cover: a small preview, or a button to choose one.
     val cover = vm.artworkUri
     if (cover == null) {
         OutlinedButton(onClick = { pickPicture.launch(arrayOf("image/*")) }, modifier = Modifier.fillMaxWidth()) {
@@ -720,13 +719,7 @@ private fun ProjectSection(vm: PlayerViewModel) {
     } else {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             CoverPreview(cover, Modifier.size(64.dp))
-            Column(Modifier.weight(1f)) {
-                Text("Cover", style = MaterialTheme.typography.labelLarge)
-                Text(
-                    vm.artworkName ?: "picture", style = MaterialTheme.typography.bodySmall,
-                    maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
-                )
-            }
+            Text("Cover", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
             TextButton(onClick = { pickPicture.launch(arrayOf("image/*")) }) { Text("Change") }
             TextButton(onClick = { vm.changeCover(null) }) { Text("None") }
         }
