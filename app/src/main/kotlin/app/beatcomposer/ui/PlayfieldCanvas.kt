@@ -333,24 +333,13 @@ fun PlayfieldCanvas(
             val done = session != null && index >= 0 && session.isDone(index)
             if (acceptInput && done) continue
             if (!acceptInput && !reversed && !editing && songSeconds > playfield.timing.secondsAt(note.endBeat) + 0.05) continue
-            val held = session != null && index >= 0 && session.isHeld(index)
             when (note) {
                 is Note.Tap -> drawTile(laneX(note.lane.toDouble()), yOf(note.beat), tileW, tileH, note.swipe)
-                is Note.Hold -> {
-                    val x = laneX(note.lane.toDouble())
-                    val yStart = if (!reversed && !editing && (held || (!acceptInput && beatNow >= note.startBeat))) hitY else yOf(note.startBeat)
-                    val yEnd = yOf(note.endBeat)
-                    // Reversed, the end is below the start.
-                    val top = if (reversed) yStart else yEnd
-                    val bottom = if (reversed) yEnd else yStart
-                    drawRoundRect(
-                        Palette.hold.copy(alpha = if (held) 0.95f else 0.75f),
-                        Offset(x - tileW * 0.3f, top), Size(tileW * 0.6f, (bottom - top).coerceAtLeast(0f)),
-                        CornerRadius(tileW * 0.1f),
-                    )
-                    drawTile(x, yStart, tileW, tileH, null)
-                    note.swipe?.let { drawArrow(Offset(x, yEnd), tileH * 0.55f, it) }
-                }
+                // A hold looks like a rail that stays in one lane.
+                is Note.Hold -> drawRail(
+                    Note.Rail(listOf(note.start, NotePoint(note.endBeat, note.lane)), note.lane, note.swipe),
+                    ::laneX, ::yOf, laneW, tileW, tileH, if (reversed || editing) Double.NEGATIVE_INFINITY else beatNow, hitY,
+                )
                 // Reversed or in the editor, rails are drawn whole (never clipped at the hit line).
                 is Note.Rail -> drawRail(note, ::laneX, ::yOf, laneW, tileW, tileH, if (reversed || editing) Double.NEGATIVE_INFINITY else beatNow, hitY)
             }
@@ -363,7 +352,7 @@ fun PlayfieldCanvas(
             when (selected) {
                 is Note.Tap -> drawSelection(laneX(selected.lane.toDouble()), yOf(selected.beat), tileW, tileH)
                 is Note.Hold -> {
-                    drawSelection(laneX(selected.lane.toDouble()), yOf(selected.startBeat), tileW, tileH)
+                    drawSelection(laneX(selected.lane.toDouble()), yOf(selected.startBeat), tileW * 0.6f, tileH * 0.6f)
                     drawHandle(pointOffset(selected.end), laneW * 0.1f, filled = true)
                 }
                 is Note.Rail -> selected.points.forEachIndexed { i, p ->

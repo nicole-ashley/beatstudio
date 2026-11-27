@@ -129,7 +129,8 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             PlayfieldCanvas(
                 playfield = playfield,
-                session = vm.session,
+                // Judgements (and Miss) only in play mode.
+                session = if (vm.mode == PlayMode.Play) vm.session else null,
                 songSeconds = vm.songSeconds,
                 frame = vm.frame,
                 acceptInput = vm.mode == PlayMode.Play,
@@ -175,9 +176,18 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit) {
                         vm.isPlaying -> "Listening: pause to go back"
                         else -> editHint(vm.editTool)
                     },
-                    Modifier.align(Alignment.BottomCenter).padding(8.dp),
+                    Modifier.align(Alignment.BottomCenter).padding(8.dp).padding(bottom = if (editMode) EDITOR_CONTROLS_HEIGHT else 0.dp),
                     style = MaterialTheme.typography.bodySmall,
                 )
+            }
+            // Editor controls float over the bottom of the track on a see-through background.
+            if (editMode) {
+                Column(
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(EDITOR_CONTROLS_HEIGHT)
+                        .background(Palette.background.copy(alpha = 0.55f)).padding(horizontal = 6.dp, vertical = 2.dp),
+                ) {
+                    EditorControls(vm, enabled = editing)
+                }
             }
             if (vm.mode == PlayMode.Play) vm.session?.let { s ->
                 if (vm.frame >= 0) {
@@ -232,12 +242,6 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit) {
                 )
                 Text("Snap ${vm.snap.label}", style = MaterialTheme.typography.bodySmall)
             }
-            // Fixed height, so the track never moves when the controls change.
-            if (editMode) {
-                Column(Modifier.fillMaxWidth().height(EDITOR_CONTROLS_HEIGHT).padding(horizontal = 6.dp)) {
-                    EditorControls(vm, enabled = editing)
-                }
-            }
         }
     }
 }
@@ -272,7 +276,7 @@ private fun RowScope.Segment(text: String, selected: Boolean = false, enabled: B
             .weight(1f)
             .height(38.dp)
             .padding(2.dp)
-            .background(if (selected) Palette.accent else Palette.surface, RoundedCornerShape(8.dp))
+            .background(if (selected) Palette.accent.copy(alpha = 0.85f) else Palette.surface.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
