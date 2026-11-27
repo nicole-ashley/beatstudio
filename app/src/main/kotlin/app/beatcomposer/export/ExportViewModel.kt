@@ -14,7 +14,6 @@ import androidx.lifecycle.viewModelScope
 import app.beatcomposer.core.audio.PcmWem
 import app.beatcomposer.core.audio.SoundBank
 import app.beatcomposer.core.audio.WwiseBank
-import app.beatcomposer.core.bundle.TextAssetBundleSpec
 import app.beatcomposer.core.export.ArtworkBundle
 import app.beatcomposer.core.export.SongDetails
 import app.beatcomposer.core.export.SongExport
@@ -57,7 +56,8 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
     var artist by mutableStateOf("")
     var idText by mutableStateOf("")
     var difficulty by mutableStateOf(Difficulty.Normal)
-    var promode by mutableStateOf(false)
+    /** Deluxe chart (diagonal swipes); info.json type `Promode`. */
+    var deluxe by mutableStateOf(false)
     /** Replace the chart's speeds and perfect sizes with the defaults of [difficulty]. */
     var useDefaultTimelines by mutableStateOf(false)
 
@@ -65,8 +65,6 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
     var audioFile by mutableStateOf<Uri?>(null); private set
     var audioFileName by mutableStateOf<String?>(null); private set
 
-    var artworkTemplate by mutableStateOf(prefs.getString(KEY_ARTWORK, null)?.let(Uri::parse)); private set
-    var artworkTemplateName by mutableStateOf(prefs.getString(KEY_ARTWORK_NAME, null)); private set
     var picture by mutableStateOf<Uri?>(null); private set
     var pictureName by mutableStateOf<String?>(null); private set
 
@@ -90,6 +88,7 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
         idText = rememberedId(title, artist)?.toString() ?: SongDetails.randomId().toString()
         val defaults = SongExport.defaultTimelinesOf(newInput.chart)
         useDefaultTimelines = defaults != null
+        deluxe = newInput.chart.notes.any { it.swipe?.isDiagonal == true }
         if (defaults != null) difficulty = defaults
         audioSource = AudioSource.Music
         status = null
@@ -104,19 +103,6 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
     fun pickAudioFile(uri: Uri) {
         audioFile = uri
         audioFileName = displayName(uri)
-    }
-
-    fun pickArtworkTemplate(uri: Uri) {
-        keepAccess(uri, write = false)
-        artworkTemplate = uri
-        artworkTemplateName = displayName(uri)
-        prefs.edit().putString(KEY_ARTWORK, uri.toString()).putString(KEY_ARTWORK_NAME, artworkTemplateName).apply()
-    }
-
-    fun clearArtwork() {
-        artworkTemplate = null
-        artworkTemplateName = null
-        prefs.edit().remove(KEY_ARTWORK).remove(KEY_ARTWORK_NAME).apply()
     }
 
     fun pickPicture(uri: Uri?) {
@@ -140,14 +126,14 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
         error = null
         warnings = emptyList()
         status = "Preparing the audio..."
-        val details = SongDetails(title.trim(), artist.trim(), songId, difficulty, if (promode) "Promode" else "Regular")
+        val details = SongDetails(title.trim(), artist.trim(), songId, difficulty, if (deluxe) SongDetails.TYPE_DELUXE else SongDetails.TYPE_REGULAR)
         viewModelScope.launch {
             try {
                 val result = withContext(Dispatchers.IO) {
                     val notes = mutableListOf<String>()
                     val audio = audioBundle(inp, notes)
                     status = "Writing the song..."
-                    val artwork = artworkTemplate?.let { artworkBundle(it) }
+                    val artwork = artworkBundle(details)
                     val chart = if (useDefaultTimelines) SongExport.withDefaultTimelines(inp.chart, difficulty) else inp.chart
                     val folder = SongExport.build(chart, inp.bpm, inp.offsetSeconds, details, audio, artwork)
                     val name = SongExport.folderName(details)
@@ -227,14 +213,12 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
         return null
     }
 
-    private fun artworkBundle(template: Uri): ByteArray {
-        val bytes = read(template)
-        val cab = TextAssetBundleSpec.randomCabName()
-        val pic = picture ?: return ArtworkBundle.copy(bytes, cab)
-        val tex = ArtworkBundle.texture(bytes) ?: throw IllegalArgumentException("No texture in the artwork.bundle")
-        require(tex.isEtc1) { "This artwork.bundle's texture format (${tex.format}) cannot be replaced yet" }
-        status = "Encoding the picture..."
-        return ArtworkBundle.replaceImage(bytes, ArtworkEncoder.encode(getApplication(), pic, tex.width, tex.height), cab)
+    /** The cover: the chosen picture, or a plain one with the title. */
+    private fun artworkBundle(details: SongDetails): ByteArray {
+        status = "Making the cover..."
+        val pic = picture
+        val etc1 = if (pic != null) ArtworkEncoder.fromPicture(getApplication(), pic) else ArtworkEncoder.placeholder(details.title, details.artist)
+        return ArtworkBundle.write(etc1)
     }
 
     private fun writeFolder(tree: Uri, name: String, files: Map<String, ByteArray>) {
@@ -284,8 +268,6 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
     val wemName: String get() = (title.ifBlank { "song" }).replace(Regex("[\\\\/:*?\"<>|]"), "_") + ".wem"
 
     private companion object {
-        const val KEY_ARTWORK = "artworkTemplate"
-        const val KEY_ARTWORK_NAME = "artworkTemplateName"
         const val KEY_SONGS = "songsFolder"
         const val KEY_SONGS_NAME = "songsFolderName"
     }

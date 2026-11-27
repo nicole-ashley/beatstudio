@@ -129,4 +129,16 @@ class ExportTest {
         assertEquals(Difficulty.Extreme, SongExport.defaultTimelinesOf(d))
         assertEquals(null, SongExport.defaultTimelinesOf(c))
     }
+
+    @Test
+    fun `Deluxe charts are written as Promode and diagonal swipes ask for it`() {
+        val c = chart(listOf(Note.Tap(1.0, 1, Swipe.UpLeft)))
+        val audio = WwiseBank.writeBundle(PcmWem.build(ByteArray(8), 2, 44100))
+        val regular = SongExport.build(c, 120.0, 0.0, details, audio, null)
+        assertTrue(regular.warnings.any { it.contains("Deluxe") })
+        val deluxe = SongExport.build(c, 120.0, 0.0, details.copy(type = SongDetails.TYPE_DELUXE), audio, null)
+        assertTrue(deluxe.warnings.none { it.contains("Deluxe") })
+        assertTrue(deluxe.files.getValue("info.json").decodeToString().contains("\"type\": \"Promode\""))
+        assertEquals(Swipe.UpLeft, ChartBundle.readChart(deluxe.files.getValue("chart.bundle")).notes.single().swipe)
+    }
 }

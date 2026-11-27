@@ -1,9 +1,11 @@
 package app.beatcomposer.core.export
 
+import app.beatcomposer.core.bundle.ArtworkWriter
 import app.beatcomposer.core.bundle.BinaryReaderAccess
 import app.beatcomposer.core.bundle.BundleFormatException
 import app.beatcomposer.core.bundle.BundleRename
 import app.beatcomposer.core.bundle.SerializedFile
+import app.beatcomposer.core.bundle.TextAssetBundleSpec
 import app.beatcomposer.core.bundle.UnityBundle
 
 /** Size and format of the cover texture in an artwork.bundle. */
@@ -17,11 +19,27 @@ data class ArtworkTexture(val width: Int, val height: Int, val format: Int, val 
 }
 
 /**
- * Cover art. We cannot build an artwork bundle from scratch yet (it holds a Sprite and a Texture2D),
- * so the export reuses the artwork.bundle of another song folder: renamed so both can load, and
- * optionally with a new picture written over the texture.
+ * Cover art: an artwork.bundle holding a 512 x 512 ETC1 texture and its sprite.
+ *
+ * [write] builds one from scratch. [copy] and [replaceImage] reuse the artwork.bundle of another
+ * song folder (renamed so both can load).
  */
 object ArtworkBundle {
+    /** The texture size the mod expects. */
+    const val SIZE = ArtworkWriter.SIZE
+
+    /** Bytes of ETC1 data [write] takes: 4 bits per pixel. */
+    const val ETC1_SIZE = SIZE * SIZE / 2
+
+    /**
+     * Writes an artwork.bundle from [etc1], ETC1 blocks for a [SIZE] x [SIZE] picture, bottom row
+     * first as Unity stores textures.
+     */
+    fun write(etc1: ByteArray, cabName: String = TextAssetBundleSpec.randomCabName()): ByteArray {
+        require(etc1.size == ETC1_SIZE) { "Expected $ETC1_SIZE bytes of ETC1 data, got ${etc1.size}" }
+        return ArtworkWriter.write(etc1, cabName)
+    }
+
     fun texture(bundleBytes: ByteArray): ArtworkTexture? {
         for (entry in UnityBundle.read(bundleBytes).entries) {
             if (entry.name.endsWith(".resS") || entry.name.endsWith(".resource")) continue

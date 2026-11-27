@@ -37,7 +37,7 @@ BEAT_COMPOSER_SAMPLES=/path/to/bundles ./gradlew :core:test
 ```
 
 Every chart bundle there must decode and re-encode byte for byte, community-built chart and audio bundles
-must be rebuilt byte for byte by the bundle writer, artwork bundles must rename and repaint, and every audio bundle must convert
+must be rebuilt byte for byte by the bundle writer, artwork bundles must be rebuilt from their picture, rename and repaint, and every audio bundle must convert
 to Ogg Vorbis (written to `core/build/sample-ogg/` so you can listen to them). Without the variable,
 those tests are skipped.
 
@@ -105,7 +105,8 @@ screen width.
 read the same folder. The folder holds:
 
 - `info.json`: title, artist, song id, difficulty, BPM, stage count, max score (the converter's rule),
-  lane count, type (Regular or Promode), version 2. Export the same song again with the same id to update it.
+  lane count, type (`Regular`, or `Promode` for a **Deluxe** chart; ticked by itself when the chart has
+  diagonal swipes), version 2. Export the same song again with the same id to update it.
 - `chart.bundle`: written from scratch (Unity 2019.4, Android, uncompressed). It is byte for byte what the
   community converter site makes for the same chart. The audio offset is applied by moving every note,
   stage, speed and effect, since the game starts the music at beat 0. Tempo changes from a `.chart` are
@@ -119,9 +120,8 @@ read the same folder. The folder holds:
     refuse PCM. **Save the .wem only** writes that `.wem` alone for testing.
   - a `.wem` made with Wwise (Vorbis Quality High), as for the converter site;
   - the `audio.bundle` of another song folder.
-- `artwork.bundle`: copied from a song you already have (renamed so both songs load), optionally with
-  your own picture written over the texture (ETC1, as in community artwork bundles). Building artwork
-  from scratch is not supported yet.
+- `artwork.bundle`: written from scratch (a Sprite and a 512 x 512 ETC1 Texture2D, byte for byte like the
+  site's) from any picture, cropped to a square. Without a picture, the cover shows the title and artist.
 
 Wwise Vorbis cannot be encoded on the phone: Wwise's codebooks are fixed and no open encoder exists.
 

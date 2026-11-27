@@ -39,7 +39,6 @@ fun ExportScreen(vm: ExportViewModel, onBack: () -> Unit) {
     val input = vm.input ?: return
     BackHandler { onBack() }
     val pickAudio = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::pickAudioFile) }
-    val pickArtwork = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::pickArtworkTemplate) }
     val pickPicture = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::pickPicture) }
     val pickSongs = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let(vm::pickSongsFolder) }
     val saveWem = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri -> uri?.let(vm::saveWem) }
@@ -81,8 +80,8 @@ fun ExportScreen(vm: ExportViewModel, onBack: () -> Unit) {
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = vm.promode, onCheckedChange = { vm.promode = it })
-                Text("Promode", style = MaterialTheme.typography.bodyMedium)
+                Checkbox(checked = vm.deluxe, onCheckedChange = { vm.deluxe = it })
+                Text("Deluxe (diagonal swipes)", style = MaterialTheme.typography.bodyMedium)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(checked = vm.useDefaultTimelines, onCheckedChange = { vm.useDefaultTimelines = it })
@@ -106,25 +105,17 @@ fun ExportScreen(vm: ExportViewModel, onBack: () -> Unit) {
             TextButton(onClick = { saveWem.launch(vm.wemName) }, enabled = !vm.busy) { Text("Save the .wem only") }
 
             Text("3. Cover", style = MaterialTheme.typography.titleMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(onClick = { pickPicture.launch(arrayOf("image/*")) }, modifier = Modifier.weight(1f)) {
+                    Text(vm.pictureName ?: "Choose a picture", maxLines = 1)
+                }
+                if (vm.picture != null) TextButton(onClick = { vm.pickPicture(null) }) { Text("None") }
+            }
             Text(
-                "The app reuses the artwork.bundle of a song you already have (it is renamed so both songs load). " +
-                    "Optionally put your own picture in it.",
+                "Any picture (PNG, JPEG...): it is cropped to a square and resized to 512 x 512. " +
+                    "Without one, the cover shows the title and artist.",
                 style = MaterialTheme.typography.bodySmall,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedButton(onClick = { pickArtwork.launch(arrayOf("*/*")) }, modifier = Modifier.weight(1f)) {
-                    Text(vm.artworkTemplateName ?: "Choose an artwork.bundle", maxLines = 1)
-                }
-                if (vm.artworkTemplate != null) TextButton(onClick = vm::clearArtwork) { Text("None") }
-            }
-            if (vm.artworkTemplate != null) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedButton(onClick = { pickPicture.launch(arrayOf("image/*")) }, modifier = Modifier.weight(1f)) {
-                        Text(vm.pictureName ?: "Picture (optional)", maxLines = 1)
-                    }
-                    if (vm.picture != null) TextButton(onClick = { vm.pickPicture(null) }) { Text("Keep") }
-                }
-            }
 
             Text("4. Songs folder", style = MaterialTheme.typography.titleMedium)
             OutlinedButton(onClick = { pickSongs.launch(null) }) { Text(vm.songsFolderName ?: "Choose beatstar/songs") }

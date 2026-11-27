@@ -17,10 +17,15 @@ data class SongDetails(
     /** The song id in the game. Each custom song needs its own; the converter picks 2000 to 9999. */
     val id: Int,
     val difficulty: Difficulty,
-    /** `Regular` or `Promode`. */
-    val type: String = "Regular",
+    /** `Regular`, or `Promode` for a Deluxe chart (the converter's Deluxe box writes that). */
+    val type: String = TYPE_REGULAR,
 ) {
+    val isDeluxe: Boolean get() = type == TYPE_DELUXE
+
     companion object {
+        const val TYPE_REGULAR = "Regular"
+        const val TYPE_DELUXE = "Promode"
+
         fun randomId(random: Random = Random.Default): Int = random.nextInt(2000, 10000)
     }
 }
@@ -174,6 +179,9 @@ object SongExport {
             if (aligned.perfectSizes.isEmpty()) add("No perfect-size changes: the game's default applies.")
             val lanes = aligned.notes.flatMap { n -> if (n is Note.Rail) n.points.map { it.lane } + n.lane else listOf(n.lane) }
             if (lanes.any { it !in 1..3 }) add("Lanes outside 1 to 3 are used (gimmick lanes); the game shows ${laneCount(aligned)} lanes.")
+            if (!details.isDeluxe && aligned.notes.any { it.swipe?.isDiagonal == true }) {
+                add("The chart has diagonal swipes, which only Deluxe charts have: tick Deluxe.")
+            }
             if (artworkBundle == null) add("No artwork.bundle: the song has no cover and may not load.")
         }
         val files = linkedMapOf(

@@ -58,6 +58,24 @@ class BundleWriterTest {
     }
 
     @Test
+    fun `written artwork bundle holds a 512 ETC1 texture`() {
+        val etc = ByteArray(ArtworkBundle.ETC1_SIZE) { (it * 31).toByte() }
+        val cab = TextAssetBundleSpec.randomCabName(Random(3))
+        val bytes = ArtworkBundle.write(etc, cab)
+        val tex = ArtworkBundle.texture(bytes)!!
+        assertEquals(512, tex.width)
+        assertEquals(512, tex.height)
+        assertTrue(tex.isEtc1)
+        val bundle = UnityBundle.read(bytes)
+        assertEquals(listOf(cab, "$cab.resS"), bundle.entries.map { it.name })
+        assertArrayEquals(etc, bundle.entries[1].data)
+        val info = SerializedFile.read(bundle.entries[0].data).assetBundle()!!
+        assertEquals(List(2) { "assets/textures/albumartwork/foofighter_everlong.png" }, info.containerPaths)
+        // The mod patches byte 249 of artwork.bundle and expects 9 or 13 there.
+        assertEquals(13, bytes[249].toInt())
+    }
+
+    @Test
     fun `random CAB names differ`() {
         assertNotEquals(TextAssetBundleSpec.randomCabName(), TextAssetBundleSpec.randomCabName())
         assertTrue(Regex("CAB-[0-9a-f]{32}").matches(TextAssetBundleSpec.randomCabName()))
@@ -109,6 +127,13 @@ class BundleWriterTest {
             val original = file.readBytes()
             val tex = ArtworkBundle.texture(original) ?: continue
             assertTrue(tex.isEtc1, "${file.name}: $tex")
+            val source = UnityBundle.read(original)
+            if (source.unityRevision == "2019.4.23f1" && source.blockCompression == 0 && tex.width == ArtworkBundle.SIZE) {
+                // Our writer builds the same bundle from the picture alone.
+                val rebuilt = ArtworkBundle.write(source.entries[1].data, BundleRename.cabName(original))
+                assertArrayEquals(original, rebuilt, "${file.name}: artwork rebuilt from scratch")
+                println("${file.name}: artwork rebuilt byte for byte")
+            }
             val cab = TextAssetBundleSpec.randomCabName(Random(7))
             val etc = ByteArray(tex.imageSize) { it.toByte() }
             val out = ArtworkBundle.replaceImage(original, etc, cab)
