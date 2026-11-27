@@ -110,6 +110,7 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
         deluxe = newInput.deluxe ?: SongExport.needsDeluxe(newInput.chart)
         (newInput.difficulty ?: defaults)?.let { difficulty = it }
         audioSource = AudioSource.Music
+        if (game == null) game = defaultGame()
         status = null
         error = null
         warnings = emptyList()
@@ -153,6 +154,18 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
         return (listOfNotNull(chosen) + beat.sortedBy { it.label.lowercase() }).distinctBy { it.packageName }
     }
 
+    /** Before the user picks one: the Beatstar replacement mod, when it is installed under the official package. */
+    private fun defaultGame(): GameApp? {
+        val pm = getApplication<Application>().packageManager
+        if (pm.getLaunchIntentForPackage(BEATSTAR_PACKAGE) == null) return null
+        val label = try {
+            pm.getApplicationLabel(pm.getApplicationInfo(BEATSTAR_PACKAGE, 0)).toString()
+        } catch (e: Exception) {
+            "Beatstar"
+        }
+        return GameApp(BEATSTAR_PACKAGE, label)
+    }
+
     /** Every launchable app, for when the game is not found by [gameCandidates]. */
     fun allApps(): List<GameApp> {
         val pm = getApplication<Application>().packageManager
@@ -186,8 +199,8 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
             error = "${app.label} is not installed. Choose the game again."
             return false
         }
-        // The game reads the songs folder when it starts; if it is already running it may not see
-        // the new song until it is closed from the recent apps and opened again.
+        // The game reads the songs folder when it starts. If it is already running, the Beatstar mod
+        // reloads the songs when "Support" is tapped in its menu.
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
         return try {
             context.startActivity(intent)
@@ -362,5 +375,7 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
         const val KEY_SONGS_NAME = "songsFolderName"
         const val KEY_GAME = "gamePackage"
         const val KEY_GAME_NAME = "gameName"
+        /** The Beatstar replacement mod keeps the official game's package. */
+        const val BEATSTAR_PACKAGE = "com.spaceapegames.beatstar"
     }
 }

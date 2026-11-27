@@ -119,8 +119,8 @@ fun ExportScreen(vm: ExportViewModel, onBack: () -> Unit) {
             var choosingGame by remember { mutableStateOf(false) }
             OutlinedButton(onClick = { choosingGame = true }) { Text(vm.game?.label ?: "Choose the game app") }
             Text(
-                "Export & play writes the song, then opens this app. If the game was already open, close it " +
-                    "from the recent apps and open it again if the song does not show.",
+                "Export & play writes the song, then opens this app. If the game was already open, tap " +
+                    "Support in its menu to reload the songs.",
                 style = MaterialTheme.typography.bodySmall,
             )
             if (choosingGame) GameDialog(vm, onDismiss = { choosingGame = false })
