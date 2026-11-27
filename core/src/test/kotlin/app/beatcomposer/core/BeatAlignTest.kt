@@ -36,4 +36,16 @@ class BeatAlignTest {
     fun `no beat in silence`() {
         assertNull(BeatAlign.phase(Waveform(FloatArray(500) { 0.2f }, 50), 120.0))
     }
+
+    @Test
+    fun `detects the tempo and phase of a song`() {
+        val d = BeatAlign.detectTempo(song(128.37, 0.21, seconds = 120.0))!!
+        assertEquals(128.37, d.bpm, 0.03)
+        assertEquals(0.21, d.offsetSeconds, 0.015) // within half a beat (0.234 s)
+    }
+
+    @Test
+    fun `no tempo in silence`() {
+        assertNull(BeatAlign.detectTempo(Waveform(FloatArray(5000) { 0.2f }, 50)))
+    }
 }

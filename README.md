@@ -71,13 +71,17 @@ The tempo page opens after loading when the tempo is missing, and from the edito
 lines), a close-up **beat view** of 3 seconds around now with the beat grid over the waveform (bars
 brighter: the lines should sit on the loud hits), play and pause, and the **metronome**.
 
-1. **Tap the tempo**: press the big button on every beat (the music starts on the first tap; at least
+1. **Find the tempo in the music** (with music): the app looks for the song's steady beat in the
+   waveform (autocorrelation of the attacks, then the BPM whose grid fits all of them best, to 0.005
+   BPM) and sets the BPM and the offset. It runs by itself when the page opens for a chart without
+   tempo. Tap tempo is the fallback for songs without a clear beat.
+2. **Or tap the tempo**: press the big button on every beat (the music starts on the first tap; at least
    4 taps; skipped beats are fine). It shows the BPM with its uncertainty and how far the grid would
    drift from the music over 3 minutes: a small BPM error adds up over a song (0.15 BPM at 128 BPM is
    about 200 ms after 3 minutes), and snapping then moves notes off the music. Keep tapping until the
    drift is under about 30 ms (roughly 60 taps). **Apply** sets the BPM (rounded to a whole number when
    close) and, for the first tempo, the audio offset so the grid lines up with your taps.
-2. **Check and fine-tune**: with the metronome, each click should land on a beat. Nudge or type the BPM
+3. **Check and fine-tune**: with the metronome, each click should land on a beat. Nudge or type the BPM
    if the clicks drift away over time, and move the **audio offset** if they are always early or late.
    **Put the grid on the music's hits** finds the attacks in the waveform and moves the offset onto
    them (by less than half a beat); **Apply** does the same when the hits are close to the taps, since
@@ -89,7 +93,7 @@ brighter: the lines should sit on the loud hits), play and pause, and the **metr
    timing** is a fine correction, normally 0.
    The typed BPM applies by itself once you stop typing.
    **Read the BPM from an info.json** takes a game song's BPM (offset 0).
-3. **Tempo changes**: pause on the first beat of a new tempo and **Add a tempo change** there; it sits
+4. **Tempo changes**: pause on the first beat of a new tempo and **Add a tempo change** there; it sits
    on the nearest whole beat and starts with the same BPM. Then tap or type its BPM while it plays (the
    tap result and the BPM field always apply to the tempo playing now). Each change can move by a beat
    (◀ ▶) or be deleted. When an earlier tempo changes, later changes keep their place in the music.

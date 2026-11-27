@@ -267,6 +267,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         tempoChanges = chart.tempoChanges
         notesKeepTime = false
         resetTempoTaps()
+        autoDetected = false
+        detectedTempo = null
         error = null
     }
 
@@ -638,6 +640,48 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun firstChangeSeconds(t: SongTiming): Double =
         if (t.hasChanges) t.segmentStartSeconds(1) else Double.MAX_VALUE
+
+    /** True while [detectTempo] listens to the waveform. */
+    var detectingTempo by mutableStateOf(false); private set
+    /** What the last detection found, for the tempo page. */
+    var detectedTempo by mutableStateOf<String?>(null); private set
+    /** Detection already ran by itself for this chart. */
+    private var autoDetected = false
+
+    /** Finds the tempo by itself once, when the tempo page opens for a chart without tempo. */
+    fun autoDetectTempo() {
+        if (autoDetected || !needsTempo || !onTempoPage || waveform == null) return
+        autoDetected = true
+        detectTempo()
+    }
+
+    /**
+     * Finds the BPM and the beat phase in the waveform (see [BeatAlign.detectTempo]) and uses them
+     * for the first tempo: the BPM rounded like tap tempo, the offset on the music's hits.
+     */
+    fun detectTempo() {
+        val w = waveform ?: return
+        if (detectingTempo) return
+        detectingTempo = true
+        viewModelScope.launch {
+            try {
+                val found = withContext(Dispatchers.Default) { BeatAlign.detectTempo(w) }
+                val t = playfield?.timing
+                if (found == null || t == null) {
+                    detectedTempo = "No steady beat found: tap the tempo instead."
+                    return@launch
+                }
+                val bpm = TapTempo.roundBpm(found.bpm)
+                val offset = BeatAlign.offsetNear(w, bpm, found.offsetSeconds, toSeconds = minOf(w.seconds, firstChangeSeconds(t)))
+                    ?: found.offsetSeconds
+                setTiming(TempoEdits.setBpm(t, 0, bpm, offsetSeconds = Math.round(offset * 1000) / 1000.0), notesKeepTime)
+                detectedTempo = "Found ${formatBpm(bpm)} BPM, offset $audioOffsetMs ms" +
+                    if (found.strength < 0.3) " (the beat is not very clear: check it)" else ""
+            } finally {
+                detectingTempo = false
+            }
+        }
+    }
 
     /**
      * Moves beat 0 (the audio offset) so the grid sits on the music's hits, found in the waveform

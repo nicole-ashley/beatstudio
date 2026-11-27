@@ -26,6 +26,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -145,8 +146,33 @@ fun TempoScreen(
                 )
             }
 
-            // 1. Tap tempo
-            StepTitle("1. Tap the tempo")
+            // 1. Detection from the music (the main way), done by itself for a chart without tempo.
+            LaunchedEffect(vm.waveform) { vm.autoDetectTempo() }
+            if (hasMusic) {
+                StepTitle("1. Find the tempo in the music")
+                Text(
+                    "The app listens to the whole song for its steady beat and sets the BPM and the offset. It works best " +
+                        "on songs with a clear, steady beat. Check the result with the beat view and the metronome.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Button(
+                    onClick = vm::detectTempo,
+                    enabled = vm.waveform != null && !vm.detectingTempo,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        when {
+                            vm.detectingTempo -> "Listening..."
+                            vm.waveform == null -> "Waiting for the waveform..."
+                            else -> "Find the tempo"
+                        },
+                    )
+                }
+                vm.detectedTempo?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+            }
+
+            // 2. Tap tempo
+            StepTitle(if (hasMusic) "2. Or tap the tempo" else "1. Tempo")
             if (hasMusic) {
                 Text(
                     "Press the button on every beat of the music (it starts playing on the first tap). Tap where the beat " +
@@ -185,7 +211,7 @@ fun TempoScreen(
             }
 
             // 2. Check and fine-tune
-            StepTitle("2. Check and fine-tune")
+            StepTitle(if (hasMusic) "3. Check and fine-tune" else "2. Check and fine-tune")
             Text(
                 "Play and watch the beat view: the lines should sit on the loud hits. If they drift away over time, " +
                     "change the BPM a little. If they are always a bit early or late, change the offset. The beat view " +
@@ -261,7 +287,7 @@ fun TempoScreen(
             TextButton(onClick = { pickInfo.launch(arrayOf("application/json", "*/*")) }) { Text("Read the BPM from an info.json") }
 
             // 3. Tempo changes
-            StepTitle("3. Tempo changes")
+            StepTitle(if (hasMusic) "4. Tempo changes" else "3. Tempo changes")
             Text(
                 "If the song speeds up or slows down, pause on the first beat of the new tempo and add a change there. " +
                     "Then tap or type its BPM while it plays. A change sits on a whole beat; ◀ ▶ move it by one beat.",
