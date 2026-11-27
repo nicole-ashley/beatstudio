@@ -87,6 +87,16 @@ fun ExportScreen(vm: ExportViewModel, onBack: () -> Unit) {
                 Checkbox(checked = vm.useDefaultTimelines, onCheckedChange = { vm.useDefaultTimelines = it })
                 Text("Use the default speeds and perfect sizes of ${vm.difficulty.name} for each stage", style = MaterialTheme.typography.bodyMedium)
             }
+            val chartDefaults = vm.chartDefaults
+            if (vm.useDefaultTimelines) {
+                val note = when {
+                    chartDefaults == null -> "The chart's own speeds and perfect sizes will be replaced."
+                    chartDefaults != vm.difficulty ->
+                        "The chart uses the ${chartDefaults.name} defaults; they will be replaced by the ${vm.difficulty.name} ones."
+                    else -> null
+                }
+                note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+            }
 
             Text("2. Audio", style = MaterialTheme.typography.titleMedium)
             AudioOption(vm, AudioSource.Music, "The music in the player" + (input.musicName?.let { " ($it)" } ?: " (none loaded)"))

@@ -60,6 +60,8 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
     var deluxe by mutableStateOf(false)
     /** Replace the chart's speeds and perfect sizes with the defaults of [difficulty]. */
     var useDefaultTimelines by mutableStateOf(false)
+    /** The difficulty whose default tables the chart already has, or null if its values are its own. */
+    var chartDefaults by mutableStateOf<Difficulty?>(null); private set
 
     var audioSource by mutableStateOf(AudioSource.Music)
     var audioFile by mutableStateOf<Uri?>(null); private set
@@ -87,6 +89,7 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
         artist = newInput.artist.orEmpty()
         idText = rememberedId(title, artist)?.toString() ?: SongDetails.randomId().toString()
         val defaults = SongExport.defaultTimelinesOf(newInput.chart)
+        chartDefaults = defaults
         useDefaultTimelines = defaults != null
         deluxe = SongExport.needsDeluxe(newInput.chart)
         if (defaults != null) difficulty = defaults
