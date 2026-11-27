@@ -85,6 +85,13 @@ object SongExport {
             ((x.beat == null && y.beat == null) || (x.beat != null && y.beat != null && kotlin.math.abs(x.beat - y.beat) < 1e-3))
     }
 
+    /**
+     * Whether the chart only plays as a Deluxe (`Promode`) chart: it has diagonal swipes or rails.
+     * The game refuses to start a `Regular` chart that holds a rail (error 948377998 in game 36).
+     */
+    fun needsDeluxe(chart: BeatstarChart): Boolean =
+        chart.notes.any { it is Note.Rail || it.swipe?.isDiagonal == true }
+
     /** Problems that stop the export. */
     fun errors(chart: BeatstarChart): List<String> = buildList {
         if (chart.notes.isEmpty()) add("The chart has no notes.")
@@ -181,6 +188,9 @@ object SongExport {
             if (lanes.any { it !in 1..3 }) add("Lanes outside 1 to 3 are used (gimmick lanes); the game shows ${laneCount(aligned)} lanes.")
             if (!details.isDeluxe && aligned.notes.any { it.swipe?.isDiagonal == true }) {
                 add("The chart has diagonal swipes, which only Deluxe charts have: tick Deluxe.")
+            }
+            if (!details.isDeluxe && aligned.notes.any { it is Note.Rail }) {
+                add("The chart has rails, which the game only plays in Deluxe charts (it stops with an error otherwise): tick Deluxe.")
             }
             if (artworkBundle == null) add("No artwork.bundle: the song has no cover and may not load.")
         }

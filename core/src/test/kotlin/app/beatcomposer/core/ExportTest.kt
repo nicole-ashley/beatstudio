@@ -18,6 +18,7 @@ import app.beatcomposer.core.play.SongTiming
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -140,5 +141,17 @@ class ExportTest {
         assertTrue(deluxe.warnings.none { it.contains("Deluxe") })
         assertTrue(deluxe.files.getValue("info.json").decodeToString().contains("\"type\": \"Promode\""))
         assertEquals(Swipe.UpLeft, ChartBundle.readChart(deluxe.files.getValue("chart.bundle")).notes.single().swipe)
+    }
+
+    @Test
+    fun `rails need a Deluxe chart`() {
+        val rail = Note.Rail(listOf(NotePoint(1.0, 1), NotePoint(2.0, 2)))
+        val c = chart(listOf(rail))
+        assertTrue(SongExport.needsDeluxe(c))
+        assertFalse(SongExport.needsDeluxe(chart(listOf(Note.Tap(1.0, 1)))))
+        val audio = WwiseBank.writeBundle(PcmWem.build(ByteArray(8), 2, 44100))
+        assertTrue(SongExport.build(c, 120.0, 0.0, details, audio, null).warnings.any { it.contains("rails") })
+        val deluxe = SongExport.build(c, 120.0, 0.0, details.copy(type = SongDetails.TYPE_DELUXE), audio, null)
+        assertTrue(deluxe.warnings.none { it.contains("Deluxe") })
     }
 }

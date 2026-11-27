@@ -81,7 +81,7 @@ fun ExportScreen(vm: ExportViewModel, onBack: () -> Unit) {
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(checked = vm.deluxe, onCheckedChange = { vm.deluxe = it })
-                Text("Deluxe (diagonal swipes)", style = MaterialTheme.typography.bodyMedium)
+                Text("Deluxe (needed for diagonal swipes and rails)", style = MaterialTheme.typography.bodyMedium)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(checked = vm.useDefaultTimelines, onCheckedChange = { vm.useDefaultTimelines = it })

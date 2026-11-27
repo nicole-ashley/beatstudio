@@ -56,7 +56,7 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
     var artist by mutableStateOf("")
     var idText by mutableStateOf("")
     var difficulty by mutableStateOf(Difficulty.Normal)
-    /** Deluxe chart (diagonal swipes); info.json type `Promode`. */
+    /** Deluxe chart (diagonal swipes, rails); info.json type `Promode`. */
     var deluxe by mutableStateOf(false)
     /** Replace the chart's speeds and perfect sizes with the defaults of [difficulty]. */
     var useDefaultTimelines by mutableStateOf(false)
@@ -88,7 +88,7 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
         idText = rememberedId(title, artist)?.toString() ?: SongDetails.randomId().toString()
         val defaults = SongExport.defaultTimelinesOf(newInput.chart)
         useDefaultTimelines = defaults != null
-        deluxe = newInput.chart.notes.any { it.swipe?.isDiagonal == true }
+        deluxe = SongExport.needsDeluxe(newInput.chart)
         if (defaults != null) difficulty = defaults
         audioSource = AudioSource.Music
         status = null

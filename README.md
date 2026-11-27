@@ -106,7 +106,8 @@ read the same folder. The folder holds:
 
 - `info.json`: title, artist, song id, difficulty, BPM, stage count, max score (the converter's rule),
   lane count, type (`Regular`, or `Promode` for a **Deluxe** chart; ticked by itself when the chart has
-  diagonal swipes), version 2. Export the same song again with the same id to update it.
+  diagonal swipes or rails: the game stops with error 948377998 when a `Regular` chart has a rail),
+  version 2. Export the same song again with the same id to update it.
 - `chart.bundle`: written from scratch (Unity 2019.4, Android, uncompressed). It is byte for byte what the
   community converter site makes for the same chart. The audio offset is applied by moving every note,
   stage, speed and effect, since the game starts the music at beat 0. Tempo changes from a `.chart` are
