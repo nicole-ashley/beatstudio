@@ -6,3 +6,9 @@ local.properties
 *.iml
 .DS_Store
 captures/
+
+# Real game or community bundles must never be committed. Keep them outside the repo
+# and point BEAT_COMPOSER_SAMPLES at their folder to run the optional sample tests.
+*.bundle
+samples/
+__pycache__/

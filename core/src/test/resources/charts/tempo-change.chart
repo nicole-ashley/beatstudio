@@ -1,0 +1,20 @@
+[Song]
+{
+  Resolution = 192
+}
+[SyncTrack]
+{
+  0 = B 120000
+  768 = B 240000
+}
+[Events]
+{
+  1536 = E "section end"
+}
+[ExpertSingle]
+{
+  384 = N 0 0
+  768 = N 1 0
+  1152 = N 2 0
+  1536 = N 0 0
+}

@@ -1,0 +1,42 @@
+[Song]
+{
+  Name = "Test Song"
+  Artist = "Test Artist"
+  Offset = 0
+  Resolution = 192
+}
+[SyncTrack]
+{
+  0 = TS 4
+  0 = B 120000
+}
+[Events]
+{
+  768 = E "section stage1"
+  1536 = E "section stage2"
+  2304 = E "section stage3"
+  384 = E "LargeDrop"
+  384 = E "Clap"
+  1152 = E "MegaDrop"
+}
+[ExpertSingle]
+{
+  0 = E s070,p090
+  192 = N 0 0
+  384 = N 1 0
+  384 = E u2
+  576 = N 2 0
+  576 = E /2
+  768 = N 0 384
+  1152 = E d1
+  1344 = N 1 0
+  1344 = N 5 0
+  1536 = E s055
+  1536 = N 2 0
+  1536 = E ul3
+  1728 = N 0 0
+  1728 = E /s1
+  1920 = N 1 0
+  2112 = N 2 0
+  2112 = E /e
+}
