@@ -44,6 +44,10 @@ import app.beatcomposer.core.play.Cues
 import app.beatcomposer.core.audio.BeatAlign
 import app.beatcomposer.core.audio.Waveform
 import app.beatcomposer.core.play.Judgement
+import app.beatcomposer.core.model.Difficulty
+import app.beatcomposer.core.model.BeatstarChart
+import app.beatcomposer.core.export.SongExport
+import app.beatcomposer.core.play.GameScore
 import app.beatcomposer.core.play.PlaySession
 import app.beatcomposer.core.play.Playfield
 import app.beatcomposer.core.play.SongTiming
@@ -190,7 +194,13 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** Reads the BPM (and title, artist) from a song's info.json. Game audio starts on beat 0. */
     fun openInfo(uri: Uri) = guard {
         val info = loader.loadInfo(uri)
-        loaded = loaded?.copy(title = info.title ?: loaded?.title, artist = info.artist ?: loaded?.artist)
+        loaded = loaded?.copy(
+            title = info.title ?: loaded?.title,
+            artist = info.artist ?: loaded?.artist,
+            difficulty = info.difficulty?.let(Difficulty::fromId) ?: loaded?.difficulty,
+            maxScore = info.maxScore ?: loaded?.maxScore,
+        )
+        loaded?.difficulty?.let { testDifficulty = it }
         info.bpm?.let {
             setTiming(SongTiming(it, 0.0), notesKeepTime = false)
             bakedOffsetChecked = false
@@ -268,6 +278,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun applyLoaded(chart: LoadedChart) {
         loaded = chart
+        testDifficulty = chart.difficulty ?: SongExport.defaultTimelinesOf(chart.chart) ?: Difficulty.Normal
         needsTempo = chart.needsTempo
         // Without a tempo, a placeholder lets the player (and the tempo page) open.
         bpmText = formatBpm(chart.bpm ?: PLACEHOLDER_BPM)
@@ -311,7 +322,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         editScale = scrollScale
         previewStart = null
         pendingSeek = false
-        session = PlaySession(chart, timing)
+        session = newSession(chart, timing)
         cues = Cues(chart, timing)
         if (clicks == null) clicks = ClickPlayer()
         metronome = audioUri == null
@@ -344,9 +355,26 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Starts judging again from the current position, without moving the music. */
+    /** The difficulty Test scores for: from info.json, or guessed from the chart's tables. */
+    var testDifficulty by mutableStateOf(Difficulty.Normal); private set
+
+    fun changeTestDifficulty(d: Difficulty) {
+        testDifficulty = d
+        restartJudging()
+    }
+
+    /**
+     * A judging session with the game's score. info.json's maxScore only fits the chart as it
+     * was loaded; once edited, the raw max is counted again.
+     */
+    private fun newSession(chart: BeatstarChart, timing: SongTiming): PlaySession {
+        val maxScore = loaded?.maxScore?.takeIf { draft?.isDirty != true }
+        return PlaySession(chart, timing, score = GameScore(chart, testDifficulty, maxScore))
+    }
+
     fun restartJudging() {
         val pf = playfield ?: return
-        session = PlaySession(pf.chart, pf.timing)
+        session = newSession(pf.chart, pf.timing)
         lastEventCount = 0
     }
 
@@ -444,7 +472,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         lastFrameSeconds = s
         // Judging restarts from the new position.
         val pf = playfield ?: return
-        session = PlaySession(pf.chart, pf.timing)
+        session = newSession(pf.chart, pf.timing)
         lastEventCount = 0
     }
 
@@ -494,7 +522,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         playfield = Playfield(pf.chart, new, viewScale)
         rebuildChart() // the chart from the draft, with stages from the song length at the new tempo
         val chart = playfield!!.chart
-        session = PlaySession(chart, new)
+        session = newSession(chart, new)
         cues = Cues(chart, new)
         lastEventCount = 0
     }

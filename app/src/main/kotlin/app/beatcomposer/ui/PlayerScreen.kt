@@ -66,6 +66,7 @@ import app.beatcomposer.core.compose.effectsOf
 import app.beatcomposer.core.compose.multiplierOf
 import app.beatcomposer.core.compose.stageNumberOf
 import app.beatcomposer.core.model.BeatstarChart
+import app.beatcomposer.core.model.Difficulty
 import app.beatcomposer.core.model.Effects
 import app.beatcomposer.core.model.Note
 import app.beatcomposer.core.model.NoteSize
@@ -226,8 +227,11 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
                                 .padding(horizontal = 10.dp, vertical = 6.dp),
                             horizontalAlignment = Alignment.End,
                         ) {
-                            Text("Combo ${s.combo}", style = MaterialTheme.typography.titleMedium)
-                            Text("${(s.accuracy * 100).roundToInt()}%  ·  max ${s.maxCombo}", style = MaterialTheme.typography.bodySmall)
+                            s.score?.let { g ->
+                                Text("%,d".format(g.shown), style = MaterialTheme.typography.titleLarge)
+                                Text("x${g.multiplier}  ·  streak ${g.streak}", style = MaterialTheme.typography.bodyMedium, color = Palette.accent)
+                            }
+                            Text("Combo ${s.combo}  ·  max ${s.maxCombo}", style = MaterialTheme.typography.bodySmall)
                             Text(
                                 "P+ ${c[Judgement.PerfectPlus]}  P ${c[Judgement.Perfect]}  G ${c[Judgement.Great]}  M ${c[Judgement.Miss]}",
                                 style = MaterialTheme.typography.bodySmall,
@@ -537,6 +541,12 @@ private fun SettingsPanel(vm: PlayerViewModel, onOpenTempo: () -> Unit) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             for (r in listOf(0.5, 0.75, 1.0)) {
                 FilterChip(selected = vm.rate == r, onClick = { vm.changeRate(r) }, label = { Text("${(r * 100).roundToInt()}%") })
+            }
+        }
+        Text("Test: score as", style = MaterialTheme.typography.labelLarge)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (d in listOf(Difficulty.Normal, Difficulty.Hard, Difficulty.Extreme)) {
+                FilterChip(selected = vm.testDifficulty == d, onClick = { vm.changeTestDifficulty(d) }, label = { Text(d.name) })
             }
         }
         Text("Recording: snap to", style = MaterialTheme.typography.labelLarge)
