@@ -13,7 +13,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Redo
@@ -33,6 +32,20 @@ import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
@@ -78,12 +91,13 @@ import app.beatcomposer.player.PlayerViewModel
 import kotlin.math.roundToInt
 
 @Composable
-fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, onOpenTempo: () -> Unit) {
+fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, onOpenProject: () -> Unit) {
     val playfield = vm.playfield ?: return
-    var showSettings by remember { mutableStateOf(false) }
-    val saveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+    // Export > Chart: a Moonscraper .chart file of the chart and its tempo, for other tools.
+    val saveChart = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         uri?.let(vm::saveChart)
     }
+    var showExportMenu by remember { mutableStateOf(false) }
     val composeInput = remember(vm) {
         object : ComposeInput {
             override fun down(pointer: Long, laneX: Double, position: Double) = vm.recordDown(pointer, laneX)
@@ -185,15 +199,29 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
                             "Stage ${playfield.stageAt(vm.songSeconds) + 1} of ${playfield.chart.sections.size.coerceAtLeast(1)}  ·  ${formatTime(vm.songSeconds)} / ${formatTime(vm.lengthSeconds)}",
                             style = MaterialTheme.typography.bodySmall,
                         )
+                        vm.projectError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Palette.miss, maxLines = 2) }
                     }
-                    TextButton(onClick = { saveLauncher.launch(vm.saveName) }) { Text("Save") }
-                    TextButton(onClick = onExport) { Text("Export") }
-                    TextButton(onClick = { showSettings = !showSettings }) { Text(if (showSettings) "Close" else "Settings") }
+                    Box {
+                        TextButton(onClick = { showExportMenu = true }) { Text("Export") }
+                        DropdownMenu(expanded = showExportMenu, onDismissRequest = { showExportMenu = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Chart (.chart)") },
+                                onClick = {
+                                    showExportMenu = false
+                                    saveChart.launch(vm.saveName)
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Beatstar (mod song folder)") },
+                                onClick = {
+                                    showExportMenu = false
+                                    onExport()
+                                },
+                            )
+                        }
+                    }
+                    TextButton(onClick = onOpenProject) { Text("Project") }
                 }
-                if (showSettings) SettingsPanel(vm, onOpenTempo = {
-                    showSettings = false
-                    onOpenTempo()
-                })
             }
 
             // The open part of the track: touches go through to it.
@@ -305,8 +333,14 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
                         IconButton(onClick = vm::undo, enabled = canUndo) { Icon(Icons.AutoMirrored.Filled.Undo, "Undo") }
                         IconButton(onClick = vm::redo, enabled = draft?.canRedo == true) { Icon(Icons.AutoMirrored.Filled.Redo, "Redo") }
                         Text(
-                            "${playfield.chart.notes.size} notes" + if (draft?.isDirty == true) " · not saved" else "",
+                            "${playfield.chart.notes.size} notes" + when {
+                                vm.projectError != null -> " · not saved"
+                                vm.projectUri != null -> if (vm.projectSaving) " · saving..." else " · saved"
+                                draft?.isDirty == true -> " · not saved"
+                                else -> ""
+                            },
                             style = MaterialTheme.typography.bodySmall,
+                            color = if (vm.projectError != null) Palette.miss else Color.Unspecified,
                             modifier = Modifier.weight(1f),
                         )
                         Text("Snap ${vm.snap.label}", style = MaterialTheme.typography.bodySmall)
@@ -527,11 +561,32 @@ private fun MarkerControls(vm: PlayerViewModel, chart: BeatstarChart, marker: Ma
     }
 }
 
+/** Project settings: the song's details, then the editor and playback settings. Opened by Project in the editor. */
 @Composable
-private fun SettingsPanel(vm: PlayerViewModel, onOpenTempo: () -> Unit) {
-    Column(
-        Modifier.fillMaxWidth().heightIn(max = 380.dp).background(Palette.surface.copy(alpha = 0.5f)).verticalScroll(rememberScrollState()).padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+fun ProjectScreen(vm: PlayerViewModel, onBack: () -> Unit, onOpenTempo: () -> Unit) {
+    BackHandler { onBack() }
+    Column(Modifier.fillMaxSize().background(Palette.background)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+            Text("Project settings", style = MaterialTheme.typography.titleMedium)
+        }
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text("Song", style = MaterialTheme.typography.titleMedium)
+            ProjectSection(vm)
+            Spacer(Modifier.height(8.dp))
+            Text("Chart", style = MaterialTheme.typography.titleMedium)
+            ProjectSettings(vm, onOpenTempo)
+        }
+    }
+}
+
+/** The settings under the song's details (they were the editor's Settings panel). */
+@Composable
+private fun ProjectSettings(vm: PlayerViewModel, onOpenTempo: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text("Song difficulty (default speeds and perfect sizes, Test score, export)", style = MaterialTheme.typography.labelLarge)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             for (d in listOf(Difficulty.Normal, Difficulty.Hard, Difficulty.Extreme)) {
@@ -584,7 +639,7 @@ private fun SettingsPanel(vm: PlayerViewModel, onOpenTempo: () -> Unit) {
             value = vm.scrollScale.toFloat(),
             onValueChange = { vm.changeScrollScale(it.toDouble()) },
             valueRange = 1f..5f,
-            modifier = Modifier.width(320.dp),
+            modifier = Modifier.fillMaxWidth(),
         )
     }
 }
@@ -648,3 +703,95 @@ internal fun BoxScope.WaveformLoading(vm: PlayerViewModel) {
 }
 
 private val RECORD_RED = Color(0xFFE53935)
+
+/** The song's title (the project's name), artist and cover, and where the project is saved. */
+@Composable
+private fun ProjectSection(vm: PlayerViewModel) {
+    val pickProjectsFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            vm.chooseProjectsFolder(uri)
+            vm.ensureProject()
+        }
+    }
+    val pickPicture = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) vm.changeCover(uri)
+    }
+    if (vm.projectUri == null) {
+        Text("Not saved: choose a projects folder, and the song becomes a project that saves by itself.", style = MaterialTheme.typography.bodySmall, color = Palette.miss)
+        OutlinedButton(onClick = { pickProjectsFolder.launch(null) }) { Text("Choose a projects folder") }
+        return
+    }
+    val loaded = vm.loaded
+    var title by remember { mutableStateOf(loaded?.title?.takeUnless { it == "New chart" }.orEmpty()) }
+    var artist by remember { mutableStateOf(loaded?.artist.orEmpty()) }
+    // The folder follows the title once the page closes (not on every key).
+    DisposableEffect(Unit) { onDispose { vm.renameProjectFolder() } }
+    OutlinedTextField(
+        title, { title = it; vm.changeSongDetails(it, artist) },
+        label = { Text("Song title (the project's name)") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+    )
+    OutlinedTextField(
+        artist, { artist = it; vm.changeSongDetails(title, it) },
+        label = { Text("Artist") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+    )
+    // The song's unique id in the game: the export writes it, and exporting again with it updates the same song.
+    var idText by remember(vm.songId) { mutableStateOf(vm.songId?.toString().orEmpty()) }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        OutlinedTextField(
+            idText, { idText = it; vm.changeSongId(it) },
+            label = { Text("Song id (unique)") }, singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            isError = idText.trim().toIntOrNull()?.takeIf { it > 0 } == null,
+            modifier = Modifier.weight(1f),
+        )
+        OutlinedButton(onClick = vm::newSongId) { Text("New id") }
+    }
+    // The cover: a small preview, or a button to choose one.
+    val cover = vm.artworkUri
+    if (cover == null) {
+        OutlinedButton(onClick = { pickPicture.launch(arrayOf("image/*")) }, modifier = Modifier.fillMaxWidth()) {
+            Text("Choose a cover picture")
+        }
+    } else {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            CoverPreview(cover, Modifier.size(64.dp))
+            Text("Cover", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+            TextButton(onClick = { pickPicture.launch(arrayOf("image/*")) }) { Text("Change") }
+            TextButton(onClick = { vm.changeCover(null) }) { Text("None") }
+        }
+    }
+    Text(
+        "Saved by itself in ${vm.projectsFolderName ?: "the projects folder"}/${vm.projectName ?: ""}, with the music and the cover. " +
+            "To write a .chart file, use Export > Chart.",
+        style = MaterialTheme.typography.bodySmall,
+    )
+    vm.projectError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Palette.miss) }
+}
+
+/** A small square preview of the cover picture, decoded in the background at about the size shown. */
+@Composable
+private fun CoverPreview(uri: android.net.Uri, modifier: Modifier) {
+    val context = LocalContext.current
+    val image by produceState<ImageBitmap?>(null, uri) {
+        value = withContext(Dispatchers.IO) {
+            try {
+                val resolver = context.contentResolver
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+                var sample = 1
+                while (minOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 256) sample *= 2
+                val options = BitmapFactory.Options().apply { inSampleSize = sample }
+                resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }?.asImageBitmap()
+            } catch (e: Exception) {
+                null
+            }
+        }
+    }
+    val shaped = modifier.clip(RoundedCornerShape(8.dp)).background(Palette.surface)
+    val img = image
+    if (img != null) {
+        Image(img, contentDescription = "Cover", contentScale = ContentScale.Crop, modifier = shaped)
+    } else {
+        Box(shaped)
+    }
+}

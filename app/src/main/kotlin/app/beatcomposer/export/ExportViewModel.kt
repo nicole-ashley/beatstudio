@@ -38,6 +38,10 @@ data class ExportInput(
     val difficulty: Difficulty? = null,
     /** Deluxe as chosen in the player. */
     val deluxe: Boolean? = null,
+    /** From the song project: the id of the last export, the cover and the default-tables choice. */
+    val songId: Int? = null,
+    val artworkUri: Uri? = null,
+    val useDefaultTimelines: Boolean? = null,
 )
 
 /** Where the song audio comes from. */
@@ -91,10 +95,12 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
         input = newInput
         title = newInput.title?.takeUnless { it == "New chart" }.orEmpty()
         artist = newInput.artist.orEmpty()
-        idText = rememberedId(title, artist)?.toString() ?: SongDetails.randomId().toString()
+        idText = (newInput.songId ?: rememberedId(title, artist) ?: SongDetails.randomId()).toString()
         val defaults = SongExport.defaultTimelinesOf(newInput.chart)
         chartDefaults = defaults
-        useDefaultTimelines = defaults != null
+        useDefaultTimelines = newInput.useDefaultTimelines ?: (defaults != null)
+        picture = newInput.artworkUri
+        pictureName = newInput.artworkUri?.let(::displayName)
         deluxe = newInput.deluxe ?: SongExport.needsDeluxe(newInput.chart)
         (newInput.difficulty ?: defaults)?.let { difficulty = it }
         audioSource = AudioSource.Music

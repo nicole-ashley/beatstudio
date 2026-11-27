@@ -14,6 +14,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.beatcomposer.export.ExportViewModel
 import app.beatcomposer.player.PlayerViewModel
@@ -23,10 +25,11 @@ import app.beatcomposer.ui.LoadScreen
 import app.beatcomposer.ui.LoadStep
 import app.beatcomposer.ui.Palette
 import app.beatcomposer.ui.PlayerScreen
+import app.beatcomposer.ui.ProjectScreen
 import app.beatcomposer.ui.TempoScreen
 
 /** The app's pages, in the order of the guided flow. */
-private enum class Page { Choose, Music, Preparing, Tempo, Editor, Export }
+private enum class Page { Choose, Music, Preparing, Tempo, Editor, Project, Export }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -48,6 +51,8 @@ class MainActivity : ComponentActivity() {
                         fun openChart(backTo: Page) {
                             vm.startPlayer()
                             if (vm.playfield == null) return
+                            // Every song is a project, from the tempo page on.
+                            vm.ensureProject()
                             if (vm.needsTempo) {
                                 vm.enterTempoPage()
                                 tempoFromSettings = false
@@ -69,7 +74,10 @@ class MainActivity : ComponentActivity() {
                             }
                         }
 
-                        // A song folder moves on by itself once its music is ready.
+                        // Leaving the app (or the phone locking) writes the open project, editor position included.
+                        LifecycleEventEffect(Lifecycle.Event.ON_STOP) { vm.saveProject(force = true) }
+
+                        // A song folder or a project moves on by itself once its music is ready.
                         LaunchedEffect(page, vm.audioConverting) {
                             if (page == Page.Preparing && !vm.audioConverting && vm.error == null && vm.canStart) {
                                 openChart(backTo = Page.Choose)
@@ -79,7 +87,7 @@ class MainActivity : ComponentActivity() {
                         // After the app was killed, the view model is empty: start again.
                         val current = when {
                             page == Page.Export && exportVm.input == null -> Page.Choose
-                            (page == Page.Editor || page == Page.Tempo) && vm.playfield == null -> Page.Choose
+                            (page == Page.Editor || page == Page.Tempo || page == Page.Project) && vm.playfield == null -> Page.Choose
                             (page == Page.Music || page == Page.Preparing) && vm.loaded == null -> Page.Choose
                             else -> page
                         }
@@ -122,13 +130,25 @@ class MainActivity : ComponentActivity() {
                                     page = Page.Choose
                                 },
                                 onExport = openExport,
+                                onOpenProject = {
+                                    if (vm.isPlaying) vm.pause()
+                                    page = Page.Project
+                                },
+                            )
+                            Page.Project -> ProjectScreen(
+                                vm,
+                                onBack = { page = Page.Editor },
                                 onOpenTempo = {
                                     vm.enterTempoPage()
                                     tempoFromSettings = true
                                     page = Page.Tempo
                                 },
                             )
-                            Page.Export -> ExportScreen(exportVm, onBack = { openChart(backTo = Page.Choose) })
+                            Page.Export -> ExportScreen(exportVm, onBack = {
+                                // The export's default-tables choice goes into the project.
+                                vm.updateFromExport(exportVm.useDefaultTimelines)
+                                openChart(backTo = Page.Choose)
+                            })
                         }
                     }
                 }

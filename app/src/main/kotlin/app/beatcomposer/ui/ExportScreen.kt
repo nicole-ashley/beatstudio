@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -20,14 +19,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.beatcomposer.export.AudioSource
 import app.beatcomposer.export.ExportViewModel
@@ -37,7 +34,6 @@ fun ExportScreen(vm: ExportViewModel, onBack: () -> Unit) {
     val input = vm.input ?: return
     BackHandler { onBack() }
     val pickAudio = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::pickAudioFile) }
-    val pickPicture = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::pickPicture) }
     val pickSongs = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let(vm::pickSongsFolder) }
     val saveWem = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri -> uri?.let(vm::saveWem) }
 
@@ -61,21 +57,22 @@ fun ExportScreen(vm: ExportViewModel, onBack: () -> Unit) {
                 style = MaterialTheme.typography.bodyMedium,
             )
 
+            // Title, artist, id, cover, difficulty and Deluxe belong to the project: set them in Project settings.
             Text("1. Song", style = MaterialTheme.typography.titleMedium)
-            OutlinedTextField(vm.title, { vm.title = it }, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(vm.artist, { vm.artist = it }, label = { Text("Artist") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
-                    vm.idText, { vm.idText = it }, label = { Text("Song id") }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f),
-                )
-                OutlinedButton(onClick = vm::newId) { Text("New id") }
-            }
-            Text("Each song needs its own id. Export the same song again with the same id to update it.", style = MaterialTheme.typography.bodySmall)
-            // Difficulty and Deluxe are set in the player's Settings, for the editor and Test too.
             Text(
-                "${vm.difficulty.name}" + (if (vm.deluxe) ", Deluxe" else "") + ". Change it in the player's Settings.",
+                (vm.title.ifBlank { "No title" }) + (vm.artist.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""),
+                style = MaterialTheme.typography.bodyLarge,
+            )
+            Text(
+                "Song id ${vm.idText} · ${vm.difficulty.name}" + (if (vm.deluxe) ", Deluxe" else "") +
+                    " · " + (if (vm.picture != null) "with its cover" else "no cover (the title and artist are drawn instead)"),
                 style = MaterialTheme.typography.bodyMedium,
+            )
+            Text(
+                if (vm.title.isBlank()) "Give the song a title in the editor's Project settings first."
+                else "Change these in the editor's Project settings. Export again with the same id to update the song in the game.",
+                style = MaterialTheme.typography.bodySmall,
+                color = if (vm.title.isBlank()) Palette.miss else androidx.compose.ui.graphics.Color.Unspecified,
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(checked = vm.useDefaultTimelines, onCheckedChange = { vm.useDefaultTimelines = it })
@@ -108,20 +105,7 @@ fun ExportScreen(vm: ExportViewModel, onBack: () -> Unit) {
             )
             TextButton(onClick = { saveWem.launch(vm.wemName) }, enabled = !vm.busy) { Text("Save the .wem only") }
 
-            Text("3. Cover", style = MaterialTheme.typography.titleMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedButton(onClick = { pickPicture.launch(arrayOf("image/*")) }, modifier = Modifier.weight(1f)) {
-                    Text(vm.pictureName ?: "Choose a picture", maxLines = 1)
-                }
-                if (vm.picture != null) TextButton(onClick = { vm.pickPicture(null) }) { Text("None") }
-            }
-            Text(
-                "Any picture (PNG, JPEG...): it is cropped to a square and resized to 512 x 512. " +
-                    "Without one, the cover shows the title and artist.",
-                style = MaterialTheme.typography.bodySmall,
-            )
-
-            Text("4. Songs folder", style = MaterialTheme.typography.titleMedium)
+            Text("3. Songs folder", style = MaterialTheme.typography.titleMedium)
             OutlinedButton(onClick = { pickSongs.launch(null) }) { Text(vm.songsFolderName ?: "Choose beatstar/songs") }
             Text("Pick the folder beatstar/songs on the phone's storage. The app remembers it.", style = MaterialTheme.typography.bodySmall)
 
@@ -132,6 +116,7 @@ fun ExportScreen(vm: ExportViewModel, onBack: () -> Unit) {
             Button(onClick = vm::export, enabled = vm.canExport, modifier = Modifier.fillMaxWidth()) {
                 Text(if (vm.busy) "Exporting..." else "Export")
             }
+
         }
     }
 }

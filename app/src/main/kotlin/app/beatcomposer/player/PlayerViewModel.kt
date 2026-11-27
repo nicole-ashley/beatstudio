@@ -53,7 +53,15 @@ import app.beatcomposer.core.play.PlaySession
 import app.beatcomposer.core.play.Playfield
 import app.beatcomposer.core.play.SongTiming
 import app.beatcomposer.core.play.TempoChange
+import app.beatcomposer.core.project.EditorState
+import app.beatcomposer.core.project.ProjectFile
+import app.beatcomposer.core.project.ProjectSettings
 import app.beatcomposer.export.ExportInput
+import app.beatcomposer.project.ProjectEntry
+import app.beatcomposer.project.ProjectStore
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** Edit: the manual editor, and playing there only listens. Test: judged play, as in the game. Record: live recording. */
 enum class PlayMode { Edit, Test, Record }
@@ -179,6 +187,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Opens a chart file; true when it loaded. */
     fun openChart(uri: Uri): Boolean = guard {
+        closeProject()
         lastChartUri = uri
         clearAudio()
         applyLoaded(loader.loadChart(uri, railMode))
@@ -187,6 +196,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** Opens a mod song folder and starts converting its audio.bundle; true when the chart loaded. */
     fun openSongFolder(uri: Uri): Boolean = guard {
         val song = loader.loadSongFolder(uri)
+        closeProject()
         clearAudio()
         applyLoaded(song)
         song.audioBundle?.let { openAudio(it, name = "audio.bundle") }
@@ -213,6 +223,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Starts a new, empty chart. The tempo page comes next. */
     fun newChart() {
+        closeProject()
         lastChartUri = null
         clearAudio()
         applyLoaded(LoadedChart(ChartDraft.empty(), "New chart", bpm = null, title = "New chart"))
@@ -230,6 +241,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** The music question was answered with "no music": the metronome is the guide. */
     fun skipAudio() {
         clearAudio()
+        musicRemoved = true
     }
 
     fun openAudio(uri: Uri, name: String = loader.displayName(uri)) {
@@ -238,6 +250,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         waveform = null
         audioName = name
         audioSourceUri = uri
+        musicRemoved = false
         audioConverting = true
         viewModelScope.launch {
             try {
@@ -344,6 +357,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         p?.playbackParameters = PlaybackParameters(rate.toFloat())
         clock.seek(0.0)
         songSeconds = 0.0
+        pendingEditorState?.let(::applyEditorState)
+        pendingEditorState = null
     }
 
     /**
@@ -400,7 +415,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun stopPlayer() {
         // Keep the edits for the next time the player opens.
         val d = draft
-        if (d != null && d.isDirty) loaded = loaded?.copy(chart = d.toChart(songBeats()))
+        if (d != null && (d.isDirty || d.canUndo)) loaded = loaded?.copy(chart = d.toChart(songBeats()))
         draft = null
         editor = null
         previewStart = null
@@ -410,6 +425,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         isPlaying = false
         playfield = null
         session = null
+        saveProject()
     }
 
     fun togglePlay() = if (isPlaying) pause() else play()
@@ -1000,9 +1016,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Writes the current chart as a Moonscraper .chart file. */
     fun saveChart(uri: Uri) {
-        val d = draft ?: return
-        val timing = playfield?.timing ?: return
-        val chart = d.toChart(songBeats())
+        // From the editor (the draft) or from the export page (the player is closed there).
+        val d = draft
+        val timing = playfield?.timing ?: timing ?: return
+        val chart = d?.toChart(songBeats()) ?: loaded?.chart ?: return
         val text = MoonscraperWriter.write(
             chart,
             timing.bpm,
@@ -1017,7 +1034,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                         it.write(text.toByteArray())
                     }
                 }
-                d.markSaved()
+                d?.markSaved()
                 editVersion++
                 message = "Saved ${chart.notes.size} notes"
             } catch (e: Exception) {
@@ -1033,7 +1050,360 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun exportInput(): ExportInput? {
         val l = loaded ?: return null
         val t = timing ?: return null
-        return ExportInput(t.flatten(l.chart), t.bpm, t.offsetSeconds, l.title, l.artist, audioSourceUri, audioName, songDifficulty, deluxe)
+        return ExportInput(
+            t.flatten(l.chart), t.bpm, t.offsetSeconds, l.title, l.artist, audioSourceUri, audioName, songDifficulty, deluxe,
+            songId = songId, artworkUri = artworkUri, useDefaultTimelines = useDefaultTimelines,
+        )
+    }
+
+    // --- song projects ---
+
+    private val projects = ProjectStore(app)
+
+    /** The open project's folder, or null when the chart is not in a project. Changes are saved there by themselves. */
+    var projectUri by mutableStateOf<Uri?>(null); private set
+    var projectName by mutableStateOf<String?>(null); private set
+    private var savesRunning by mutableIntStateOf(0)
+    val projectSaving: Boolean get() = savesRunning > 0
+    /** When the project was last written (System.currentTimeMillis), or null. */
+    var projectSavedAt by mutableStateOf<Long?>(null); private set
+    var projectError by mutableStateOf<String?>(null); private set
+
+    var projectsFolderName by mutableStateOf(projects.projectsFolderName); private set
+    val hasProjectsFolder: Boolean get() = projectsFolderName != null
+    /** The projects in the projects folder, for the first page (see [refreshProjects]). */
+    var projectList by mutableStateOf<List<ProjectEntry>>(emptyList()); private set
+    var projectListLoading by mutableStateOf(false); private set
+
+    /** The song id of the last export, the export's default-tables choice, and the cover: kept in the project. */
+    var songId by mutableStateOf<Int?>(null); private set
+    var useDefaultTimelines: Boolean? = null; private set
+    /** The cover picture: the project's copy, or a picture picked on the export page. */
+    var artworkUri by mutableStateOf<Uri?>(null); private set
+
+    /** The files in the project folder and the picks they were copied from. */
+    private var projectMusic: ProjectFile? = null
+    private var projectMusicSource: Uri? = null
+    private var projectArtwork: ProjectFile? = null
+    private var projectArtworkSource: Uri? = null
+
+    /** "Continue without music" was chosen: the next save drops the project's music. */
+    private var musicRemoved = false
+
+    /** Editor state to restore when the player opens (after opening a project). */
+    private var pendingEditorState: EditorState? = null
+
+    /** What was written last, to save only when something changed. */
+    private var savedSettings: ProjectSettings? = null
+    private var savedChart: BeatstarChart? = null
+    private val saveLock = Mutex()
+
+    init {
+        // Autosave: every few seconds, write the project if anything changed.
+        viewModelScope.launch {
+            while (true) {
+                delay(AUTOSAVE_MS)
+                saveProject()
+            }
+        }
+    }
+
+    fun chooseProjectsFolder(tree: Uri) {
+        projects.chooseProjectsFolder(tree)
+        projectsFolderName = projects.projectsFolderName
+        refreshProjects()
+    }
+
+    /** Reads the list of projects again (in the background). */
+    fun refreshProjects() {
+        if (projects.projectsFolder == null) return
+        projectListLoading = true
+        viewModelScope.launch {
+            try {
+                projectList = withContext(Dispatchers.IO) { projects.list() }
+            } catch (e: Exception) {
+                projectList = emptyList()
+                error = "Could not read the projects folder: ${e.message ?: e}"
+            } finally {
+                projectListLoading = false
+            }
+        }
+    }
+
+    /** The project opened last, if it is still in the list (to offer it first). */
+    val lastProject: ProjectEntry?
+        get() = projects.lastProject?.let { last -> projectList.firstOrNull { it.uri == last } }
+
+    /**
+     * Opens a project folder: its chart, tempo and settings, and starts preparing its music.
+     * [direct]: the folder was picked by itself, not from the projects folder (keep access to it).
+     */
+    fun openProject(uri: Uri, direct: Boolean = false): Boolean = guard {
+        if (direct) projects.keepAccess(uri)
+        val p = projects.open(uri)
+        closeProject()
+        clearAudio()
+        lastChartUri = null
+        val s = p.settings
+        applyLoaded(
+            LoadedChart(
+                chart = p.chart,
+                sourceName = p.folderName,
+                bpm = s.bpm,
+                title = s.title,
+                artist = s.artist,
+                offsetSeconds = s.offsetSeconds,
+                tempoChanges = s.tempoChanges,
+                difficulty = s.difficulty,
+                deluxe = s.deluxe,
+            ),
+        )
+        needsTempo = !s.tempoConfirmed
+        barStartBeat = s.barStartBeat
+        // Older projects may have none yet: every project has its own song id.
+        songId = s.songId ?: SongDetails.randomId()
+        useDefaultTimelines = s.useDefaultTimelines
+        projectArtwork = s.artwork?.takeIf { p.artworkUri != null }
+        projectArtworkSource = p.artworkUri
+        artworkUri = p.artworkUri
+        artworkName = s.artwork?.originalName ?: p.artworkUri?.let(projects::displayName)
+        projectMusic = s.music?.takeIf { p.musicUri != null }
+        projectMusicSource = p.musicUri
+        pendingEditorState = s.editor
+        songSeconds = s.editor.positionSeconds
+        projectUri = uri
+        projectName = p.folderName
+        projectError = null
+        projectSavedAt = null
+        // What is on disk counts as saved.
+        savedSettings = null
+        savedChart = p.chart
+        p.musicUri?.let { openAudio(it, name = s.music?.originalName ?: projects.displayName(it)) }
+        if (s.music != null && p.musicUri == null) message = "The project's music file is missing: pick it again"
+    }
+
+    /** Saves the open project now, then forgets it (another chart is opened). */
+    private fun closeProject() {
+        if (projectUri != null) saveProject(force = true)
+        projectUri = null
+        projectName = null
+        projectSavedAt = null
+        projectError = null
+        projectMusic = null
+        projectMusicSource = null
+        projectArtwork = null
+        projectArtworkSource = null
+        artworkUri = null
+        artworkName = null
+        songId = null
+        useDefaultTimelines = null
+        pendingEditorState = null
+        musicRemoved = false
+        savedSettings = null
+        savedChart = null
+    }
+
+    /**
+     * Makes a project of the open chart in the projects folder (a new folder named after the song),
+     * with a copy of the music and the cover. From then on it saves by itself.
+     */
+    fun saveAsProject() {
+        if (loaded == null || timing == null) return
+        if (projects.projectsFolder == null) {
+            projectError = "Choose a projects folder first"
+            return
+        }
+        val title = loaded?.title?.takeUnless { it == "New chart" }
+        try {
+            // The song's unique id in the game, kept with the project (the export updates the same song).
+            if (songId == null) songId = SongDetails.randomId()
+            val uri = projects.create(title)
+            projectUri = uri
+            projectName = projects.folderName(uri)
+            projectMusic = null
+            projectMusicSource = null
+            projectArtwork = null
+            projectArtworkSource = null
+            savedSettings = null
+            savedChart = null
+            saveProject(force = true)
+            message = "Project ${projectName ?: ""} made: it now saves by itself"
+        } catch (e: Exception) {
+            message = "Could not make the project: ${e.message ?: e}"
+        }
+    }
+
+    /** Typed in Project settings; the autosave writes it. */
+    fun changeSongDetails(title: String, artist: String) {
+        loaded = loaded?.copy(title = title.trim().ifBlank { loaded?.title }, artist = artist.trim().ifBlank { null })
+    }
+
+    /** The song id typed in Project settings (ignored until it is a positive number). */
+    fun changeSongId(text: String) {
+        text.trim().toIntOrNull()?.takeIf { it > 0 }?.let { songId = it }
+    }
+
+    fun newSongId() {
+        songId = SongDetails.randomId()
+    }
+
+    /** The cover picture (copied into the project on the next save), or null for none. */
+    fun changeCover(picture: Uri?) {
+        artworkUri = picture
+        artworkName = picture?.let(projects::displayName)
+        saveProject()
+    }
+
+    /**
+     * Renames the project folder after the song title, when the project is in the projects folder
+     * and the title changed (called when Project settings closes).
+     */
+    fun renameProjectFolder() {
+        val uri = projectUri ?: return
+        val title = loaded?.title?.takeUnless { it == "New chart" } ?: return
+        saveProject(force = true)
+        viewModelScope.launch {
+            try {
+                val renamed = saveLock.withLock { withContext(Dispatchers.IO) { projects.rename(uri, title) } } ?: return@launch
+                if (projectUri == uri) {
+                    projectUri = renamed
+                    projectName = projects.folderName(renamed)
+                    // The files moved with the folder: find them again under the new folder.
+                    val oldMusic = projectMusicSource
+                    val newMusic = withContext(Dispatchers.IO) { projects.fileUri(renamed, projectMusic) }
+                    if (audioSourceUri == oldMusic) audioSourceUri = newMusic
+                    if (audioUri == oldMusic) audioUri = newMusic
+                    projectMusicSource = newMusic
+                    val oldArt = projectArtworkSource
+                    val newArt = withContext(Dispatchers.IO) { projects.fileUri(renamed, projectArtwork) }
+                    if (artworkUri == oldArt) artworkUri = newArt
+                    projectArtworkSource = newArt
+                    refreshProjects()
+                }
+            } catch (e: Exception) {
+                message = "Could not rename the project folder: ${e.message ?: e}"
+            }
+        }
+    }
+
+    /** Every song is a project: makes one for the open chart if it has none and a projects folder is chosen. */
+    fun ensureProject() {
+        if (projectUri == null && hasProjectsFolder) saveAsProject()
+    }
+
+    /** The cover's file name, for Project settings. */
+    var artworkName by mutableStateOf<String?>(null); private set
+
+    /** Called when the export page closes: its default-tables choice goes into the project. */
+    fun updateFromExport(defaultTimelines: Boolean) {
+        useDefaultTimelines = defaultTimelines
+        saveProject()
+    }
+
+    /** The editor state now, for the project. */
+    private fun editorState() = EditorState(
+        positionSeconds = Math.round(songSeconds * 1000) / 1000.0,
+        mode = mode.name,
+        snap = snap.name,
+        tool = editTool.name,
+        editScale = editScale,
+        scrollScale = scrollScale,
+        rate = rate,
+        metronome = metronome,
+        hitSounds = hitSounds,
+        tapLatencyMs = tapLatencyMs,
+    )
+
+    private fun applyEditorState(e: EditorState) {
+        e.snap?.let { name -> BeatSnap.entries.firstOrNull { it.name == name } }?.let(::changeSnap)
+        e.tool?.let { name -> EditTool.entries.firstOrNull { it.name == name } }
+            ?.takeIf { it != EditTool.Rail || deluxe }?.let(::selectTool)
+        e.scrollScale?.takeIf { it in 0.4..12.0 }?.let(::changeScrollScale)
+        editScale = e.editScale?.takeIf { it in 0.4..12.0 } ?: scrollScale
+        e.rate?.takeIf { it in 0.5..1.0 }?.let(::changeRate)
+        e.metronome?.let { metronome = it }
+        e.hitSounds?.let { hitSounds = it }
+        e.tapLatencyMs?.takeIf { it in -200..300 }?.let(::changeTapLatency)
+        e.mode?.let { name -> PlayMode.entries.firstOrNull { it.name == name } }?.let(::selectMode)
+        if (e.positionSeconds > 0) seekTo(e.positionSeconds)
+    }
+
+    /** The project's settings now; [ProjectSettings.music] and [ProjectSettings.artwork] are the files as last copied. */
+    private fun projectSettings(): ProjectSettings? {
+        val l = loaded ?: return null
+        val t = playfield?.timing ?: timing ?: return null
+        return ProjectSettings(
+            title = l.title?.takeUnless { it == "New chart" },
+            artist = l.artist,
+            bpm = t.bpm,
+            offsetSeconds = t.offsetSeconds,
+            tempoChanges = t.changes,
+            tempoConfirmed = !needsTempo,
+            barStartBeat = barStartBeat,
+            difficulty = songDifficulty,
+            deluxe = deluxe,
+            music = projectMusic,
+            artwork = projectArtwork,
+            songId = songId,
+            useDefaultTimelines = useDefaultTimelines,
+            editor = editorState(),
+        )
+    }
+
+    /**
+     * Writes the open project if anything changed (or always with [force]): the chart with the
+     * edits, the settings, and the music or cover when they were picked again. Safe to call often.
+     */
+    fun saveProject(force: Boolean = false) {
+        val uri = projectUri ?: return
+        // An autosave waits for the one running (a big music file can take a while to copy).
+        if (projectSaving && !force) return
+        val chart = draft?.toChart(songBeats()) ?: loaded?.chart ?: return
+        val settings = projectSettings() ?: return
+        // Music that failed to load keeps the project's copy; only "no music" removes it.
+        val musicSource = audioSourceUri ?: projectMusicSource.takeUnless { musicRemoved }
+        val musicName = audioName
+        val artSource = artworkUri
+        val last = savedSettings
+        // The position alone counts only once the music is paused, and only if it moved a little.
+        val moved = last == null || !isPlaying && kotlin.math.abs(last.editor.positionSeconds - settings.editor.positionSeconds) > 0.5
+        val same = last != null && last.copy(editor = last.editor.copy(positionSeconds = 0.0)) ==
+            settings.copy(editor = settings.editor.copy(positionSeconds = 0.0))
+        if (!force && musicSource == projectMusicSource && artSource == projectArtworkSource && same && !moved && chart == savedChart) return
+        savesRunning++
+        viewModelScope.launch {
+            try {
+                saveLock.withLock {
+                    // Checked again here: a save that ran meanwhile may have copied the files already.
+                    val musicChanged = musicSource != projectMusicSource
+                    val artChanged = artSource != projectArtworkSource
+                    val written = withContext(Dispatchers.IO) {
+                        var s = settings
+                        if (musicChanged) s = s.copy(music = projects.copyMusic(uri, musicSource, musicName))
+                        if (artChanged) s = s.copy(artwork = projects.copyArtwork(uri, artSource))
+                        projects.save(uri, s, chart)
+                        s
+                    }
+                    // The project may have been closed or replaced meanwhile.
+                    if (projectUri == uri) {
+                        projectMusic = written.music
+                        projectMusicSource = musicSource
+                        projectArtwork = written.artwork
+                        projectArtworkSource = artSource
+                        savedSettings = written
+                        savedChart = chart
+                        projectSavedAt = System.currentTimeMillis()
+                        projectError = null
+                    }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (projectUri == uri) projectError = "Could not save the project: ${e.message ?: e}"
+            } finally {
+                savesRunning--
+            }
+        }
     }
 
     companion object {
@@ -1046,6 +1416,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         private const val PREF_CLICK_LEAD = "clickTrimMs"
         /** Clicks are scheduled this far ahead (song seconds at normal speed); more than any audio delay. */
         private const val CUE_LOOKAHEAD = 0.6
+        private const val AUTOSAVE_MS = 3000L
     }
 
     override fun onCleared() {

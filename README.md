@@ -67,8 +67,36 @@ The first page asks one question: **Open a chart or chart.bundle**, **Open a son
    as in the game; **Record** records notes along the song.
    In every mode, while the music is paused, drag one finger on the track to scroll.
    The position bar under the track shows the music's waveform, so loud and quiet parts are easy to find.
-   Settings: the tempo (**Edit** opens the Tempo page), music speed (50 to 100%), metronome and hit sounds (useful without
+   **Project** (Project settings): the song title, artist and cover, the tempo (**Edit** opens the Tempo page), music speed (50 to 100%), metronome and hit sounds (useful without
    music), and scroll time. The metronome is on by default when no music is loaded.
+
+## Song projects
+
+Every song is a project: a folder that holds everything about it, so it can be worked on over many
+sessions. The first time, the app asks for a **projects folder** (any folder on the phone; each project
+is a folder inside it). The first page lists the projects (the last one first) under **Continue a
+project**; tap one to open it where you left it. **Open a project folder** opens a project kept
+somewhere else. **Start a new project** opens a chart, a song folder or an empty chart as before; the
+project is made as soon as the tempo page or the editor opens, with a copy of the music.
+
+Projects save by themselves every few seconds and when you leave the app (the bar under the
+transport says "saved"). In the editor, **Project** opens the **Project settings** page: the song title (the
+project's name; the folder is renamed after it when the page closes), the artist, the song's
+**unique id** (made with the project; **New id** picks another) and the cover picture, then the difficulty, tempo and the other settings. The export page uses the title, artist
+and cover. **Export** in the editor is a menu: **Chart** writes a Moonscraper `.chart` (with the
+tempo) for other tools, and **Beatstar** opens the export page below.
+
+A project folder holds:
+
+| File | What it is |
+| --- | --- |
+| `project.json` | What the chart cannot store: title, artist, tempo (BPM, offset, tempo changes), first beat of the bar, whether the tempo page was finished, difficulty, Deluxe, the song's unique id, the cover and the export's default-tables choice, and where the editor was (position, mode, snap, tool, zoom, music speed, metronome, hit sounds, tap delay). |
+| `chart.json` | The chart with exact beats (the game's format stores beats as 32-bit floats, Moonscraper rounds them to ticks). |
+| `music.*` | A copy of the music, with the picked file's extension (MP3, OGG, `audio.bundle`...). |
+| `artwork.*` | A copy of the cover picked on the export page. |
+
+The music delay and the metronome timing are not in the project: they depend on the phone and the
+headphones, so they stay app settings.
 
 ## Tempo
 
@@ -132,7 +160,7 @@ the Record chip plays and records (press it again, or pause, to stop).
 - In record mode the track runs the other way: new notes appear at the hit line and move up, so you see
   what you just recorded. Edit scrolls as in the game.
 - **Undo / Redo** under the transport (they also undo stage, speed, perfect and effect changes). **Edit** plays back what you recorded at any time.
-- Settings: **snap** (1/1 to 1/8 of a beat, or off) and **tap delay**, subtracted from each touch if your
+- Project settings: **snap** (1/1 to 1/8 of a beat, or off) and **tap delay**, subtracted from each touch if your
   notes land late. While you record, the app measures how far your touches are from the nearest beat
   (median of the last touches near a beat); when they are 20 ms or more off, **Correct** adds that to
   the tap delay. Late touches matter: with a 1/4 snap, a touch 70 ms late at 120 BPM snaps one step late. Lower music speed makes fast parts easier to record.
@@ -156,9 +184,9 @@ The score follows the game, as worked out from play-throughs (`GameScore` in `co
   x5 after 100 (x4 seen on a Normal song; x5 at 100 is a guess). A Great drops it to the start of the previous step and
   is scored there; a Miss drops it to x1.
 - The song difficulty comes from info.json, or from the chart's speed and perfect tables. Change it
-  under Settings; Export uses the same choice (it is no longer set on the export screen).
+  under Project settings; Export uses the same choice (it is no longer set on the export screen).
 
-**Song difficulty and Deluxe** (Settings) also change the editor: new speed and perfect-size markers
+**Song difficulty and Deluxe** (Project settings) also change the editor: new speed and perfect-size markers
 start with the difficulty's default for their stage, and when the chart still uses the old
 difficulty's default tables, they switch to the new ones (one undo step). Without **Deluxe**, the Rail
 tool and diagonal swipes are hidden, and recording makes no rails or diagonal swipes. In Edit, the
@@ -200,7 +228,8 @@ screen width.
 
 **Export to Beatstar** (on the first screen, or **Export** in the player) writes a mod song folder into
 `beatstar/songs` (pick that folder once; the app remembers it). The Beatstar and Beatclone mod builds
-read the same folder. The folder holds:
+read the same folder. The title, artist, song id, cover, difficulty and Deluxe come from the
+project (set them in **Project settings**); the export page only shows them. The folder holds:
 
 - `info.json`: title, artist, song id, difficulty, BPM, stage count, max score (the converter's rule),
   lane count, type (`Regular`, or `Promode` for a **Deluxe** chart; ticked by itself when the chart has
@@ -224,7 +253,7 @@ read the same folder. The folder holds:
   - a `.wem` made with Wwise (Vorbis Quality High), as for the converter site;
   - the `audio.bundle` of another song folder.
 - `artwork.bundle`: written from scratch (a Sprite and a 512 x 512 ETC1 Texture2D, byte for byte like the
-  site's) from any picture, cropped to a square. Without a picture, the cover shows the title and artist.
+  site's) from the project's cover, cropped to a square. Without a cover, the cover shows the title and artist.
 
 Wwise Vorbis cannot be encoded on the phone: Wwise's codebooks are fixed and no open encoder exists.
 
