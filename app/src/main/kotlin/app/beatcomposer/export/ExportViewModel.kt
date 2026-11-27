@@ -138,7 +138,7 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
                     status = "Writing the song..."
                     val artwork = artworkBundle(details)
                     val chart = if (useDefaultTimelines) SongExport.withDefaultTimelines(inp.chart, difficulty) else inp.chart
-                    val folder = SongExport.build(chart, inp.bpm, inp.offsetSeconds, details, audio, artwork)
+                    val folder = SongExport.build(chart, inp.bpm, inp.offsetSeconds, details, audio, artwork, audioAligned = audioAligned)
                     val name = SongExport.folderName(details)
                     writeFolder(tree, name, folder.files)
                     name to (notes + folder.warnings)
@@ -179,7 +179,11 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
 
     // --- work, off the main thread ---
 
-    private fun wem(inp: ExportInput, notes: MutableList<String>): ByteArray = when (audioSource) {
+    /** The last [wem] padded the audio with the offset (see [SongExport.wholeBeatAlignment]). */
+    @Volatile
+    private var audioAligned = false
+
+    private fun wem(inp: ExportInput, notes: MutableList<String>): ByteArray = when (audioSource.also { audioAligned = false }) {
         AudioSource.WemFile -> read(requireNotNull(audioFile) { "Choose a .wem file" }).also {
             require(WwiseBank.isWem(it)) { "This file is not a .wem" }
             notes += "Audio: ${WwiseBank.codecName(it)} .wem from ${audioFileName ?: "file"}."
@@ -198,7 +202,11 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
                 notes += "Audio: PCM .wem (experimental), %.0f s, %d Hz, %s.".format(
                     decoded.seconds, decoded.sampleRate, if (decoded.channels == 2) "stereo" else "mono",
                 )
-                PcmWem.build(decoded.pcm, decoded.channels, decoded.sampleRate)
+                // Audio we write ourselves takes the offset (a little silence in front), so the notes
+                // only move by whole beats and stay on the grid when the song is opened again.
+                val silence = SongExport.wholeBeatAlignment(inp.bpm, inp.offsetSeconds).second
+                audioAligned = true
+                PcmWem.build(SongExport.padPcm(decoded.pcm, decoded.channels, decoded.sampleRate, silence), decoded.channels, decoded.sampleRate)
             }
         }
     }

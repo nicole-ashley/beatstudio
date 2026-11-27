@@ -46,7 +46,14 @@ data class LoadedChart(
 }
 
 /** Song details from a mod song folder's info.json. */
-data class SongInfo(val title: String?, val artist: String?, val bpm: Double?, val difficulty: Int?)
+data class SongInfo(
+    val title: String?,
+    val artist: String?,
+    val bpm: Double?,
+    val difficulty: Int?,
+    /** The offset our export moved the notes by (not written by other tools), in seconds. */
+    val offset: Double? = null,
+)
 
 class SongLoader(private val context: Context) {
     private val resolver get() = context.contentResolver
@@ -97,6 +104,22 @@ class SongLoader(private val context: Context) {
         val chartFile = dir.findFile("chart.bundle") ?: error("No chart.bundle in this folder")
         val info = dir.findFile("info.json")?.let { loadInfo(it.uri) }
         val loaded = loadChart(chartFile.uri)
+        val bpm = info?.bpm
+        val offset = info?.offset
+        if (bpm != null && offset != null) {
+            // Our export wrote the offset it moved the notes by: move them back.
+            val shift = offset * bpm / 60.0
+            return loaded.copy(
+                chart = loaded.chart.mapBeats { it - shift },
+                audioBundle = dir.findFile("audio.bundle")?.uri,
+                sourceName = dir.name ?: loaded.sourceName,
+                bpm = bpm,
+                offsetSeconds = offset,
+                title = info.title ?: loaded.title,
+                artist = info.artist ?: loaded.artist,
+                offsetBakedIn = false,
+            )
+        }
         return loaded.copy(
             audioBundle = dir.findFile("audio.bundle")?.uri,
             sourceName = dir.name ?: loaded.sourceName,
@@ -149,6 +172,7 @@ class SongLoader(private val context: Context) {
             artist = o.optString("artist").ifBlank { null },
             bpm = o.optDouble("bpm").takeUnless { it.isNaN() },
             difficulty = if (o.has("difficulty")) o.optInt("difficulty") else null,
+            offset = o.optDouble("offset").takeUnless { it.isNaN() },
         )
     }
 

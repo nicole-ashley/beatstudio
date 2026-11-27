@@ -58,7 +58,8 @@ The first page asks one question: **Open a chart or chart.bundle**, **Open a son
    match the music but the grid and metronome would not. Once the waveform is read, the app finds
    the offset again (roughly from the music's hits, then to the millisecond as the offset that puts
    the notes back on a 1/4, 1/3 or 1/6 beat grid) and moves the grid; notes keep their time, and
-   the export moves them back the same way.
+   the export moves them back the same way. A folder exported by this app with an `offset` in its
+   `info.json` (see Exporting) is moved back by exactly that offset instead.
 3. **Tempo**, only when the chart has no tempo or no offset (a new chart, a lone `chart.bundle`, a
    `.chart` without a BPM marker or `Offset`): a guided page, see Tempo below. `.chart` files and song
    folders (BPM from `info.json`, offset 0 as in the game) go straight to the editor.
@@ -183,9 +184,13 @@ read the same folder. The folder holds:
   diagonal swipes or rails: the game stops with error 948377998 when a `Regular` chart has a rail),
   version 2. Export the same song again with the same id to update it.
 - `chart.bundle`: written from scratch (Unity 2019.4, Android, uncompressed). It is byte for byte what the
-  community converter site makes for the same chart. The audio offset is applied by moving every note,
-  stage, speed and effect, since the game starts the music at beat 0. Tempo changes are flattened to
-  the first BPM without moving notes in time.
+  community converter site makes for the same chart. The game starts the music at beat 0, so the
+  audio offset is applied by moving every note, stage, speed and effect. When the app writes the
+  audio itself (PCM `.wem`), it puts silence in front of the music instead, so the notes only move by
+  whole beats and stay on the grid. When Beatstar audio is reused as it is, the notes move by the
+  offset and `info.json` gets an extra `"offset"` field (seconds), which the app reads back to load
+  the folder with its real offset. Tempo changes are flattened to the first BPM without moving notes
+  in time.
   Optionally the speeds and perfect sizes are replaced by the chosen difficulty's default tables.
 - `audio.bundle`: a Wwise bank holding one `.wem`, also written from scratch (byte for byte like the
   site's). The audio comes from:
