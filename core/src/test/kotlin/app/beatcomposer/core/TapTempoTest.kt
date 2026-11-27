@@ -32,6 +32,22 @@ class TapTempoTest {
     }
 
     @Test
+    fun `the offset for a rounded bpm stays on the taps`() {
+        // Taps late in the song at 127.6 BPM; Apply would round to 128.
+        val t = TapTempo()
+        val beat = 60.0 / 127.6
+        for (i in 0 until 16) t.tap(90.0 + i * beat)
+        val offset = t.offsetFor(128.0)
+        val grid = 60.0 / 128
+        // Every tap is within a few ms of the 128 BPM grid with this offset.
+        for (i in 0 until 16) {
+            val time = 90.0 + i * beat
+            val phase = ((time - offset) / grid).let { it - Math.round(it) } * grid
+            assertEquals(0.0, phase, 0.02)
+        }
+    }
+
+    @Test
     fun `skipped beats do not change the tempo`() {
         val t = TapTempo()
         for (b in listOf(0, 1, 2, 4, 5, 6, 8)) t.tap(10.0 + b * 0.5)

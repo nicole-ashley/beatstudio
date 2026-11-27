@@ -4,6 +4,11 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -23,7 +28,6 @@ import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay
-import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -193,7 +197,19 @@ private fun SettingsPanel(vm: PlayerViewModel) {
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text("Tempo: ${vm.bpmText} BPM. Tap tempo: tap on the beat while the music plays", style = MaterialTheme.typography.labelLarge)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = vm::tempoTap) { Text("Tap") }
+            // Counts on touch down: a normal button clicks on release, which is late and uneven.
+            Box(
+                Modifier
+                    .size(width = 88.dp, height = 44.dp)
+                    .background(Palette.accent, RoundedCornerShape(22.dp))
+                    .pointerInput(Unit) {
+                        awaitEachGesture {
+                            awaitFirstDown()
+                            vm.tempoTap()
+                        }
+                    },
+                contentAlignment = Alignment.Center,
+            ) { Text("Tap", color = Palette.background, style = MaterialTheme.typography.labelLarge) }
             val estimate = vm.tempoEstimate
             Text(
                 when {

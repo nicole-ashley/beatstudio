@@ -1,7 +1,10 @@
 package app.beatcomposer.core.compose
 
 import kotlin.math.abs
-import kotlin.math.floor
+import kotlin.math.PI
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlin.math.roundToLong
 
 /** A tempo found from taps: the BPM and the song time of a beat (wrapped near zero). */
@@ -61,12 +64,27 @@ class TapTempo(
             varB += (beats[i] - meanB) * (beats[i] - meanB)
         }
         if (varB == 0.0) return null
-        val slope = cov / varB
-        val intercept = meanT - slope * meanB
-        var offset = intercept - floor(intercept / slope) * slope // in [0, slope)
-        if (offset > slope / 2) offset -= slope
+        val bpm = 60.0 / (cov / varB)
+        return TempoEstimate(bpm, offsetFor(bpm), n)
+    }
+
+    /**
+     * The beat phase of the taps for a given [bpm], as an offset in (-beat / 2, beat / 2].
+     * It is the circular mean of the tap times modulo the beat length, so it is anchored where
+     * the taps are: rounding the BPM afterwards does not shift the grid near the taps.
+     */
+    fun offsetFor(bpm: Double): Double {
+        val beat = 60.0 / bpm
+        var x = 0.0
+        var y = 0.0
+        for (t in taps) {
+            val angle = 2 * PI * (t / beat)
+            x += cos(angle)
+            y += sin(angle)
+        }
+        var offset = atan2(y, x) / (2 * PI) * beat // in (-beat / 2, beat / 2]
         if (abs(offset) < 1e-9) offset = 0.0
-        return TempoEstimate(60.0 / slope, offset, n)
+        return offset
     }
 
     companion object {
