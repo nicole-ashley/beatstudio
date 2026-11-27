@@ -84,6 +84,8 @@ brighter: the lines should sit on the loud hits), play and pause, and the **metr
    taps come a little late. The beat view is exact; if the metronome is still ahead of the music, the
    phone plays the music late: raise the **music delay** (kept between sessions; more for Bluetooth).
    The song clock follows it, so the track, the metronome, taps and recording match what you hear.
+   Clicks also come out a little late: **metronome timing** starts them early (30 ms by default).
+   The typed BPM applies by itself once you stop typing.
    **Read the BPM from an info.json** takes a game song's BPM (offset 0).
 3. **Tempo changes**: pause on the first beat of a new tempo and **Add a tempo change** there; it sits
    on the nearest whole beat and starts with the same BPM. Then tap or type its BPM while it plays (the

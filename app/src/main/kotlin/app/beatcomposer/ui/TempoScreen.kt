@@ -235,12 +235,28 @@ fun TempoScreen(
                     TextButton(onClick = { vm.changeMusicDelay(vm.musicDelayMs + 10) }) { Text("+10") }
                 }
                 Text(
-                    "The phone takes a moment to play the music (longer with Bluetooth). When the lines in the beat view " +
-                        "sit on the hits but the metronome is still ahead of the music, raise this delay; if it is " +
-                        "behind, lower it. It is kept for next time and does not change the chart.",
+                    "The phone takes a moment to play the music (longer with Bluetooth). Play and watch the white line " +
+                        "in the beat view: raise this delay if the loud hits pass it before you hear them, lower it if " +
+                        "after. It is kept for next time and does not change the chart.",
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
+            Text("Metronome timing: ${vm.clickLeadMs} ms early", style = MaterialTheme.typography.labelLarge)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { vm.changeClickLead(vm.clickLeadMs - 10) }) { Text("−10") }
+                Slider(
+                    value = vm.clickLeadMs.toFloat(),
+                    onValueChange = { vm.changeClickLead(it.roundToInt()) },
+                    valueRange = -100f..300f,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = { vm.changeClickLead(vm.clickLeadMs + 10) }) { Text("+10") }
+            }
+            Text(
+                "Each click also takes a moment to come out. If the clicks sound after the lines pass the white line, " +
+                    "raise this; if before, lower it. Kept for next time; it only moves the sounds.",
+                style = MaterialTheme.typography.bodySmall,
+            )
             TextButton(onClick = { pickInfo.launch(arrayOf("application/json", "*/*")) }) { Text("Read the BPM from an info.json") }
 
             // 3. Tempo changes
@@ -310,10 +326,20 @@ private fun TapButton(taps: Int, onTap: () -> Unit) {
     }
 }
 
-/** The BPM of one tempo: fine buttons, and a field to type it. */
+/** The BPM of one tempo: fine buttons, and a field to type it (applied as you type, after a short pause). */
 @Composable
 private fun BpmEditor(label: String, bpm: Double, onChange: (Double) -> Unit) {
-    var typed by remember(bpm) { mutableStateOf(formatBpm(bpm)) }
+    var typed by remember { mutableStateOf(formatBpm(bpm)) }
+    fun parsed() = typed.replace(',', '.').toDoubleOrNull()?.takeIf { it in 20.0..400.0 }
+    // A change from elsewhere (buttons, tap tempo, another tempo) shows in the field.
+    LaunchedEffect(bpm) { if (parsed() != bpm) typed = formatBpm(bpm) }
+    // Applied live, but only once typing pauses, so "12" on the way to "128" is never used.
+    LaunchedEffect(typed) {
+        val value = parsed() ?: return@LaunchedEffect
+        if (value == bpm) return@LaunchedEffect
+        delay(700)
+        onChange(value)
+    }
     Text("$label: ${formatBpm(bpm)} BPM", style = MaterialTheme.typography.labelLarge)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         TextButton(onClick = { onChange(bpm - 1) }) { Text("−1") }
@@ -325,10 +351,6 @@ private fun BpmEditor(label: String, bpm: Double, onChange: (Double) -> Unit) {
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             modifier = Modifier.width(96.dp),
         )
-        TextButton(
-            onClick = { typed.replace(',', '.').toDoubleOrNull()?.let(onChange) },
-            enabled = typed.replace(',', '.').toDoubleOrNull()?.let { it != bpm } == true,
-        ) { Text("Set") }
         TextButton(onClick = { onChange(bpm + 0.1) }) { Text("+0.1") }
         TextButton(onClick = { onChange(bpm + 1) }) { Text("+1") }
     }

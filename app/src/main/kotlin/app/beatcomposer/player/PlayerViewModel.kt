@@ -101,6 +101,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
      * of the music. Only applies with music.
      */
     var musicDelayMs by mutableIntStateOf(prefs.getInt(PREF_MUSIC_DELAY, 0)); private set
+    /**
+     * How early the metronome and hit sounds start, in ms: a click also takes a moment to come
+     * out of the speaker. Raise it if the clicks sound after the beat.
+     */
+    var clickLeadMs by mutableIntStateOf(prefs.getInt(PREF_CLICK_LEAD, DEFAULT_CLICK_LEAD_MS)); private set
     var hitSounds by mutableStateOf(false)
 
     // Composer state
@@ -501,8 +506,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private fun playCues(from: Double, to: Double) {
         val c = clicks ?: return
         val cueFinder = cues ?: return
-        val a = from
-        val b = to
+        // Start each click a little early, so it comes out of the speaker on the beat.
+        val lead = clickLeadMs / 1000.0 * rate
+        val a = from + lead
+        val b = to + lead
         if (metronome && cueFinder.beatIn(a, b)) {
             c.play(if (cueFinder.barIn(a, b)) ClickPlayer.Sound.Accent else ClickPlayer.Sound.Tick)
         }
@@ -598,6 +605,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
         setTiming(TempoEdits.setBpm(t, 0, t.bpm, offsetSeconds = Math.round(offset * 1000) / 1000.0), notesKeepTime = false)
         message = "Grid on the music's hits (offset $audioOffsetMs ms)"
+    }
+
+    fun changeClickLead(ms: Int) {
+        clickLeadMs = ms.coerceIn(-100, 300)
+        prefs.edit().putInt(PREF_CLICK_LEAD, clickLeadMs).apply()
     }
 
     fun changeMusicDelay(ms: Int) {
@@ -830,6 +842,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         /** Used until the tempo page sets the real tempo. */
         const val PLACEHOLDER_BPM = 120.0
         private const val PREF_MUSIC_DELAY = "musicDelayMs"
+        private const val PREF_CLICK_LEAD = "clickLeadMs"
+        /** A typical delay of a click on a phone speaker. */
+        private const val DEFAULT_CLICK_LEAD_MS = 30
     }
 
     override fun onCleared() {
