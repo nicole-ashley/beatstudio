@@ -7,6 +7,10 @@ import android.provider.OpenableColumns
 import androidx.documentfile.provider.DocumentFile
 import app.beatcomposer.core.model.BeatstarChart
 import app.beatcomposer.core.project.ProjectFile
+import app.beatcomposer.core.project.ProjectHistory
+import app.beatcomposer.core.project.ProjectVersion
+import app.beatcomposer.core.project.VersionInfo
+import app.beatcomposer.core.project.VersionKind
 import app.beatcomposer.core.project.ProjectSettings
 import app.beatcomposer.core.project.SongProject
 
@@ -130,6 +134,75 @@ class ProjectStore(private val context: Context) {
     fun fileUri(uri: Uri, file: ProjectFile?): Uri? = file?.let { dir(uri).findFile(it.file)?.uri }
 
     fun folderName(uri: Uri): String = DocumentFile.fromTreeUri(context, uri)?.name ?: ""
+
+    // --- version history (see [ProjectHistory]) ---
+
+    private fun historyDir(dir: DocumentFile, create: Boolean): DocumentFile? {
+        val existing = dir.findFile(ProjectHistory.FOLDER)
+        if (existing != null) return existing.takeIf { it.isDirectory }
+        return if (create) dir.createDirectory(ProjectHistory.FOLDER) else null
+    }
+
+    private fun versionFiles(history: DocumentFile): List<Pair<DocumentFile, VersionInfo>> =
+        history.listFiles().mapNotNull { f -> f.name?.let(ProjectHistory::parseFileName)?.let { f to it } }
+
+    /**
+     * Keeps the project as it is on disk now as a version of [kind]. An automatic version that
+     * holds the same song as the newest version is not kept (null is returned). Old automatic
+     * versions are pruned afterwards. Call after the latest save has been written.
+     */
+    fun keepVersion(uri: Uri, kind: VersionKind, label: String? = null, now: Long = System.currentTimeMillis()): VersionInfo? {
+        val dir = dir(uri)
+        val settingsText = dir.findFile(SongProject.SETTINGS)?.let { readText(it.uri) } ?: return null
+        val chartText = dir.findFile(SongProject.CHART)?.let { readText(it.uri) } ?: return null
+        val settings = SongProject.decodeSettings(settingsText)
+        val chart = SongProject.decodeChart(chartText)
+        val history = historyDir(dir, create = true) ?: error("Cannot create the ${ProjectHistory.FOLDER} folder")
+        val files = versionFiles(history)
+        if (kind.automatic) {
+            val newest = files.maxByOrNull { it.second.savedAt }
+            val same = newest != null && try {
+                ProjectHistory.sameContent(ProjectHistory.decode(newest.second.fileName, readText(newest.first.uri)), settings, chart)
+            } catch (e: Exception) {
+                false
+            }
+            if (same) return null
+        }
+        // Two versions in the same millisecond would get the same name.
+        val taken = files.map { it.second.savedAt }.toSet()
+        var savedAt = now
+        while (savedAt in taken) savedAt++
+        val name = ProjectHistory.fileName(savedAt, kind)
+        val file = history.createFile("application/octet-stream", name) ?: error("Cannot create $name")
+        if (file.name != name) file.renameTo(name)
+        requireNotNull(resolver.openOutputStream(file.uri, "wt")) { "Cannot write $name" }.use {
+            it.write(ProjectHistory.encode(savedAt, kind, label, settings, chart).toByteArray())
+        }
+        val info = VersionInfo(name, savedAt, kind)
+        // Pruning is tidying up: a failure there does not lose the version just kept.
+        try {
+            val all = versionFiles(history)
+            val offset = java.util.TimeZone.getDefault().getOffset(now).toLong()
+            val drop = ProjectHistory.toPrune(all.map { it.second }, now, offset).map { it.fileName }.toSet()
+            all.filter { it.second.fileName in drop }.forEach { it.first.delete() }
+        } catch (e: Exception) {
+            // Tried again with the next version.
+        }
+        return info
+    }
+
+    /** The project's kept versions, newest first. Files that cannot be read are left out. */
+    fun versions(uri: Uri): List<ProjectVersion> {
+        val history = historyDir(dir(uri), create = false) ?: return emptyList()
+        return versionFiles(history).mapNotNull { (f, info) ->
+            try { ProjectHistory.decode(info.fileName, readText(f.uri)) } catch (e: Exception) { null }
+        }.sortedByDescending { it.info.savedAt }
+    }
+
+    fun deleteVersion(uri: Uri, fileName: String) {
+        val history = historyDir(dir(uri), create = false) ?: return
+        history.findFile(fileName)?.takeIf { ProjectHistory.parseFileName(fileName) != null }?.delete()
+    }
 
     private fun copyIn(dir: DocumentFile, source: Uri, fileName: String, originalName: String): ProjectFile {
         // The file may already be the project's own copy (the project was opened from this folder).

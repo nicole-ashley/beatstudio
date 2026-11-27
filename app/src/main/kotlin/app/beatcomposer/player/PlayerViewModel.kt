@@ -57,7 +57,10 @@ import app.beatcomposer.core.play.SongTiming
 import app.beatcomposer.core.play.TempoChange
 import app.beatcomposer.core.project.EditorState
 import app.beatcomposer.core.project.ProjectFile
+import app.beatcomposer.core.project.ProjectHistory
 import app.beatcomposer.core.project.ProjectSettings
+import app.beatcomposer.core.project.ProjectVersion
+import app.beatcomposer.core.project.VersionKind
 import app.beatcomposer.export.ExportInput
 import app.beatcomposer.project.ProjectEntry
 import app.beatcomposer.project.ProjectStore
@@ -1148,6 +1151,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             while (true) {
                 delay(AUTOSAVE_MS)
                 saveProject()
+                // Every few minutes, a version for the history (only if the song changed).
+                if (projectUri != null && System.currentTimeMillis() - lastVersionAt >= AUTO_VERSION_MS) {
+                    lastVersionAt = System.currentTimeMillis()
+                    keepVersion(VersionKind.Auto)
+                }
             }
         }
     }
@@ -1224,6 +1232,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         savedChart = p.chart
         p.musicUri?.let { openAudio(it, name = s.music?.originalName ?: projects.displayName(it)) }
         if (s.music != null && p.musicUri == null) message = "The project's music file is missing: pick it again"
+        // The start of a working session: keep the project as it was, to come back to it later.
+        versions = emptyList()
+        lastVersionAt = System.currentTimeMillis()
+        keepVersion(VersionKind.Opened)
     }
 
     /** Saves the open project now, then forgets it (another chart is opened). */
@@ -1245,6 +1257,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         musicRemoved = false
         savedSettings = null
         savedChart = null
+        versions = emptyList()
     }
 
     /**
@@ -1450,6 +1463,137 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // --- version history ---
+
+    /** The open project's kept versions, newest first (see [refreshVersions]). */
+    var versions by mutableStateOf<List<ProjectVersion>>(emptyList()); private set
+    var versionsLoading by mutableStateOf(false); private set
+    /** True while an older version is being restored. */
+    var restoring by mutableStateOf(false); private set
+    /** When the last automatic version was tried (System.currentTimeMillis). */
+    private var lastVersionAt = 0L
+
+    /**
+     * Keeps the project as saved on disk as a version, after the saves already started (they hold
+     * [saveLock] first). Automatic kinds are skipped when nothing changed since the newest version.
+     */
+    private fun keepVersion(kind: VersionKind, label: String? = null, announce: Boolean = false) {
+        val uri = projectUri ?: return
+        viewModelScope.launch {
+            try {
+                val kept = saveLock.withLock { withContext(Dispatchers.IO) { projects.keepVersion(uri, kind, label) } }
+                if (projectUri != uri) return@launch
+                if (announce) message = if (kept != null) "Version kept" else "Nothing to keep yet"
+                if (kept != null) refreshVersions()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (announce && projectUri == uri) message = "Could not keep the version: ${e.message ?: e}"
+            }
+        }
+    }
+
+    /** Saves the project now and keeps it as a version, with an optional name. */
+    fun saveVersion(label: String) {
+        if (projectUri == null) return
+        saveProject(force = true)
+        keepVersion(VersionKind.Named, ProjectHistory.cleanLabel(label), announce = true)
+    }
+
+    /** Reads the list of versions again (in the background). */
+    fun refreshVersions() {
+        val uri = projectUri ?: return
+        versionsLoading = true
+        viewModelScope.launch {
+            try {
+                val list = saveLock.withLock { withContext(Dispatchers.IO) { projects.versions(uri) } }
+                if (projectUri == uri) versions = list
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (projectUri == uri) message = "Could not read the history: ${e.message ?: e}"
+            } finally {
+                versionsLoading = false
+            }
+        }
+    }
+
+    fun deleteVersion(v: ProjectVersion) {
+        val uri = projectUri ?: return
+        versions = versions.filter { it.info != v.info }
+        viewModelScope.launch {
+            try {
+                saveLock.withLock { withContext(Dispatchers.IO) { projects.deleteVersion(uri, v.info.fileName) } }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                message = "Could not delete the version: ${e.message ?: e}"
+            }
+            if (projectUri == uri) refreshVersions()
+        }
+    }
+
+    /**
+     * Goes back to [v]: the project as it is now is kept first (as a "before restore" version, so
+     * this can be undone), then the version's chart and settings replace the open ones. The music,
+     * the cover, the song id and where the editor is stay. [onRestored] runs once it is done.
+     */
+    fun restoreVersion(v: ProjectVersion, onRestored: () -> Unit) {
+        val uri = projectUri ?: return
+        if (restoring) return
+        if (isPlaying) pause()
+        restoring = true
+        saveProject(force = true)
+        viewModelScope.launch {
+            try {
+                saveLock.withLock { withContext(Dispatchers.IO) { projects.keepVersion(uri, VersionKind.BeforeRestore) } }
+                if (projectUri != uri) return@launch
+                applyVersion(v)
+                message = "Version restored. The one before is in the history."
+                refreshVersions()
+                onRestored()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (projectUri == uri) message = "Could not restore the version: ${e.message ?: e}"
+            } finally {
+                restoring = false
+            }
+        }
+    }
+
+    private fun applyVersion(v: ProjectVersion) {
+        val current = projectSettings() ?: v.settings
+        val s = ProjectHistory.restoredSettings(v.settings, current)
+        // Close the player without its usual save: the old chart is already saved and kept.
+        val uri = projectUri
+        projectUri = null
+        stopPlayer()
+        projectUri = uri
+        applyLoaded(
+            LoadedChart(
+                chart = v.chart,
+                sourceName = projectName ?: "",
+                bpm = s.bpm,
+                title = s.title,
+                artist = s.artist,
+                offsetSeconds = s.offsetSeconds,
+                tempoChanges = s.tempoChanges,
+                difficulty = s.difficulty,
+                deluxe = s.deluxe,
+            ),
+        )
+        needsTempo = !s.tempoConfirmed
+        barStartBeat = s.barStartBeat
+        // Back where the editor was before the restore.
+        pendingEditorState = s.editor
+        startPlayer()
+        // The restored song is written now (and the next autosaves compare with it).
+        savedSettings = null
+        savedChart = null
+        saveProject(force = true)
+    }
+
     companion object {
         const val BEATS_PER_BAR = 4
 
@@ -1461,6 +1605,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         /** Clicks are scheduled this far ahead (song seconds at normal speed); more than any audio delay. */
         private const val CUE_LOOKAHEAD = 0.6
         private const val AUTOSAVE_MS = 3000L
+        /** How often an automatic version is kept while a project is open (if the song changed). */
+        private const val AUTO_VERSION_MS = 10 * 60 * 1000L
     }
 
     override fun onCleared() {

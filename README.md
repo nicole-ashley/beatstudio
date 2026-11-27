@@ -94,9 +94,23 @@ A project folder holds:
 | `chart.json` | The chart with exact beats (the game's format stores beats as 32-bit floats, Moonscraper rounds them to ticks). |
 | `music.*` | A copy of the music, with the picked file's extension (MP3, OGG, `audio.bundle`...). |
 | `artwork.*` | A copy of the cover picked on the export page. |
+| `history/` | Earlier versions of the project (see **History** below), one `v-<time>-<kind>.json` file each. |
 
 The music delay and the metronome timing are not in the project: they depend on the phone and the
 headphones, so they stay app settings.
+
+### History
+
+The project keeps earlier versions of itself, so you can go back after several sessions. A version
+is kept when the project opens (the start of a session), every 10 minutes while it is open and
+changing, and when you tap **Keep version** (with an optional name) on the **History** page
+(**Project settings > Versions**). Each version is a copy of `project.json` and `chart.json`; the
+music and the cover are not copied. **Restore** brings back a version's chart, tempo and song
+details; the music, cover, song id and editor position stay as they are, and the project as it was
+just before is kept as a "Before a restore" version, so a restore can be undone.
+
+Named versions stay until you delete them. Automatic ones are thinned out: the newest 10 all stay,
+then one per day for 30 days, then one per week.
 
 ## Tempo
 

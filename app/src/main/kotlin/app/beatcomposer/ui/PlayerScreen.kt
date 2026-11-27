@@ -586,7 +586,7 @@ private fun MarkerControls(vm: PlayerViewModel, chart: BeatstarChart, marker: Ma
 
 /** Project settings: the song's details, then the editor and playback settings. Opened by Project in the editor. */
 @Composable
-fun ProjectScreen(vm: PlayerViewModel, onBack: () -> Unit, onOpenTempo: () -> Unit) {
+fun ProjectScreen(vm: PlayerViewModel, onBack: () -> Unit, onOpenTempo: () -> Unit, onOpenHistory: () -> Unit) {
     BackHandler { onBack() }
     Column(Modifier.fillMaxSize().background(Palette.background)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -602,6 +602,15 @@ fun ProjectScreen(vm: PlayerViewModel, onBack: () -> Unit, onOpenTempo: () -> Un
             Spacer(Modifier.height(8.dp))
             Text("Chart", style = MaterialTheme.typography.titleMedium)
             ProjectSettings(vm, onOpenTempo)
+            if (vm.projectUri != null) {
+                Spacer(Modifier.height(8.dp))
+                Text("History", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Earlier versions of the project, kept when it opens, every few minutes and when you ask: go back to one at any time.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                OutlinedButton(onClick = onOpenHistory, modifier = Modifier.fillMaxWidth()) { Text("Versions") }
+            }
         }
     }
 }
