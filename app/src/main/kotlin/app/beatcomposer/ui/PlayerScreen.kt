@@ -29,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay
@@ -222,7 +223,8 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit) 
                     Text(
                         when {
                             live -> "Tap, hold, slide or swipe along the music"
-                            recording -> "Press play to record"
+                            recording && vm.isPlaying -> "Listening: press the red button to record"
+                            recording -> "Press the red button to record, or play to listen"
                             vm.isPlaying -> "Listening: pause to go back"
                             else -> editHint(vm.editTool)
                         },
@@ -252,6 +254,15 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit) 
                     FilterChip(selected = editMode, onClick = { vm.selectMode(PlayMode.Edit) }, label = { Text("Edit") })
                     FilterChip(selected = vm.mode == PlayMode.Test, onClick = { vm.selectMode(PlayMode.Test) }, label = { Text("Test") })
                     FilterChip(selected = recording, onClick = { vm.selectMode(PlayMode.Record) }, label = { Text("Record") })
+                    if (recording) {
+                        // Play only listens in record mode; this button records.
+                        IconButton(
+                            onClick = vm::toggleRecording,
+                            modifier = if (live) Modifier.background(RECORD_RED.copy(alpha = 0.25f), RoundedCornerShape(50)) else Modifier,
+                        ) {
+                            Icon(Icons.Filled.FiberManualRecord, if (live) "Stop recording" else "Record", tint = RECORD_RED)
+                        }
+                    }
                 }
                 if (recording || editMode) {
                     val draft = vm.draft
@@ -602,3 +613,5 @@ private fun WaveformBackdrop(waveform: Waveform, lengthSeconds: Double, modifier
         }
     }
 }
+
+private val RECORD_RED = Color(0xFFE53935)

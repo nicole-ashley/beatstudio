@@ -59,7 +59,8 @@ those tests are skipped.
 ## Composing
 
 Open a chart, or press **New empty chart**, set the BPM and pick the music, then open the player
-and choose **Record**.
+and choose **Record**. In record mode, play only listens; the red **record** button next to
+the Record chip plays and records (press it again, or pause, to stop).
 
 - **While the song plays**, touch the lanes along the music: a short touch makes a tap, a touch held
   for half a beat or more makes a hold (it ends where you lift), and a quick flick followed by lifting the

@@ -127,7 +127,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     val isEditing: Boolean get() = mode == PlayMode.Edit && !isPlaying
 
     /** Playing in record mode: touches record notes. */
-    val isLiveRecording: Boolean get() = mode == PlayMode.Record && isPlaying
+    /** In record mode, Play only listens; the Record button plays and records. */
+    var recordArmed by mutableStateOf(false); private set
+    val isLiveRecording: Boolean get() = mode == PlayMode.Record && isPlaying && recordArmed
 
     val bpm: Double? get() = bpmText.replace(',', '.').toDoubleOrNull()?.takeIf { it > 0 }
     val canStart: Boolean get() = loaded != null && bpm != null && !audioConverting
@@ -289,16 +291,29 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun togglePlay() = if (isPlaying) pause() else play()
 
+    /** The Record button: starts recording from here (playing if needed), or stops it. */
+    fun toggleRecording() {
+        if (isLiveRecording) {
+            pause()
+            return
+        }
+        if (mode != PlayMode.Record) selectMode(PlayMode.Record)
+        if (!isPlaying) play()
+        recordArmed = true
+    }
+
     fun selectMode(newMode: PlayMode) {
         if (newMode == mode) return
         if (isPlaying) pause()
         editor?.cancel()
+        recordArmed = false
         mode = newMode
         if (newMode == PlayMode.Test) restartJudging()
     }
 
     fun play() {
         if (playfield == null) return
+        recordArmed = false
         if (pendingSeek) seekTo(songSeconds)
         editor?.cancel()
         // In edit mode, playing is listening from here: pause comes back.
@@ -309,6 +324,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun pause() {
+        recordArmed = false
         recorder?.cancelAll()
         player?.pause()
         clock.pause()
@@ -415,7 +431,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         if (metronome && cueFinder.beatIn(from, to)) {
             c.play(if (cueFinder.barIn(from, to)) ClickPlayer.Sound.Accent else ClickPlayer.Sound.Tick)
         }
-        if (!hitSounds || mode == PlayMode.Record) return // record mode clicks on each touch instead
+        if (!hitSounds || isLiveRecording) return // recording clicks on each touch instead
         if (mode != PlayMode.Test) {
             if (cueFinder.noteStartsIn(from, to) > 0) c.play(ClickPlayer.Sound.Hit)
         } else {
