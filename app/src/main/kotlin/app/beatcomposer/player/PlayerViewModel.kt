@@ -337,12 +337,15 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         tempoTapCount = 0
     }
 
-    /** Uses the tap tempo result as the chart's BPM and audio offset. */
+    /**
+     * Uses the tap tempo result as the chart's BPM. The audio offset is kept: taps land a bit
+     * after the sound (touch latency and reaction time), so the tap phase would move the grid
+     * late, and every note recorded on that grid would play late.
+     */
     fun applyTempoEstimate() {
         val e = tempoEstimate ?: return
         val bpm = TapTempo.roundBpm(e.bpm)
-        // Phase for the rounded BPM, so the grid matches the taps where they were made.
-        retime(bpm, Math.round(tapTempo.offsetFor(bpm) * 1000).toInt())
+        retime(bpm, audioOffsetMs)
         resetTempoTaps()
         message = "BPM set to $bpmText"
     }

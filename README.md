@@ -76,8 +76,9 @@ and choose **Record**.
   this app and in Moonscraper). The audio offset goes into `[Song] Offset`.
 
 **Tap tempo** (in Settings) finds the BPM: tap on the beat while the music plays (at least 4 taps;
-skipped beats are fine). **Apply** sets the BPM (rounded to a whole number when close) and the audio
-offset so the grid lines up with your taps. Turn on the metronome to check. Notes keep their beats, so
+skipped beats are fine). **Apply** sets the BPM (rounded to a whole number when close). It does not
+change the audio offset: taps land a little after the sound, so their phase would move the grid late and
+every note recorded on it would play late. Line the grid up with the audio offset and the metronome. Notes keep their beats, so
 set the tempo before recording. A new empty chart starts at 120 BPM if none is typed.
 
 A new chart gets five equal stages over the song (on whole bars) with the Normal difficulty's default

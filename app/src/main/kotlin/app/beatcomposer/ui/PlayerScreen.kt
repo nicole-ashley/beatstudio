@@ -229,8 +229,7 @@ private fun SettingsPanel(vm: PlayerViewModel) {
             val estimate = vm.tempoEstimate
             Text(
                 when {
-                    estimate != null -> "%.2f BPM, offset %d ms".format(estimate.bpm, Math.round(estimate.offsetSeconds * 1000)) +
-                        " (${estimate.tapCount} taps)"
+                    estimate != null -> "%.2f BPM (${estimate.tapCount} taps)".format(estimate.bpm)
                     vm.tempoTapCount > 0 -> "${vm.tempoTapCount} taps, keep going"
                     else -> "At least 4 taps"
                 },
@@ -240,7 +239,7 @@ private fun SettingsPanel(vm: PlayerViewModel) {
             TextButton(onClick = vm::applyTempoEstimate, enabled = estimate != null) { Text("Apply") }
             TextButton(onClick = vm::resetTempoTaps, enabled = vm.tempoTapCount > 0) { Text("Reset") }
         }
-        Text("Apply sets the BPM and the audio offset. Notes keep their beats.", style = MaterialTheme.typography.bodySmall)
+        Text("Apply sets the BPM only. Line the grid up with the audio offset and the metronome. Notes keep their beats.", style = MaterialTheme.typography.bodySmall)
         Text("Music speed", style = MaterialTheme.typography.labelLarge)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             for (r in listOf(0.5, 0.75, 1.0)) {
