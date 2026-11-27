@@ -23,6 +23,7 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.sp
+import app.beatcomposer.core.compose.BeatSnap
 import app.beatcomposer.core.model.Effects
 import app.beatcomposer.core.model.Note
 import app.beatcomposer.core.model.Swipe
@@ -30,14 +31,31 @@ import app.beatcomposer.core.play.Judgement
 import app.beatcomposer.core.play.PlaySession
 import app.beatcomposer.core.play.Playfield
 import app.beatcomposer.core.play.classifySwipe
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.sqrt
 
 /** Fraction of the height where the hit line sits. */
 private const val HIT_LINE = 0.82f
 
+/** A move counts as a swipe only if it covers the swipe distance within this time. */
+private const val FLICK_MS = 120L
+
+/** Touches in record mode, in lane and track coordinates (see [PlayfieldCanvas]). */
+interface ComposeInput {
+    fun down(pointer: Long, laneX: Double, position: Double)
+    fun move(pointer: Long, laneX: Double)
+    fun swipe(pointer: Long, direction: Swipe)
+    fun up(pointer: Long)
+}
+
 /**
  * Draws the play field and, in play mode, turns touches into session input.
  * [frame] only exists to make the canvas redraw every frame.
+ * In record mode, [composeInput] gets the touches, [grid] draws the beat grid and
+ * [pressedLanes] lights the lanes with a finger down.
+ * With [reversed], the track runs the other way: notes appear at the hit line and move up
+ * as they pass, so recorded notes stay visible (used in record mode).
  */
 @Composable
 fun PlayfieldCanvas(
@@ -48,9 +66,17 @@ fun PlayfieldCanvas(
     acceptInput: Boolean,
     now: () -> Double,
     modifier: Modifier = Modifier,
+    composeInput: ComposeInput? = null,
+    grid: BeatSnap? = null,
+    pressedLanes: Set<Int> = emptySet(),
+    reversed: Boolean = false,
+    /** Notes still being recorded (finger down), drawn on top. */
+    previewNotes: List<Note> = emptyList(),
 ) {
     val textMeasurer = rememberTextMeasurer()
     val anchors = remember(session) { HashMap<PointerId, Offset>() }
+    // Recent positions of each finger in record mode: (uptime ms, position), for flick detection.
+    val trails = remember { HashMap<PointerId, ArrayDeque<Pair<Long, Offset>>>() }
 
     val input = if (acceptInput && session != null) {
         Modifier.pointerInput(session, playfield) {
@@ -87,6 +113,50 @@ fun PlayfieldCanvas(
                 }
             }
         }
+    } else if (composeInput != null) {
+        Modifier.pointerInput(composeInput, playfield.laneCount, reversed) {
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitPointerEvent()
+                    val laneWidth = size.width.toFloat() / playfield.laneCount
+                    // A swipe is a quick flick; a slower slide across lanes makes a rail.
+                    val swipeDistance = laneWidth * 0.5f
+                    val hitY = size.height * HIT_LINE
+                    for (change in event.changes) {
+                        val id = change.id
+                        val laneX = (change.position.x / laneWidth + 0.5).toDouble()
+                        when {
+                            change.changedToDown() -> {
+                                trails[id] = ArrayDeque<Pair<Long, Offset>>().apply { addLast(change.uptimeMillis to change.position) }
+                                val above = (hitY - change.position.y) / hitY
+                                val position = if (reversed) -above else above
+                                composeInput.down(id.value, laneX, position.toDouble())
+                            }
+                            change.changedToUp() -> {
+                                trails.remove(id)
+                                composeInput.up(id.value)
+                            }
+                            change.positionChanged() -> {
+                                val trail = trails[id]
+                                if (trail != null) {
+                                    composeInput.move(id.value, laneX)
+                                    trail.addLast(change.uptimeMillis to change.position)
+                                    while (trail.size > 1 && change.uptimeMillis - trail.first().first > FLICK_MS) trail.removeFirst()
+                                    val d = change.position - trail.first().second
+                                    classifySwipe(d.x, d.y, swipeDistance)?.let { dir ->
+                                        // A flick: a swipe if the finger lifts soon, else a rail step.
+                                        composeInput.swipe(id.value, dir)
+                                        trail.clear()
+                                        trail.addLast(change.uptimeMillis to change.position)
+                                    }
+                                }
+                            }
+                        }
+                        change.consume()
+                    }
+                }
+            }
+        }
     } else Modifier
 
     Canvas(modifier.then(input)) {
@@ -95,12 +165,41 @@ fun PlayfieldCanvas(
         val laneW = size.width / laneCount
         val hitY = size.height * HIT_LINE
         fun laneX(lane: Double) = ((lane - 0.5) * laneW).toFloat()
-        fun yOf(beat: Double) = (hitY - playfield.positionOfBeat(beat, songSeconds) * hitY).toFloat()
+        val direction = if (reversed) -1.0 else 1.0
+        fun yOf(beat: Double) = (hitY - direction * playfield.positionOfBeat(beat, songSeconds) * hitY).toFloat()
+        // How far back to draw: just past the hit line, or the whole track when reversed.
+        val behind = if (reversed) playfield.approachSeconds(songSeconds) * 2 + 1 else 0.3
 
         // Lanes
         for (i in 0 until laneCount) {
             drawRect(if (i % 2 == 0) Palette.laneA else Palette.laneB, Offset(i * laneW, 0f), Size(laneW, size.height))
             if (i > 0) drawLine(Palette.laneLine, Offset(i * laneW, 0f), Offset(i * laneW, size.height), 2f)
+        }
+
+        // Lanes with a finger down (record mode).
+        for (lane in pressedLanes) {
+            drawRect(Palette.accent.copy(alpha = 0.18f), Offset((lane - 1) * laneW, 0f), Size(laneW, size.height))
+        }
+
+        // Beat grid (record mode): bar lines, beat lines and fainter grid steps.
+        if (grid != null && grid.isVisible) {
+            val step = grid.stepBeats
+            val fromBeat = floor(playfield.timing.beatAt(songSeconds - behind) / step) * step
+            val toBeat = playfield.timing.beatAt(playfield.horizonSeconds(songSeconds))
+            val count = ceil((toBeat - fromBeat) / step).toInt().coerceIn(0, 400)
+            for (i in 0..count) {
+                val beat = fromBeat + i * step
+                if (beat < 0) continue
+                val y = yOf(beat)
+                val whole = kotlin.math.abs(beat - Math.round(beat)) < 1e-6
+                val bar = whole && Math.round(beat) % 4 == 0L
+                val (alpha, width) = when {
+                    bar -> 0.55f to 3f
+                    whole -> 0.35f to 2f
+                    else -> 0.15f to 1.5f
+                }
+                drawLine(Palette.hitLine.copy(alpha = alpha), Offset(0f, y), Offset(size.width, y), width)
+            }
         }
 
         // Lane flashes for notes just reached (watch mode) or just hit (play mode).
@@ -122,28 +221,32 @@ fun PlayfieldCanvas(
         // Notes, far ones first so near ones draw on top.
         val tileW = laneW * 0.84f
         val tileH = laneW * 0.55f
-        val visible = playfield.visibleNotes(songSeconds)
-        for (note in visible.asReversed()) {
+        val visible = playfield.visibleNotes(songSeconds, behindSeconds = behind)
+        for (note in visible.asReversed() + previewNotes) {
             val index = session?.noteIndex(note) ?: -1
             val done = session != null && index >= 0 && session.isDone(index)
             if (acceptInput && done) continue
-            if (!acceptInput && songSeconds > playfield.timing.secondsAt(note.endBeat) + 0.05) continue
+            if (!acceptInput && !reversed && songSeconds > playfield.timing.secondsAt(note.endBeat) + 0.05) continue
             val held = session != null && index >= 0 && session.isHeld(index)
             when (note) {
                 is Note.Tap -> drawTile(laneX(note.lane.toDouble()), yOf(note.beat), tileW, tileH, note.swipe)
                 is Note.Hold -> {
                     val x = laneX(note.lane.toDouble())
-                    val yStart = if (held || (!acceptInput && beatNow >= note.startBeat)) hitY else yOf(note.startBeat)
+                    val yStart = if (!reversed && (held || (!acceptInput && beatNow >= note.startBeat))) hitY else yOf(note.startBeat)
                     val yEnd = yOf(note.endBeat)
+                    // Reversed, the end is below the start.
+                    val top = if (reversed) yStart else yEnd
+                    val bottom = if (reversed) yEnd else yStart
                     drawRoundRect(
                         Palette.hold.copy(alpha = if (held) 0.95f else 0.75f),
-                        Offset(x - tileW * 0.3f, yEnd), Size(tileW * 0.6f, (yStart - yEnd).coerceAtLeast(0f)),
+                        Offset(x - tileW * 0.3f, top), Size(tileW * 0.6f, (bottom - top).coerceAtLeast(0f)),
                         CornerRadius(tileW * 0.1f),
                     )
                     drawTile(x, yStart, tileW, tileH, null)
                     note.swipe?.let { drawArrow(Offset(x, yEnd), tileH * 0.55f, it) }
                 }
-                is Note.Rail -> drawRail(note, ::laneX, ::yOf, laneW, tileW, tileH, beatNow, hitY)
+                // Reversed, rails are drawn whole (never clipped at the hit line).
+                is Note.Rail -> drawRail(note, ::laneX, ::yOf, laneW, tileW, tileH, if (reversed) Double.NEGATIVE_INFINITY else beatNow, hitY)
             }
         }
 

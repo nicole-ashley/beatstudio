@@ -3,8 +3,8 @@
 An Android app to play, test, edit and create Beatstar custom charts, and export them in the
 format the Beatstar mods (Beatstar replacement and Beatclone) load.
 
-Status: **step 2 of 4**. The chart format core and a chart player/tester work. The editor
-(step 3) and direct export to a mod song folder (step 4) come next.
+Status: **step 3 of 4**. The chart format core, a chart player/tester and a live composer
+(record notes by tapping along the song) work. Direct export to a mod song folder (step 4) comes next.
 
 ## Modules
 
@@ -52,6 +52,41 @@ those tests are skipped.
 4. **Watch** plays the chart by itself. **Play** lets you tap, hold, follow rails and swipe, and judges each note.
    Settings: music speed (50 to 100%), metronome and hit sounds (useful without music), audio offset,
    and scroll time. The metronome is on by default when no music is loaded.
+
+## Composing
+
+Open a chart, or press **New empty chart**, set the BPM and pick the music, then open the player
+and choose **Record**.
+
+- **While the song plays**, touch the lanes along the music: a short touch makes a tap, a touch held
+  for half a beat or more makes a hold (it ends where you lift), and a quick flick followed by lifting the
+  finger makes a swipe note (or an end swipe on a hold or rail). Move your finger into another lane to
+  make a rail that follows your finger: the slide starts when the finger leaves where it rested and ends
+  when it reaches the centre of the new lane (both snapped to the grid). A quick flick sideways without
+  lifting is an instant step. Notes snap to
+  the beat grid shown on the track.
+- In record mode the track runs the other way: new notes appear at the hit line and move up, so you see
+  what you just recorded. Watch and Play scroll as in the game.
+- **While paused**, touch a note to delete it, or touch an empty spot to add a tap there (swipe to make
+  it a swipe note). Use the slider to move through the song.
+- **Undo / Redo** under the transport. **Watch** and **Play** test what you recorded at any time.
+- Settings: **snap** (1/1 to 1/8 of a beat, or off) and **tap delay**, subtracted from each touch if your
+  notes land late. While you record, the app measures how far your touches are from the nearest beat
+  (median of the last touches near a beat); when they are 20 ms or more off, **Correct** adds that to
+  the tap delay. Late touches matter: with a 1/4 snap, a touch 70 ms late at 120 BPM snaps one step late. Lower music speed makes fast parts easier to record.
+- **Save** writes a Moonscraper `.chart` (the same conventions the converter reads, so it opens again in
+  this app and in Moonscraper). The audio offset goes into `[Song] Offset`.
+
+**Tap tempo** (in Settings) finds the BPM: tap on the beat while the music plays (at least 4 taps;
+skipped beats are fine). It shows the BPM with its uncertainty and how far the grid would drift from
+the music over 3 minutes: a small BPM error adds up over a song (0.15 BPM at 128 BPM is about 200 ms
+after 3 minutes), and snapping then moves notes off the music. Keep tapping until the drift is under
+about 30 ms (roughly 60 taps). **Apply** sets the BPM (rounded to a whole number when close) and the
+audio offset so the grid lines up with your taps. Turn on the metronome to check. Notes already recorded keep their
+place in the song (they move to the new beat numbers), so you can fix the tempo after recording. A new empty chart starts at 120 BPM if none is typed.
+
+A new chart gets five equal stages over the song (on whole bars) with the Normal difficulty's default
+speeds and perfect sizes. Effects are not recorded yet; edit them in Moonscraper for now.
 
 Hit windows and the scroll scale are approximations for testing, not the game's exact values.
 

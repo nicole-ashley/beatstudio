@@ -26,6 +26,8 @@ data class LoadedChart(
     val issues: List<ConversionIssue> = emptyList(),
     /** The song folder's audio.bundle, if any. Convert it with [SongLoader.prepareAudio]. */
     val audioBundle: Uri? = null,
+    /** Audio offset from a `.chart` file's `Offset`, in seconds. */
+    val offsetSeconds: Double? = null,
 )
 
 /** Song details from a mod song folder's info.json. */
@@ -64,6 +66,7 @@ class SongLoader(private val context: Context) {
                     title = parsed.song["Name"],
                     artist = parsed.song["Artist"],
                     issues = result.issues,
+                    offsetSeconds = parsed.song["Offset"]?.toDoubleOrNull(),
                 )
             }
             else -> LoadedChart(app.beatcomposer.core.proto.ChartProto.decode(bytes), name, bpm = null)
