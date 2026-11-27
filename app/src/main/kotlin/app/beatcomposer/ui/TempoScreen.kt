@@ -183,8 +183,9 @@ fun TempoScreen(
                 )
                 // Like the result, above the button so the tapping finger does not cover it.
                 Text(
-                    "Keep tapping until the drift is small (under 30 ms). Apply sets the BPM and, for the first tempo, the " +
-                        "audio offset, so the grid lines up where you tapped. A pause of more than 2 seconds starts a new series.",
+                    "From the 4th tap, the BPM and (for the first tempo) the offset follow your taps live: watch the grid " +
+                        "lines settle on the music. Keep tapping until the drift is small (under 30 ms). A pause of more " +
+                        "than 2 seconds starts a new series; Undo taps puts the tempo back as it was before tapping.",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 // The result sits above the button, so the tapping finger does not cover it.
@@ -202,8 +203,7 @@ fun TempoScreen(
                 )
                 TapButton(vm.tempoTapCount, onTap = vm::tempoTap)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = vm::applyTempoEstimate, enabled = estimate != null) { Text("Apply") }
-                    TextButton(onClick = vm::resetTempoTaps, enabled = vm.tempoTapCount > 0) { Text("Start again") }
+                    OutlinedButton(onClick = vm::undoTempoTaps, enabled = vm.tempoTapCount > 0) { Text("Undo taps") }
                 }
             } else {
                 Text(
@@ -232,7 +232,7 @@ fun TempoScreen(
                 }
                 Text(
                     "Finds the loud hits in the waveform and moves the offset so the grid lines sit on them " +
-                        "(by less than half a beat). Set the BPM first. Apply already does this when the hits are close to your taps.",
+                        "(by less than half a beat). Set the BPM first. Tapping already does this when the hits are close to your taps.",
                     style = MaterialTheme.typography.bodySmall,
                 )
             }

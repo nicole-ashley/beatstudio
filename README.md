@@ -85,12 +85,13 @@ brighter: the lines should sit on the loud hits), play and pause, and the **metr
    4 taps; skipped beats are fine). It shows the BPM with its uncertainty and how far the grid would
    drift from the music over 3 minutes: a small BPM error adds up over a song (0.15 BPM at 128 BPM is
    about 200 ms after 3 minutes), and snapping then moves notes off the music. Keep tapping until the
-   drift is under about 30 ms (roughly 60 taps). **Apply** sets the BPM (rounded to a whole number when
-   close) and, for the first tempo, the audio offset so the grid lines up with your taps.
+   drift is under about 30 ms (roughly 60 taps). Every tap sets the BPM live (rounded to a whole number
+   when close) and, for the first tempo, the audio offset so the grid lines up with your taps.
+   **Undo taps** puts the tempo back as it was before tapping.
 3. **Check and fine-tune**: with the metronome, each click should land on a beat. Nudge or type the BPM
    if the clicks drift away over time, and move the **audio offset** if they are always early or late.
    **Put the grid on the music's hits** finds the attacks in the waveform and moves the offset onto
-   them (by less than half a beat); **Apply** does the same when the hits are close to the taps, since
+   them (by less than half a beat); tapping does the same when the hits are close to the taps, since
    taps come a little late. The beat view is exact; if the metronome is still ahead of the music, the
    phone plays the music late: raise the **music delay** (kept between sessions; more for Bluetooth).
    The song clock follows it, so the track, the metronome, taps and recording match what you hear.

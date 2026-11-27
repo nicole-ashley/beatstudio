@@ -609,14 +609,28 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             tapTempo.reset()
             play()
         }
+        if (tapTempo.tapCount == 0 || tapsBeforeTiming == null) tapsBeforeTiming = playfield?.timing
         tempoEstimate = tapTempo.tap(now() - tapLatencyMs / 1000.0)
         tempoTapCount = tapTempo.tapCount
+        // The grid follows the taps live.
+        tempoEstimate?.let { applyTempoEstimate(it) }
+    }
+
+    /** The tempo before the taps, for [undoTempoTaps]. */
+    private var tapsBeforeTiming: SongTiming? = null
+
+    /** Forgets the taps and puts the tempo back as it was before them. */
+    fun undoTempoTaps() {
+        tapsBeforeTiming?.let { setTiming(it, notesKeepTime) }
+        resetTempoTaps()
+        message = "Taps undone"
     }
 
     fun resetTempoTaps() {
         tapTempo.reset()
         tempoEstimate = null
         tempoTapCount = 0
+        tapsBeforeTiming = null
     }
 
     /** The tempo segment playing now (0 is the first tempo, from beat 0). */
@@ -627,9 +641,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
      * Uses the tap tempo result for the tempo playing now. For the first tempo it sets the BPM
      * and the audio offset (the tap phase for the rounded BPM, so the grid lines up where the
      * taps were made). After a tempo change it sets that part's BPM; it starts at the change.
+     * Done on every tap, so the grid moves while tapping.
      */
-    fun applyTempoEstimate() {
-        val e = tempoEstimate ?: return
+    private fun applyTempoEstimate(e: TempoEstimate) {
         val t = playfield?.timing ?: return
         val bpm = TapTempo.roundBpm(e.bpm)
         val index = tempoSegmentIndex
@@ -644,8 +658,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             TempoEdits.setBpm(t, index, bpm)
         }
         setTiming(new, notesKeepTime)
-        resetTempoTaps()
-        message = "BPM set to ${formatBpm(bpm)}"
     }
 
     private fun firstChangeSeconds(t: SongTiming): Double =
