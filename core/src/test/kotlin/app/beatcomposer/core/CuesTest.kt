@@ -32,4 +32,15 @@ class CuesTest {
         assertEquals(0, cues.noteStartsIn(0.0, 2.0))
         assertEquals(0, cues.noteStartsIn(0.51, 0.49))
     }
+
+    @Test
+    fun `lists beat and note times for scheduling`() {
+        // 120 BPM: a beat every 0.5 s, bars every 2 s.
+        val beats = cues.beatTimesIn(1.9, 3.0)
+        assertEquals(listOf(2.0 to true, 2.5 to false, 3.0 to false), beats)
+        assertEquals(emptyList<Pair<Double, Boolean>>(), cues.beatTimesIn(-2.0, -0.1))
+        val notes = cues.noteTimesIn(-1.0, 100.0)
+        assertEquals(notes.distinct(), notes)
+        assertEquals(notes.sorted(), notes)
+    }
 }

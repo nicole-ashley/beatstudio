@@ -104,10 +104,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
      */
     var musicDelayMs by mutableIntStateOf(prefs.getInt(PREF_MUSIC_DELAY, 0)); private set
     /**
-     * How early the metronome and hit sounds start, in ms: a click also takes a moment to come
-     * out of the speaker. Raise it if the clicks sound after the beat.
+     * A fine correction of the metronome and hit sounds, in ms earlier. Clicks are already timed
+     * to come out of the speaker on the beat; this is for phones that report their delay wrongly.
      */
-    var clickLeadMs by mutableIntStateOf(prefs.getInt(PREF_CLICK_LEAD, DEFAULT_CLICK_LEAD_MS)); private set
+    var clickLeadMs by mutableIntStateOf(prefs.getInt(PREF_CLICK_LEAD, 0)); private set
     var hitSounds by mutableStateOf(false)
 
     // Composer state
@@ -501,6 +501,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         // Judge only while the music plays: scrolling a paused track must not count misses.
         if (isPlaying) session?.update(t)
         if (isPlaying) playCues(lastFrameSeconds, t)
+        scheduleCues(t)
         lastFrameSeconds = t
         val pf = playfield
         pf?.approachSecondsPerUnit = viewScale
@@ -510,20 +511,58 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun now(): Double = clock.now()
 
-    private fun playCues(from: Double, to: Double) {
+    /** Song time up to which clicks are scheduled (NaN: nothing scheduled). */
+    private var scheduledUntil = Double.NaN
+    /** What the scheduled clicks were made for; a change schedules them again. */
+    private var scheduledFor: List<Any?> = emptyList()
+
+    /** Drops the clicks scheduled ahead, e.g. after a tempo change; the next frame schedules again. */
+    private fun resetCueSchedule() {
+        clicks?.cancelScheduled()
+        scheduledUntil = Double.NaN
+    }
+
+    /**
+     * Schedules the metronome (and, outside Test, note hit sounds) for the next [CUE_LOOKAHEAD]
+     * seconds, each at the exact time it must be heard: the click player places it in its output
+     * so that the phone's audio delay does not make it late.
+     */
+    private fun scheduleCues(now: Double) {
         val c = clicks ?: return
         val cueFinder = cues ?: return
-        // Start each click a little early, so it comes out of the speaker on the beat.
-        val lead = clickLeadMs / 1000.0 * rate
-        val a = from + lead
-        val b = to + lead
-        if (metronome && cueFinder.beatIn(a, b)) {
-            c.play(if (cueFinder.barIn(a, b)) ClickPlayer.Sound.Accent else ClickPlayer.Sound.Tick)
+        val notes = hitSounds && !isLiveRecording && mode != PlayMode.Test
+        val key = listOf(isPlaying, metronome, notes, cueFinder, rate, clickLeadMs)
+        if (!isPlaying) {
+            if (!scheduledUntil.isNaN()) resetCueSchedule()
+            scheduledFor = key
+            return
         }
+        // A seek, or a change of what to play: start again from now.
+        val until = scheduledUntil
+        if (key != scheduledFor || until.isNaN() || now > until + 0.1 || now < until - CUE_LOOKAHEAD * rate - 0.1) {
+            resetCueSchedule()
+            scheduledFor = key
+        }
+        val from = if (scheduledUntil.isNaN()) now else scheduledUntil
+        val horizon = now + CUE_LOOKAHEAD * rate
+        if (horizon <= from) return
+        val monoNow = System.nanoTime()
+        val lead = clickLeadMs * 1_000_000L
+        fun at(t: Double) = monoNow + ((t - now) / rate * 1e9).toLong() - lead
+        if (metronome) {
+            for ((t, bar) in cueFinder.beatTimesIn(from, horizon)) {
+                c.schedule(at(t), if (bar) ClickPlayer.Sound.Accent else ClickPlayer.Sound.Tick)
+            }
+        }
+        if (notes) for (t in cueFinder.noteTimesIn(from, horizon)) c.schedule(at(t), ClickPlayer.Sound.Hit)
+        scheduledUntil = horizon
+    }
+
+    /** Sounds that cannot be scheduled ahead: hits judged in Test. */
+    private fun playCues(from: Double, to: Double) {
+        val c = clicks ?: return
         if (!hitSounds || isLiveRecording) return // recording clicks on each touch instead
-        if (mode != PlayMode.Test) {
-            if (cueFinder.noteStartsIn(a, b) > 0) c.play(ClickPlayer.Sound.Hit)
-        } else {
+        if (mode == PlayMode.Test) {
             // In play mode, sound only the notes the player actually hit.
             val events = session?.events ?: return
             val fresh = events.subList(lastEventCount.coerceAtMost(events.size), events.size)
@@ -615,7 +654,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun changeClickLead(ms: Int) {
-        clickLeadMs = ms.coerceIn(-100, 300)
+        clickLeadMs = ms.coerceIn(-150, 150)
         prefs.edit().putInt(PREF_CLICK_LEAD, clickLeadMs).apply()
     }
 
@@ -849,9 +888,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         /** Used until the tempo page sets the real tempo. */
         const val PLACEHOLDER_BPM = 120.0
         private const val PREF_MUSIC_DELAY = "musicDelayMs"
-        private const val PREF_CLICK_LEAD = "clickLeadMs"
-        /** A typical delay of a click on a phone speaker. */
-        private const val DEFAULT_CLICK_LEAD_MS = 30
+        // A new key: the old setting compensated a delay that the click player now handles itself.
+        private const val PREF_CLICK_LEAD = "clickTrimMs"
+        /** Clicks are scheduled this far ahead (song seconds at normal speed); more than any audio delay. */
+        private const val CUE_LOOKAHEAD = 0.6
     }
 
     override fun onCleared() {

@@ -248,14 +248,14 @@ fun TempoScreen(
                 Slider(
                     value = vm.clickLeadMs.toFloat(),
                     onValueChange = { vm.changeClickLead(it.roundToInt()) },
-                    valueRange = -100f..300f,
+                    valueRange = -150f..150f,
                     modifier = Modifier.weight(1f),
                 )
                 TextButton(onClick = { vm.changeClickLead(vm.clickLeadMs + 10) }) { Text("+10") }
             }
             Text(
-                "Each click also takes a moment to come out. If the clicks sound after the lines pass the white line, " +
-                    "raise this; if before, lower it. Kept for next time; it only moves the sounds.",
+                "Clicks are timed to come out of the speaker on the beat, so this is normally 0. If on your phone " +
+                    "they still sound after the lines pass the white line, raise it; if before, lower it. Kept for next time.",
                 style = MaterialTheme.typography.bodySmall,
             )
             TextButton(onClick = { pickInfo.launch(arrayOf("application/json", "*/*")) }) { Text("Read the BPM from an info.json") }

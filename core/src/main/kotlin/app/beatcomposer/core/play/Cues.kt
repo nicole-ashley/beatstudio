@@ -37,6 +37,31 @@ class Cues(chart: BeatstarChart, private val timing: SongTiming) {
         return count
     }
 
+    /**
+     * Song times of the whole beats in (from, to] (none before beat 0), each with whether it
+     * starts a bar of [beatsPerBar]. For scheduling metronome clicks ahead of time.
+     */
+    fun beatTimesIn(from: Double, to: Double, beatsPerBar: Int = 4): List<Pair<Double, Boolean>> {
+        if (to <= from) return emptyList()
+        val first = maxOf(0L, floor(timing.beatAt(from)).toLong() + 1)
+        val last = floor(timing.beatAt(to)).toLong()
+        if (last < first) return emptyList()
+        return (first..last).map { b -> timing.secondsAt(b.toDouble()) to (b % beatsPerBar == 0L) }
+            .filter { it.first > from && it.first <= to }
+    }
+
+    /** Song times of the note starts in (from, to], chords once. For scheduling hit sounds. */
+    fun noteTimesIn(from: Double, to: Double): List<Double> {
+        if (to <= from) return emptyList()
+        val out = ArrayList<Double>()
+        var i = firstAfter(from)
+        while (i < noteStarts.size && noteStarts[i] <= to) {
+            if (out.lastOrNull() != noteStarts[i]) out += noteStarts[i]
+            i++
+        }
+        return out
+    }
+
     private fun isPlayStep(from: Double, to: Double) = to > from && to - from < MAX_STEP_SECONDS
 
     private fun firstAfter(t: Double): Int {
