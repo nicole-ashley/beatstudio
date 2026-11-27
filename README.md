@@ -67,7 +67,7 @@ and choose **Record**.
   the beat grid shown on the track.
 - In record mode the track runs the other way: new notes appear at the hit line and move up, so you see
   what you just recorded. Edit scrolls as in the game.
-- **Undo / Redo** under the transport. **Edit** plays back what you recorded at any time.
+- **Undo / Redo** under the transport (they also undo stage, speed, perfect and effect changes). **Edit** plays back what you recorded at any time.
 - Settings: **snap** (1/1 to 1/8 of a beat, or off) and **tap delay**, subtracted from each touch if your
   notes land late. While you record, the app measures how far your touches are from the nearest beat
   (median of the last touches near a beat); when they are 20 ms or more off, **Correct** adds that to
@@ -81,7 +81,7 @@ Choose **Edit**. The track runs as in the game, with the beat grid. Drag one fin
 to scroll, and pinch with two fingers to zoom (the editor's zoom is separate from the scroll time
 setting). Play listens from where you are without recording; pause comes back there.
 
-The tools sit in one row: **Select**, **Tap**, **Hold**, **Rail**, **Erase**.
+The tools sit in one row: **Select**, **Tap**, **Hold**, **Rail**, **Mark**, **Erase**.
 
 - **Select**: tap a note to select it, drag it to move it (on the grid and across lanes). On the
   selected hold, drag its end to change the length; on the selected rail, drag a point to move it.
@@ -89,7 +89,18 @@ The tools sit in one row: **Select**, **Tap**, **Hold**, **Rail**, **Erase**.
 - **Hold**: tap where the hold starts, then where it ends.
 - **Rail**: tap each point of the rail (tap a point again to remove it), then **Done**. Points in one
   lane make a hold.
+- **Mark**: stage ends, speed changes, perfect-size changes and effects are lines across the track,
+  labelled on the left. Tap a line to select it and drag it to move it (a stage end takes the speed and
+  perfect changes on the same beat along). Speed and perfect values change by 0.01 or 0.05; effects
+  are picked from the game's list (one or more per line). Tap an empty spot, then choose what to add
+  there. A chart has 1 to 5 stages; the speed and perfect size from the start cannot be moved or
+  deleted. On a new chart, the default stages become real markers the first time you use this tool.
 - **Erase**: tap a note to delete it.
+
+**Several notes**: with Select, long press a note to start a multi-selection; then taps add and
+remove notes, and a tap on an empty spot ends it. Drag a selected note to move them all, or use the
+buttons: one grid step earlier or later, one lane left or right, mirror, copy, paste (the first note
+lands on the hit line), size and delete.
 
 A new note is selected right away. Under the tools, the selected note gets its swipe (none or one of
 8 directions, diagonals are Deluxe; on holds and rails it is the end swipe), its size (`/1`, `/2`),

@@ -25,6 +25,7 @@ import app.beatcomposer.core.compose.ChartDraft
 import app.beatcomposer.core.compose.ChartEditor
 import app.beatcomposer.core.compose.EditTool
 import app.beatcomposer.core.compose.EditView
+import app.beatcomposer.core.compose.MarkerKind
 import app.beatcomposer.core.compose.TapRecorder
 import app.beatcomposer.core.compose.TapTempo
 import app.beatcomposer.core.compose.TempoEstimate
@@ -399,6 +400,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val d = draft ?: return
         val pf = playfield ?: return
         val chart = d.toChart(songBeats())
+        editor?.songBeats = songBeats()
         playfield = Playfield(chart, pf.timing, viewScale)
         cues = Cues(chart, pf.timing)
         editVersion++
@@ -484,6 +486,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             return pf.timing.beatAt(pf.secondsAtPosition(position, songSeconds))
         }
 
+        override fun positionOfBeat(beat: Double): Double =
+            playfield?.positionOfBeat(beat, songSeconds) ?: 0.0
+
         override fun noteAt(laneX: Double, position: Double): Note? =
             playfield?.noteNear(laneX, position, songSeconds)
 
@@ -521,6 +526,16 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun deleteSelected() = edit { it.deleteSelected() }
     fun deleteSelectedPoint() = edit { it.deleteSelectedPoint() }
     fun addPointAfterSelected() = edit { it.addPointAfterSelected() }
+    fun editLongPress(laneX: Double, position: Double) = edit { it.longPress(laneX, position, editView) }
+    fun nudge(steps: Int, lanes: Int) = edit { it.nudge(steps, lanes) }
+    fun mirror() = edit { it.mirror() }
+    fun copySelection() = edit { it.copy() }
+    fun paste() = edit { it.paste(editView) }
+    fun createMarker(kind: MarkerKind) = edit { it.createMarker(kind) }
+    fun cancelMarker() = edit { it.cancelMarker(); false }
+    fun changeMultiplier(delta: Double) = edit { it.changeMultiplier(delta) }
+    fun toggleEffect(id: Int) = edit { it.toggleEffect(id) }
+    fun deleteMarker() = edit { it.deleteMarker() }
 
     /**
      * Touch input while recording (the song plays). Paused, the manual editor gets the touches.

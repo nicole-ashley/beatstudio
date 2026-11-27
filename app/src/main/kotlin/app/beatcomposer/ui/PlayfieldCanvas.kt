@@ -11,6 +11,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -27,6 +28,13 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.sp
 import app.beatcomposer.core.compose.BeatSnap
 import app.beatcomposer.core.compose.ChartEditor
+import app.beatcomposer.core.compose.Marker
+import app.beatcomposer.core.compose.MarkerKind
+import app.beatcomposer.core.compose.effectsOf
+import app.beatcomposer.core.compose.markers
+import app.beatcomposer.core.compose.multiplierOf
+import app.beatcomposer.core.compose.stageNumberOf
+import app.beatcomposer.core.model.BeatstarChart
 import app.beatcomposer.core.model.Effects
 import app.beatcomposer.core.model.Note
 import app.beatcomposer.core.model.NotePoint
@@ -56,7 +64,7 @@ interface ComposeInput {
 /**
  * Touches in the manual editor, in lane and track coordinates (see [PlayfieldCanvas]).
  *
- * A finger that lifts without moving is a [tap]. When [press] returns true the editor takes
+ * A finger that lifts without moving is a [tap]; one that stays down is a [longPress]. When [press] returns true the editor takes
  * the drag ([drag], then [release]); otherwise dragging one finger scrolls ([scroll], in track
  * units the finger moved down). Two fingers pinch to zoom ([zoom] above 1 shows more of the song).
  */
@@ -65,6 +73,8 @@ interface EditInput {
     fun drag(laneX: Double, position: Double)
     fun release()
     fun tap(laneX: Double, position: Double)
+    /** The finger stayed down without moving: after this, the touch does nothing more. */
+    fun longPress(laneX: Double, position: Double)
     /** A second finger came down: drop the drag the editor took. */
     fun cancel()
     fun scroll(units: Double)
@@ -202,11 +212,26 @@ fun PlayfieldCanvas(
                 var lastPair: Pair<PointerId, PointerId>? = null
                 var lastCentre = Offset.Zero
                 var lastDistance = 0f
+                var longPressed = false
+                val longPressAt = first.uptimeMillis + viewConfiguration.longPressTimeoutMillis
+                var lastTime = first.uptimeMillis
                 while (true) {
-                    val event = awaitPointerEvent()
+                    val waitForLongPress = !moved && !longPressed && !twoFingers
+                    val event = if (waitForLongPress) {
+                        withTimeoutOrNull((longPressAt - lastTime).coerceAtLeast(1L)) { awaitPointerEvent() }
+                    } else {
+                        awaitPointerEvent()
+                    }
+                    if (event == null) {
+                        longPressed = true
+                        if (taken) editInput.cancel()
+                        editInput.longPress(laneX(first.position), position(first.position))
+                        continue
+                    }
+                    lastTime = event.changes.maxOf { it.uptimeMillis }
                     val down = event.changes.filter { it.pressed }
                     if (down.isEmpty()) {
-                        if (!twoFingers) {
+                        if (!twoFingers && !longPressed) {
                             if (taken) editInput.release()
                             else if (!moved) editInput.tap(laneX(first.position), position(first.position))
                         }
@@ -234,7 +259,7 @@ fun PlayfieldCanvas(
                         } else {
                             lastPair = null // one finger left: wait for the gesture to end
                         }
-                    } else {
+                    } else if (!longPressed) {
                         val change = event.changes.firstOrNull { it.id == first.id }
                         if (change != null && change.pressed && change.positionChanged()) {
                             if (!moved && (change.position - first.position).getDistance() > slop) {
@@ -325,10 +350,23 @@ fun PlayfieldCanvas(
         val tileW = laneW * 0.84f
         val tileH = laneW * 0.55f
         val visible = playfield.visibleNotes(songSeconds, behindSeconds = behind)
-        val hidden = editor?.hidden
-        val edited = listOfNotNull(editor?.preview)
+        val hidden = editor?.hidden.orEmpty()
+        val edited = editor?.previews.orEmpty()
+        // Editor: marker lines under the notes (labels come after them).
+        val markers = if (editor != null) playfield.chart.markers() else emptyList()
+        fun markerBeat(m: Marker) = if (editor != null && m == editor.selectedMarker) editor.markerDragBeat ?: m.beat else m.beat
+        for (m in markers) {
+            val y = yOf(markerBeat(m))
+            if (y < -20f || y > size.height + 20f) continue
+            val selectedLine = m == editor?.selectedMarker
+            drawLine(markerColor(m.kind).copy(alpha = if (selectedLine) 1f else 0.7f), Offset(0f, y), Offset(size.width, y), if (selectedLine) 6f else 3f)
+        }
+        editor?.pendingMarkerBeat?.let { b ->
+            val y = yOf(b)
+            drawLine(Color.White, Offset(0f, y), Offset(size.width, y), 3f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(18f, 12f)))
+        }
         for (note in visible.asReversed() + previewNotes + edited) {
-            if (hidden != null && note == hidden) continue
+            if (note in hidden) continue
             val index = session?.noteIndex(note) ?: -1
             val done = session != null && index >= 0 && session.isDone(index)
             if (acceptInput && done) continue
@@ -348,7 +386,17 @@ fun PlayfieldCanvas(
         // Editor: the selection, the hold tool's start and the rail tool's points.
         if (editor != null) {
             fun pointOffset(p: NotePoint) = Offset(laneX(p.lane.toDouble()), yOf(p.beat))
-            val selected = editor.selected?.takeIf { it != hidden }
+            val selected = editor.selected?.takeIf { it !in hidden }
+            if (editor.multiSelect) {
+                for (n in editor.selection) {
+                    if (n in hidden) continue
+                    val head = when (n) {
+                        is Note.Tap -> 1f
+                        else -> 0.6f
+                    }
+                    drawSelection(laneX(n.lane.toDouble()), yOf(n.startBeat), tileW * head, tileH * head)
+                }
+            }
             when (selected) {
                 is Note.Tap -> drawSelection(laneX(selected.lane.toDouble()), yOf(selected.beat), tileW, tileH)
                 is Note.Hold -> {
@@ -371,6 +419,26 @@ fun PlayfieldCanvas(
                 drawPath(path, Palette.rail.copy(alpha = 0.5f), style = Stroke(width = laneW * 0.3f, cap = StrokeCap.Round, join = StrokeJoin.Round))
                 for (p in railPoints) drawHandle(pointOffset(p), laneW * 0.1f, filled = true)
             }
+            // Marker labels at the left, side by side when several share a beat.
+            var lastBeat = Double.NaN
+            var x = 8f
+            for (m in markers) {
+                val beat = markerBeat(m)
+                val y = yOf(beat)
+                if (y < -20f || y > size.height + 20f) continue
+                if (beat != lastBeat) x = 8f
+                lastBeat = beat
+                val selectedLine = m == editor.selectedMarker
+                val layout = textMeasurer.measure(
+                    markerLabel(playfield.chart, m),
+                    TextStyle(color = Palette.background, fontSize = 11.sp, fontWeight = if (selectedLine) FontWeight.Bold else FontWeight.Normal),
+                )
+                val w = layout.size.width + 12f
+                val h = layout.size.height + 4f
+                drawRoundRect(markerColor(m.kind), Offset(x, y - h - 2f), Size(w, h), CornerRadius(h / 3))
+                drawText(layout, topLeft = Offset(x + 6f, y - h))
+                x += w + 6f
+            }
         }
 
         // Effect names (the game shows visual effects; we only label them).
@@ -392,6 +460,20 @@ fun PlayfieldCanvas(
             drawText(layout, topLeft = Offset((size.width - layout.size.width) / 2, size.height * 0.35f))
         }
     }
+}
+
+private fun markerColor(kind: MarkerKind): Color = when (kind) {
+    MarkerKind.Stage -> Color(0xFFF2F2F7)
+    MarkerKind.Speed -> Color(0xFF6BE38A)
+    MarkerKind.Perfect -> Color(0xFFFFC35A)
+    MarkerKind.Effect -> Color(0xFF5AA0FF)
+}
+
+private fun markerLabel(chart: BeatstarChart, m: Marker): String = when (m.kind) {
+    MarkerKind.Stage -> "End of stage ${chart.stageNumberOf(m)}"
+    MarkerKind.Speed -> "Speed ${"%.2f".format(chart.multiplierOf(m) ?: 0.0)}"
+    MarkerKind.Perfect -> "Perfect ${"%.2f".format(chart.multiplierOf(m) ?: 0.0)}"
+    MarkerKind.Effect -> chart.effectsOf(m).joinToString(" + ") { Effects.name(it) ?: "#$it" }
 }
 
 /** Outline around a selected tile. */

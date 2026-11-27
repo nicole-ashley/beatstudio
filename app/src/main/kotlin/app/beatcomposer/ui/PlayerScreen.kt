@@ -32,6 +32,8 @@ import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -53,6 +55,13 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.unit.dp
 import app.beatcomposer.core.compose.BeatSnap
 import app.beatcomposer.core.compose.EditTool
+import app.beatcomposer.core.compose.Marker
+import app.beatcomposer.core.compose.MarkerKind
+import app.beatcomposer.core.compose.effectsOf
+import app.beatcomposer.core.compose.multiplierOf
+import app.beatcomposer.core.compose.stageNumberOf
+import app.beatcomposer.core.model.BeatstarChart
+import app.beatcomposer.core.model.Effects
 import app.beatcomposer.core.model.Note
 import app.beatcomposer.core.model.NoteSize
 import app.beatcomposer.core.model.Swipe
@@ -82,6 +91,7 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit) {
             override fun drag(laneX: Double, position: Double) = vm.editDrag(laneX, position)
             override fun release() = vm.editRelease()
             override fun tap(laneX: Double, position: Double) = vm.editTap(laneX, position)
+            override fun longPress(laneX: Double, position: Double) = vm.editLongPress(laneX, position)
             override fun cancel() = vm.editCancel()
             override fun scroll(units: Double) = vm.scrollBy(units)
             override fun zoom(factor: Double) = vm.zoomBy(factor)
@@ -231,10 +241,11 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit) {
 }
 
 private fun editHint(tool: EditTool): String = when (tool) {
-    EditTool.Select -> "Tap a note to select it, drag it to move it. Drag elsewhere to scroll"
+    EditTool.Select -> "Tap a note to select it, drag it to move it, long press to select several. Drag elsewhere to scroll"
     EditTool.Tap -> "Tap to add a tap. Drag to scroll"
     EditTool.Hold -> "Tap where the hold starts, then where it ends"
     EditTool.Rail -> "Tap each point of the rail, then Done"
+    EditTool.Mark -> "Tap a line to edit it, or an empty spot to add a stage end, speed, perfect or effect"
     EditTool.Erase -> "Tap a note to delete it"
 }
 
@@ -278,8 +289,9 @@ private fun RowScope.Segment(text: String, selected: Boolean = false, enabled: B
 }
 
 /**
- * The manual editor's tools, then the rail tool's buttons or the selected note's swipe, then
- * its size and actions. Every row fits the width; nothing scrolls sideways.
+ * The manual editor's tools, then two rows for what the tool has in hand: the rail tool's
+ * buttons, a new or selected marker, several selected notes, or one selected note's swipe,
+ * size and actions. Every row fits the width; nothing scrolls sideways.
  */
 @Composable
 private fun EditorControls(vm: PlayerViewModel, enabled: Boolean) {
@@ -291,8 +303,11 @@ private fun EditorControls(vm: PlayerViewModel, enabled: Boolean) {
             Segment(tool.name, selected = vm.editTool == tool, enabled = enabled) { vm.selectTool(tool) }
         }
     }
-    val railPoints = if (version >= 0) editor.railPoints else emptyList()
-    val note = if (enabled) editor.selected else null
+    if (!enabled || version < 0) return
+    val chart = vm.playfield?.chart ?: return
+    val railPoints = editor.railPoints
+    val marker = editor.selectedMarker
+    val note = editor.selected
     when {
         vm.editTool == EditTool.Rail && railPoints.isNotEmpty() -> Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -303,23 +318,114 @@ private fun EditorControls(vm: PlayerViewModel, enabled: Boolean) {
             Segment("Cancel", onClick = vm::cancelRail)
             Segment("Done", enabled = railPoints.size >= 2, onClick = vm::finishRail)
         }
-        note != null -> Row(Modifier.fillMaxWidth()) {
-            // No swipe, then the 8 directions (diagonals are Deluxe). On holds and rails: the end swipe.
-            Segment("–", selected = note.swipe == null) { vm.setSwipe(null) }
-            for (s in Swipe.entries) Segment(s.arrow, selected = note.swipe == s) { vm.setSwipe(s) }
+        vm.editTool == EditTool.Mark && editor.pendingMarkerBeat != null -> Row(Modifier.fillMaxWidth()) {
+            for (kind in MarkerKind.entries) Segment(kind.name) { vm.createMarker(kind) }
+            Segment("Cancel", onClick = vm::cancelMarker)
+        }
+        vm.editTool == EditTool.Mark && marker != null -> MarkerControls(vm, chart, marker)
+        editor.multiSelect && editor.selection.isNotEmpty() -> {
+            val size = editor.selection.map { it.size }.distinct().singleOrNull()
+            Row(Modifier.fillMaxWidth()) {
+                Segment("↓ Step") { vm.nudge(-1, 0) }
+                Segment("↑ Step") { vm.nudge(1, 0) }
+                Segment("◀ Lane") { vm.nudge(0, -1) }
+                Segment("Lane ▶") { vm.nudge(0, 1) }
+                Segment("Mirror", onClick = vm::mirror)
+            }
+            Row(Modifier.fillMaxWidth()) {
+                Segment("Copy", onClick = vm::copySelection)
+                Segment("Paste", enabled = editor.canPaste, onClick = vm::paste)
+                Segment("Normal", selected = size == null) { vm.setSize(null) }
+                Segment("/1", selected = size == NoteSize.SameAsPrevious) { vm.setSize(NoteSize.SameAsPrevious) }
+                Segment("/2", selected = size == NoteSize.SameAsNext) { vm.setSize(NoteSize.SameAsNext) }
+                Segment("Delete", onClick = vm::deleteSelected)
+            }
+        }
+        note != null -> {
+            Row(Modifier.fillMaxWidth()) {
+                // No swipe, then the 8 directions (diagonals are Deluxe). On holds and rails: the end swipe.
+                Segment("–", selected = note.swipe == null) { vm.setSwipe(null) }
+                for (s in Swipe.entries) Segment(s.arrow, selected = note.swipe == s) { vm.setSwipe(s) }
+            }
+            val point = editor.selectedPoint
+            Row(Modifier.fillMaxWidth()) {
+                Segment("Normal", selected = note.size == null) { vm.setSize(null) }
+                Segment("/1", selected = note.size == NoteSize.SameAsPrevious) { vm.setSize(NoteSize.SameAsPrevious) }
+                Segment("/2", selected = note.size == NoteSize.SameAsNext) { vm.setSize(NoteSize.SameAsNext) }
+                if (note is Note.Rail) {
+                    Segment("+ Point", enabled = point != null, onClick = vm::addPointAfterSelected)
+                    Segment("− Point", enabled = point != null && note.points.size > 2, onClick = vm::deleteSelectedPoint)
+                }
+                Segment("Delete", onClick = vm::deleteSelected)
+            }
+        }
+        vm.editTool == EditTool.Select && editor.canPaste -> Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Long press a note to select several",
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.weight(2f).padding(start = 8.dp),
+            )
+            Segment("Paste", onClick = vm::paste)
         }
     }
-    if (note != null) {
-        val point = editor.selectedPoint
-        Row(Modifier.fillMaxWidth()) {
-            Segment("Normal", selected = note.size == null) { vm.setSize(null) }
-            Segment("/1", selected = note.size == NoteSize.SameAsPrevious) { vm.setSize(NoteSize.SameAsPrevious) }
-            Segment("/2", selected = note.size == NoteSize.SameAsNext) { vm.setSize(NoteSize.SameAsNext) }
-            if (note is Note.Rail) {
-                Segment("+ Point", enabled = point != null, onClick = vm::addPointAfterSelected)
-                Segment("− Point", enabled = point != null && note.points.size > 2, onClick = vm::deleteSelectedPoint)
+}
+
+/** Every effect the game knows, as (id, name). */
+private val effectList: List<Pair<Int, String>> = (1..200).mapNotNull { id -> Effects.name(id)?.let { id to it } }
+
+@Composable
+private fun MarkerControls(vm: PlayerViewModel, chart: BeatstarChart, marker: Marker) {
+    when (marker.kind) {
+        MarkerKind.Speed, MarkerKind.Perfect -> {
+            Row(Modifier.fillMaxWidth()) {
+                Segment("−0.05") { vm.changeMultiplier(-0.05) }
+                Segment("−0.01") { vm.changeMultiplier(-0.01) }
+                Segment("%.2f".format(chart.multiplierOf(marker) ?: 0.0), selected = true) {}
+                Segment("+0.01") { vm.changeMultiplier(0.01) }
+                Segment("+0.05") { vm.changeMultiplier(0.05) }
             }
-            Segment("Delete", onClick = vm::deleteSelected)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    (if (marker.kind == MarkerKind.Speed) "Speed" else "Perfect size") +
+                        if (marker.isStart) " from the start" else " change. Drag the line to move it",
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.weight(2f).padding(start = 8.dp),
+                )
+                Segment("Delete", enabled = !marker.isStart, onClick = vm::deleteMarker)
+            }
+        }
+        MarkerKind.Stage -> Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "End of stage ${chart.stageNumberOf(marker)} of ${chart.sections.size}. Drag the line to move it",
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.weight(2f).padding(start = 8.dp),
+            )
+            Segment("Delete", enabled = chart.sections.size > 1, onClick = vm::deleteMarker)
+        }
+        MarkerKind.Effect -> {
+            val ids = chart.effectsOf(marker)
+            var open by remember { mutableStateOf(false) }
+            Row(Modifier.fillMaxWidth()) {
+                Box(Modifier.weight(3f)) {
+                    Row(Modifier.fillMaxWidth()) {
+                        Segment(ids.joinToString(" + ") { Effects.name(it) ?: "#$it" } + "  ▾") { open = true }
+                    }
+                    DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                        for ((id, name) in effectList) {
+                            DropdownMenuItem(
+                                text = { Text((if (id in ids) "✓ " else "    ") + name) },
+                                onClick = { vm.toggleEffect(id) },
+                            )
+                        }
+                    }
+                }
+                Segment("Delete", onClick = vm::deleteMarker)
+            }
+            Text(
+                "Pick one or more effects. Drag the line to move it",
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(start = 8.dp, top = 4.dp),
+            )
         }
     }
 }

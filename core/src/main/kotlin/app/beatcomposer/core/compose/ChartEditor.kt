@@ -4,10 +4,11 @@ import app.beatcomposer.core.model.Note
 import app.beatcomposer.core.model.NotePoint
 import app.beatcomposer.core.model.NoteSize
 import app.beatcomposer.core.model.Swipe
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** The tools of the manual editor. */
-enum class EditTool { Select, Tap, Hold, Rail, Erase }
+enum class EditTool { Select, Tap, Hold, Rail, Mark, Erase }
 
 /**
  * What the editor needs from the screen: where touches land at the current scroll.
@@ -17,6 +18,9 @@ enum class EditTool { Select, Tap, Hold, Rail, Erase }
 interface EditView {
     /** The beat (not snapped) at track [position]. */
     fun beatAt(position: Double): Double
+
+    /** The track position of [beat]. */
+    fun positionOfBeat(beat: Double): Double
 
     /** The note under a touch, if any. */
     fun noteAt(laneX: Double, position: Double): Note?
@@ -29,18 +33,21 @@ interface EditView {
  * Manual editing of a [ChartDraft] with one finger: the touch logic behind the editor's tools.
  * Every method that changes the chart returns true, so the caller can redraw.
  *
- * A touch is either a [tap] (the finger lifts without moving) or a drag. A drag that starts on
- * a note with the select tool moves it ([press] returns true, then [drag] and [release]); any
- * other drag scrolls the track, which the caller handles.
+ * A touch is either a [tap] (the finger lifts without moving), a [longPress], or a drag. A
+ * drag that starts on a note with the select tool (or on the selected marker with the mark
+ * tool) moves it: [press] returns true, then [drag] and [release]. Any other drag scrolls the
+ * track, which the caller handles.
  *
  * - [EditTool.Select]: tap a note to select it, drag it to move it (on the grid and across
  *   lanes). On the selected note, drag the end of a hold to change its length, or a rail point
  *   to move it (touching a point also selects it, see [selectedPoint]). Tap an empty spot to
- *   clear the selection.
+ *   clear the selection. A long press starts a multi-selection (see [multiSelect]).
  * - [EditTool.Tap]: tap an empty spot for a tap.
  * - [EditTool.Hold]: tap where the hold starts, then where it ends.
  * - [EditTool.Rail]: tap each point of the rail (tap a point again to remove it), then
  *   [finishRail]. Points in a single lane make a hold.
+ * - [EditTool.Mark]: tap a marker line (stage end, speed, perfect size, effect) to select it,
+ *   drag the selected one to move it; tap elsewhere to choose a beat for [createMarker].
  * - [EditTool.Erase]: tap a note to delete it.
  *
  * With the tap, hold and rail tools, a new note is selected, so its swipe and size can be set
@@ -52,16 +59,31 @@ class ChartEditor(
 ) {
     var snap: BeatSnap = BeatSnap.Quarter
 
+    /** Song length in beats, for the default stages of a new chart (see [ChartDraft.materializeTimelines]). */
+    var songBeats: Double? = null
+
     var tool: EditTool = EditTool.Select
         set(value) {
             cancel()
             railPointsList.clear()
             holdStart = null
+            pendingMarkerBeat = null
+            if (value != EditTool.Mark) selectedMarker = null
+            if (value == EditTool.Mark) clearSelection()
             field = value
         }
 
-    var selected: Note? = null
+    private var selectionList: List<Note> = emptyList()
+
+    /** The selected notes: one, or several in [multiSelect]. */
+    val selection: List<Note> get() = selectionList
+
+    /** True while several notes can be selected (started by a long press). */
+    var multiSelect: Boolean = false
         private set
+
+    /** The single selected note (not in [multiSelect]). */
+    val selected: Note? get() = if (multiSelect) null else selectionList.singleOrNull()
 
     /** The selected point of the selected rail, if one was touched. */
     var selectedPoint: Int? = null
@@ -76,17 +98,35 @@ class ChartEditor(
     var holdStart: NotePoint? = null
         private set
 
-    /** A note being dragged: draw it, and hide [hidden] while it is set. */
-    var preview: Note? = null
+    /** Notes being dragged: draw them, and hide [hidden] while they are set. */
+    var previews: List<Note> = emptyList()
         private set
 
-    /** The note being moved or reshaped, which [preview] replaces when the finger lifts. */
-    var hidden: Note? = null
+    /** The notes being moved or reshaped, which [previews] replace when the finger lifts. */
+    var hidden: Set<Note> = emptySet()
         private set
+
+    /** With the mark tool: the selected marker. */
+    var selectedMarker: Marker? = null
+        private set
+
+    /** With the mark tool: the beat tapped for a new marker, waiting for [createMarker]. */
+    var pendingMarkerBeat: Double? = null
+        private set
+
+    /** Where the selected marker is being dragged to. */
+    var markerDragBeat: Double? = null
+        private set
+
+    private var clipboard: List<Note> = emptyList()
+
+    /** True when [paste] has notes to paste. */
+    val canPaste: Boolean get() = clipboard.isNotEmpty()
 
     private sealed interface Gesture
-    private class Moving(val original: Note, val beat: Double, val lane: Int) : Gesture
+    private class Moving(val originals: List<Note>, val beat: Double, val lane: Int) : Gesture
     private class Reshaping(val original: Note, val point: Int) : Gesture
+    private object MovingMarker : Gesture
 
     private var gesture: Gesture? = null
 
@@ -94,27 +134,54 @@ class ChartEditor(
     private fun beat(view: EditView, position: Double) = maxOf(0.0, snap.snap(view.beatAt(position)))
 
     fun clearSelection() {
-        selected = null
+        selectionList = emptyList()
+        multiSelect = false
         selectedPoint = null
     }
 
     private fun select(note: Note) {
         if (note != selected) selectedPoint = null
-        selected = note
+        selectionList = listOf(note)
+        multiSelect = false
     }
 
-    /** Drops the selection if the note is no longer in the chart (after undo, for example). */
+    private fun selectAll(notes: List<Note>) {
+        selectionList = notes
+        selectedPoint = null
+    }
+
+    /** Drops what is no longer in the chart from the selection (after undo, for example). */
     fun sync() {
-        if (selected != null && selected !in draft.notes) clearSelection()
+        val notes = draft.notes.toSet()
+        selectionList = selectionList.filter { it in notes }
+        if (selectionList.isEmpty()) clearSelection()
+        val marker = selectedMarker
+        if (marker != null && marker !in draft.toChart(songBeats).markers()) selectedMarker = null
     }
 
     /**
-     * A finger came down. Returns true when the editor takes the drag that may follow (the
-     * select tool on a note or on a handle of the selected note); otherwise a drag scrolls.
+     * A finger came down. Returns true when the editor takes the drag that may follow;
+     * otherwise a drag scrolls.
      */
     fun press(laneX: Double, position: Double, view: EditView): Boolean {
         cancel()
-        if (tool != EditTool.Select) return false
+        when (tool) {
+            EditTool.Select -> Unit
+            EditTool.Mark -> {
+                draft.materializeTimelines(songBeats)
+                val marker = selectedMarker ?: return false
+                if (marker.isStart || markerAt(position, view) != marker) return false
+                gesture = MovingMarker
+                return true
+            }
+            else -> return false
+        }
+        if (multiSelect) {
+            val hit = view.noteAt(laneX, position) ?: return false
+            if (hit !in selectionList) return false
+            gesture = Moving(selectionList, beat(view, position), lane(laneX))
+            return true
+        }
         when (val sel = selected) {
             is Note.Hold -> if (view.pointAt(listOf(sel.end), laneX, position) != null) {
                 gesture = Reshaping(sel, 1)
@@ -129,9 +196,16 @@ class ChartEditor(
         }
         val hit = view.noteAt(laneX, position) ?: return false
         select(hit)
-        gesture = Moving(hit, beat(view, position), lane(laneX))
+        gesture = Moving(listOf(hit), beat(view, position), lane(laneX))
         return true
     }
+
+    /** The marker whose line is nearest to [position], within a small distance. */
+    private fun markerAt(position: Double, view: EditView): Marker? =
+        draft.toChart(songBeats).markers()
+            .map { it to abs(view.positionOfBeat(it.beat) - position) }
+            .filter { it.second <= MARKER_TOLERANCE }
+            .minByOrNull { it.second }?.first
 
     /** The finger lifted without moving: the tool's action at that spot. */
     fun tap(laneX: Double, position: Double, view: EditView): Boolean {
@@ -139,7 +213,14 @@ class ChartEditor(
         val hit = view.noteAt(laneX, position)
         val point = NotePoint(beat(view, position), lane(laneX))
         when (tool) {
-            EditTool.Select -> if (hit == null) clearSelection() else select(hit)
+            EditTool.Select -> when {
+                hit == null -> clearSelection()
+                multiSelect -> {
+                    selectAll(if (hit in selectionList) selectionList - hit else selectionList + hit)
+                    if (selectionList.isEmpty()) clearSelection()
+                }
+                else -> select(hit)
+            }
             EditTool.Tap -> {
                 if (hit != null) {
                     select(hit)
@@ -168,19 +249,45 @@ class ChartEditor(
                     if (at < 0) railPointsList.add(point) else railPointsList.add(at, point)
                 }
             }
+            EditTool.Mark -> {
+                // Markers are edited in the draft, so a new chart's default stages become real ones.
+                draft.materializeTimelines(songBeats)
+                val marker = markerAt(position, view)
+                if (marker != null) {
+                    selectedMarker = marker
+                    pendingMarkerBeat = null
+                } else {
+                    selectedMarker = null
+                    pendingMarkerBeat = point.beat
+                }
+            }
             EditTool.Erase -> if (hit != null) {
                 draft.remove(hit)
-                if (hit == selected) clearSelection()
+                sync()
                 return true
             }
         }
         return false
     }
 
+    /**
+     * A long press: with the select tool, starts a multi-selection or adds the touched note to
+     * it (or takes it out). Afterwards taps add and remove notes until the selection is cleared.
+     */
+    fun longPress(laneX: Double, position: Double, view: EditView): Boolean {
+        cancel()
+        if (tool != EditTool.Select) return false
+        val hit = view.noteAt(laneX, position) ?: return false
+        val current = selectionList
+        multiSelect = true
+        selectAll(if (hit in current) current - hit else current + hit)
+        if (selectionList.isEmpty()) clearSelection()
+        return false
+    }
+
     private fun addAndSelect(note: Note): Boolean {
         draft.add(note)
-        selected = note
-        selectedPoint = null
+        select(note)
         return true
     }
 
@@ -188,8 +295,8 @@ class ChartEditor(
     fun drag(laneX: Double, position: Double, view: EditView) {
         when (val g = gesture) {
             is Moving -> {
-                val moved = g.original.shifted(beat(view, position) - g.beat, lane(laneX) - g.lane, laneCount)
-                setPreview(g.original, moved)
+                val moved = g.originals.shiftedGroup(beat(view, position) - g.beat, lane(laneX) - g.lane, laneCount)
+                setPreviews(g.originals, moved)
             }
             is Reshaping -> {
                 val reshaped = when (val n = g.original) {
@@ -197,43 +304,54 @@ class ChartEditor(
                     is Note.Rail -> n.withPointMoved(g.point, NotePoint(beat(view, position), lane(laneX)), laneCount)
                     is Note.Tap -> n
                 }
-                setPreview(g.original, reshaped)
+                setPreviews(listOf(g.original), listOf(reshaped))
             }
+            MovingMarker -> markerDragBeat = beat(view, position)
             null -> Unit
         }
     }
 
-    private fun setPreview(original: Note, changed: Note) {
-        if (changed == original) {
-            preview = null
-            hidden = null
+    private fun setPreviews(originals: List<Note>, changed: List<Note>) {
+        if (changed == originals) {
+            previews = emptyList()
+            hidden = emptySet()
         } else {
-            preview = changed
-            hidden = original
+            previews = changed
+            hidden = originals.toSet()
         }
     }
 
     /** The finger lifted after a drag that [press] took. */
     fun release(): Boolean {
         val g = gesture
-        val result = preview
+        val result = previews
+        val markerBeat = markerDragBeat
         cancel()
-        val original = when (g) {
-            is Moving -> g.original
-            is Reshaping -> g.original
+        when (g) {
+            MovingMarker -> {
+                val marker = selectedMarker ?: return false
+                if (markerBeat == null) return false
+                val moved = draft.moveMarker(marker, markerBeat)
+                selectedMarker = moved
+                return moved != marker
+            }
+            is Moving, is Reshaping -> {
+                val originals = if (g is Moving) g.originals else listOf((g as Reshaping).original)
+                if (result.isEmpty() || result == originals) return false
+                draft.replaceAll(originals, result)
+                if (multiSelect) selectAll(result) else selectionList = result
+                return true
+            }
             null -> return false
         }
-        if (result == null || result == original) return false
-        draft.replace(original, result)
-        selected = result
-        return true
     }
 
     /** Drops the drag in progress without changing the chart (a second finger came down). */
     fun cancel() {
         gesture = null
-        preview = null
-        hidden = null
+        previews = emptyList()
+        hidden = emptySet()
+        markerDragBeat = null
     }
 
     /** Adds the rail placed with the rail tool. Returns false if it needs more points. */
@@ -252,18 +370,20 @@ class ChartEditor(
         val changed = transform(sel) ?: return false
         if (changed == sel) return false
         draft.replace(sel, changed)
-        selected = changed
+        selectionList = listOf(changed)
         return true
     }
 
     /** Sets the swipe of the selected note (for holds and rails, the swipe at the end). */
     fun setSwipe(swipe: Swipe?) = changeSelected { it.withSwipe(swipe) }
 
-    fun setSize(size: NoteSize?) = changeSelected { it.withSize(size) }
+    /** Sets the size of the selected notes (one or several). */
+    fun setSize(size: NoteSize?): Boolean = changeSelection { notes -> notes.map { it.withSize(size) } }
 
+    /** Deletes the selected notes. */
     fun deleteSelected(): Boolean {
-        val sel = selected ?: return false
-        draft.remove(sel)
+        if (selectionList.isEmpty()) return false
+        draft.removeAll(selectionList)
         clearSelection()
         return true
     }
@@ -282,5 +402,90 @@ class ChartEditor(
         val changed = changeSelected { (it as? Note.Rail)?.withPointAfter(i, snap) }
         if (changed) selectedPoint = i + 1
         return changed
+    }
+
+    // --- changes to several notes ---
+
+    private fun changeSelection(transform: (List<Note>) -> List<Note>): Boolean {
+        val old = selectionList
+        if (old.isEmpty()) return false
+        val new = transform(old)
+        if (new == old) return false
+        draft.replaceAll(old, new)
+        selectionList = new
+        return true
+    }
+
+    /** Moves the selected notes by [steps] grid steps (later when positive) and [lanes] lanes. */
+    fun nudge(steps: Int, lanes: Int): Boolean =
+        changeSelection { it.shiftedGroup(steps * snap.stepBeats, lanes, laneCount) }
+
+    /** Flips the selected notes left to right. */
+    fun mirror(): Boolean = changeSelection { notes -> notes.map { it.mirrored(laneCount) } }
+
+    /** Copies the selected notes. */
+    fun copy(): Boolean {
+        clipboard = selectionList.sortedBy { it.startBeat }
+        return false
+    }
+
+    /**
+     * Pastes the copied notes so the first one starts at the hit line (on the grid), and
+     * selects them. Notes they overlap are replaced.
+     */
+    fun paste(view: EditView): Boolean {
+        val notes = clipboard
+        if (notes.isEmpty()) return false
+        val at = beat(view, 0.0)
+        val pasted = notes.shiftedGroup(at - notes.first().startBeat, 0, laneCount)
+        draft.addAll(pasted)
+        multiSelect = true
+        selectAll(pasted)
+        return true
+    }
+
+    // --- markers ---
+
+    /** Adds a marker of [kind] at the tapped beat, and selects it. */
+    fun createMarker(kind: MarkerKind): Boolean {
+        val beat = pendingMarkerBeat ?: return false
+        draft.materializeTimelines(songBeats)
+        val marker = draft.addMarker(kind, beat) ?: return false
+        pendingMarkerBeat = null
+        selectedMarker = marker
+        return true
+    }
+
+    fun cancelMarker() {
+        pendingMarkerBeat = null
+    }
+
+    /** Changes the selected speed or perfect-size marker's multiplier by [delta]. */
+    fun changeMultiplier(delta: Double): Boolean {
+        val marker = selectedMarker ?: return false
+        draft.materializeTimelines(songBeats)
+        val value = draft.base.multiplierOf(marker) ?: return false
+        return draft.setMultiplier(marker, value + delta)
+    }
+
+    /** Adds [effectId] to the selected effect marker, or takes it out (one effect always stays). */
+    fun toggleEffect(effectId: Int): Boolean {
+        val marker = selectedMarker ?: return false
+        val ids = draft.base.effectsOf(marker)
+        val new = if (effectId in ids) ids - effectId else ids + effectId
+        return draft.setEffects(marker, new)
+    }
+
+    fun deleteMarker(): Boolean {
+        val marker = selectedMarker ?: return false
+        draft.materializeTimelines(songBeats)
+        if (!draft.removeMarker(marker)) return false
+        selectedMarker = null
+        return true
+    }
+
+    companion object {
+        /** How close (in track units) a tap must be to a marker line to select it. */
+        const val MARKER_TOLERANCE = 0.03
     }
 }
