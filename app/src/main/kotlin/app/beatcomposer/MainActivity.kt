@@ -14,6 +14,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.beatcomposer.export.ExportViewModel
 import app.beatcomposer.player.PlayerViewModel
@@ -69,7 +71,10 @@ class MainActivity : ComponentActivity() {
                             }
                         }
 
-                        // A song folder moves on by itself once its music is ready.
+                        // Leaving the app (or the phone locking) writes the open project, editor position included.
+                        LifecycleEventEffect(Lifecycle.Event.ON_STOP) { vm.saveProject(force = true) }
+
+                        // A song folder or a project moves on by itself once its music is ready.
                         LaunchedEffect(page, vm.audioConverting) {
                             if (page == Page.Preparing && !vm.audioConverting && vm.error == null && vm.canStart) {
                                 openChart(backTo = Page.Choose)
@@ -128,7 +133,11 @@ class MainActivity : ComponentActivity() {
                                     page = Page.Tempo
                                 },
                             )
-                            Page.Export -> ExportScreen(exportVm, onBack = { openChart(backTo = Page.Choose) })
+                            Page.Export -> ExportScreen(exportVm, onBack = {
+                                // The song details typed there (title, artist, id, cover) go into the project.
+                                vm.updateFromExport(exportVm.title, exportVm.artist, exportVm.id, exportVm.picture, exportVm.useDefaultTimelines)
+                                openChart(backTo = Page.Choose)
+                            })
                         }
                     }
                 }

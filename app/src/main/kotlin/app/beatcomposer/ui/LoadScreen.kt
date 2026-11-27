@@ -1,5 +1,6 @@
 package app.beatcomposer.ui
 
+import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -23,6 +24,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -31,6 +34,7 @@ import app.beatcomposer.core.model.Note
 import app.beatcomposer.core.moonscraper.RailMode
 import app.beatcomposer.player.LoadedChart
 import app.beatcomposer.player.PlayerViewModel
+import app.beatcomposer.project.ProjectEntry
 
 /** The guided load flow: what to open, then (for a chart file or a new chart) the music. */
 enum class LoadStep {
@@ -50,7 +54,7 @@ fun LoadScreen(
     step: LoadStep,
     /** A chart file opened or a new chart started: ask about the music. */
     onAskMusic: () -> Unit,
-    /** A song folder opened: wait for its music, then continue. */
+    /** A song folder or a project opened: wait for its music, then continue. */
     onFolderOpened: () -> Unit,
     /** Go on to the tempo page (if the tempo is missing) or the editor. */
     onContinue: () -> Unit,
@@ -80,15 +84,51 @@ private fun ChooseStep(vm: PlayerViewModel, onAskMusic: () -> Unit, onFolderOpen
     val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null && vm.openSongFolder(uri)) onFolderOpened()
     }
+    val pickProjectsFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        uri?.let(vm::chooseProjectsFolder)
+    }
+    val pickProject = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null && vm.openProject(uri, direct = true)) onFolderOpened()
+    }
+    LaunchedEffect(vm.projectsFolderName) { vm.refreshProjects() }
 
     StepColumn {
         Text("Beat Composer", style = MaterialTheme.typography.headlineMedium)
-        Text("What do you want to open?", style = MaterialTheme.typography.titleLarge)
+
+        Text("Continue a project", style = MaterialTheme.typography.titleLarge)
+        if (!vm.hasProjectsFolder) {
+            Choice(
+                title = "Choose a projects folder",
+                detail = "A project keeps a song's chart, music, cover and settings together in one folder, and saves " +
+                    "by itself, so you can stop and come back later. Pick (or create) a folder for all your projects.",
+            ) { pickProjectsFolder.launch(null) }
+        } else {
+            val list = vm.projectList
+            val last = vm.lastProject
+            if (list.isEmpty()) {
+                Text(
+                    if (vm.projectListLoading) "Reading the projects..." else "No projects yet in ${vm.projectsFolderName}. Open a chart below, then Save as project in the editor.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            // The last project first, then the others, last saved first.
+            for (p in listOfNotNull(last) + list.filter { it != last }) {
+                ProjectCard(p, primary = p == last) {
+                    if (vm.openProject(p.uri)) onFolderOpened()
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = { pickProject.launch(null) }) { Text("Open a project folder") }
+                TextButton(onClick = { pickProjectsFolder.launch(null) }) { Text("Change projects folder") }
+            }
+        }
+
+        Text("Or start from a chart", style = MaterialTheme.typography.titleLarge)
 
         Choice(
             title = "Open a chart or chart.bundle",
             detail = "A Moonscraper .chart file or a Beatstar chart.bundle. You pick the music next.",
-            primary = true,
+            primary = vm.projectList.isEmpty(),
         ) { pickChart.launch(arrayOf("*/*")) }
         Choice(
             title = "Open a song folder",
@@ -111,6 +151,20 @@ private fun ChooseStep(vm: PlayerViewModel, onAskMusic: () -> Unit, onFolderOpen
             }
         }
     }
+}
+
+/** A project in the projects folder. */
+@Composable
+private fun ProjectCard(p: ProjectEntry, primary: Boolean, onClick: () -> Unit) {
+    val saved = remember(p.lastSaved) {
+        if (p.lastSaved > 0) DateUtils.getRelativeTimeSpanString(p.lastSaved, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString() else null
+    }
+    Choice(
+        title = p.title ?: p.folderName,
+        detail = listOfNotNull(p.artist, saved?.let { "saved $it" }).joinToString("  ·  ").ifEmpty { p.folderName },
+        primary = primary,
+        onClick = onClick,
+    )
 }
 
 /** One answer to the first question: a big tappable card. */

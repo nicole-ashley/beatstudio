@@ -70,6 +70,30 @@ The first page asks one question: **Open a chart or chart.bundle**, **Open a son
    Settings: the tempo (**Edit** opens the Tempo page), music speed (50 to 100%), metronome and hit sounds (useful without
    music), and scroll time. The metronome is on by default when no music is loaded.
 
+## Song projects
+
+A project is a folder that holds everything about one song, so it can be worked on over many
+sessions. The first page lists the projects (the last one first) under **Continue a project**; tap
+one to open it where you left it. Choose a **projects folder** once (any folder on the phone; each
+project is a folder inside it). **Open a project folder** opens a project kept somewhere else.
+
+In the editor, **Save > Save as project** makes a project of the open chart: a new folder named after
+the song, with a copy of the music. From then on it saves by itself every few seconds and when you
+leave the app (the bar under the transport says "saved"). **Save > Save as .chart file** still writes a
+Moonscraper chart for other tools.
+
+A project folder holds:
+
+| File | What it is |
+| --- | --- |
+| `project.json` | What the chart cannot store: title, artist, tempo (BPM, offset, tempo changes), first beat of the bar, whether the tempo page was finished, difficulty, Deluxe, the export's song id, cover and default-tables choice, and where the editor was (position, mode, snap, tool, zoom, music speed, metronome, hit sounds, tap delay). |
+| `chart.json` | The chart with exact beats (the game's format stores beats as 32-bit floats, Moonscraper rounds them to ticks). |
+| `music.*` | A copy of the music, with the picked file's extension (MP3, OGG, `audio.bundle`...). |
+| `artwork.*` | A copy of the cover picked on the export page. |
+
+The music delay and the metronome timing are not in the project: they depend on the phone and the
+headphones, so they stay app settings.
+
 ## Tempo
 
 The tempo page opens after loading when the tempo is missing, and from the editor's settings

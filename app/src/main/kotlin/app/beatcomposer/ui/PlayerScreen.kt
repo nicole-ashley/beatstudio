@@ -84,6 +84,14 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
     val saveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         uri?.let(vm::saveChart)
     }
+    // Save as project without a projects folder yet: pick it, then make the project there.
+    val pickProjectsFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            vm.chooseProjectsFolder(uri)
+            vm.saveAsProject()
+        }
+    }
+    var showSaveMenu by remember { mutableStateOf(false) }
     val composeInput = remember(vm) {
         object : ComposeInput {
             override fun down(pointer: Long, laneX: Double, position: Double) = vm.recordDown(pointer, laneX)
@@ -185,8 +193,37 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
                             "Stage ${playfield.stageAt(vm.songSeconds) + 1} of ${playfield.chart.sections.size.coerceAtLeast(1)}  ·  ${formatTime(vm.songSeconds)} / ${formatTime(vm.lengthSeconds)}",
                             style = MaterialTheme.typography.bodySmall,
                         )
+                        vm.projectError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Palette.miss, maxLines = 2) }
                     }
-                    TextButton(onClick = { saveLauncher.launch(vm.saveName) }) { Text("Save") }
+                    Box {
+                        TextButton(onClick = { showSaveMenu = true }) { Text("Save") }
+                        DropdownMenu(expanded = showSaveMenu, onDismissRequest = { showSaveMenu = false }) {
+                            if (vm.projectUri != null) {
+                                DropdownMenuItem(
+                                    text = { Text("Save project now") },
+                                    onClick = {
+                                        showSaveMenu = false
+                                        vm.saveProject(force = true)
+                                    },
+                                )
+                            } else {
+                                DropdownMenuItem(
+                                    text = { Text("Save as project") },
+                                    onClick = {
+                                        showSaveMenu = false
+                                        if (vm.hasProjectsFolder) vm.saveAsProject() else pickProjectsFolder.launch(null)
+                                    },
+                                )
+                            }
+                            DropdownMenuItem(
+                                text = { Text("Save as .chart file") },
+                                onClick = {
+                                    showSaveMenu = false
+                                    saveLauncher.launch(vm.saveName)
+                                },
+                            )
+                        }
+                    }
                     TextButton(onClick = onExport) { Text("Export") }
                     TextButton(onClick = { showSettings = !showSettings }) { Text(if (showSettings) "Close" else "Settings") }
                 }
@@ -305,8 +342,14 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
                         IconButton(onClick = vm::undo, enabled = canUndo) { Icon(Icons.AutoMirrored.Filled.Undo, "Undo") }
                         IconButton(onClick = vm::redo, enabled = draft?.canRedo == true) { Icon(Icons.AutoMirrored.Filled.Redo, "Redo") }
                         Text(
-                            "${playfield.chart.notes.size} notes" + if (draft?.isDirty == true) " · not saved" else "",
+                            "${playfield.chart.notes.size} notes" + when {
+                                vm.projectError != null -> " · not saved"
+                                vm.projectUri != null -> if (vm.projectSaving) " · saving..." else " · saved"
+                                draft?.isDirty == true -> " · not saved"
+                                else -> ""
+                            },
                             style = MaterialTheme.typography.bodySmall,
+                            color = if (vm.projectError != null) Palette.miss else Color.Unspecified,
                             modifier = Modifier.weight(1f),
                         )
                         Text("Snap ${vm.snap.label}", style = MaterialTheme.typography.bodySmall)
