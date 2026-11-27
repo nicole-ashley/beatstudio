@@ -25,10 +25,11 @@ import app.beatcomposer.ui.LoadScreen
 import app.beatcomposer.ui.LoadStep
 import app.beatcomposer.ui.Palette
 import app.beatcomposer.ui.PlayerScreen
+import app.beatcomposer.ui.ProjectScreen
 import app.beatcomposer.ui.TempoScreen
 
 /** The app's pages, in the order of the guided flow. */
-private enum class Page { Choose, Music, Preparing, Tempo, Editor, Export }
+private enum class Page { Choose, Music, Preparing, Tempo, Editor, Project, Export }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -86,7 +87,7 @@ class MainActivity : ComponentActivity() {
                         // After the app was killed, the view model is empty: start again.
                         val current = when {
                             page == Page.Export && exportVm.input == null -> Page.Choose
-                            (page == Page.Editor || page == Page.Tempo) && vm.playfield == null -> Page.Choose
+                            (page == Page.Editor || page == Page.Tempo || page == Page.Project) && vm.playfield == null -> Page.Choose
                             (page == Page.Music || page == Page.Preparing) && vm.loaded == null -> Page.Choose
                             else -> page
                         }
@@ -129,6 +130,14 @@ class MainActivity : ComponentActivity() {
                                     page = Page.Choose
                                 },
                                 onExport = openExport,
+                                onOpenProject = {
+                                    if (vm.isPlaying) vm.pause()
+                                    page = Page.Project
+                                },
+                            )
+                            Page.Project -> ProjectScreen(
+                                vm,
+                                onBack = { page = Page.Editor },
                                 onOpenTempo = {
                                     vm.enterTempoPage()
                                     tempoFromSettings = true

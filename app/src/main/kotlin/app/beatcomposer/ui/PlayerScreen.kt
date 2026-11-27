@@ -13,7 +13,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Redo
@@ -92,9 +91,8 @@ import app.beatcomposer.player.PlayerViewModel
 import kotlin.math.roundToInt
 
 @Composable
-fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, onOpenTempo: () -> Unit) {
+fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, onOpenProject: () -> Unit) {
     val playfield = vm.playfield ?: return
-    var showSettings by remember { mutableStateOf(false) }
     // Export > Chart: a Moonscraper .chart file of the chart and its tempo, for other tools.
     val saveChart = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         uri?.let(vm::saveChart)
@@ -222,12 +220,8 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
                             )
                         }
                     }
-                    TextButton(onClick = { showSettings = !showSettings }) { Text(if (showSettings) "Close" else "Project") }
+                    TextButton(onClick = onOpenProject) { Text("Project") }
                 }
-                if (showSettings) SettingsPanel(vm, onOpenTempo = {
-                    showSettings = false
-                    onOpenTempo()
-                })
             }
 
             // The open part of the track: touches go through to it.
@@ -567,13 +561,32 @@ private fun MarkerControls(vm: PlayerViewModel, chart: BeatstarChart, marker: Ma
     }
 }
 
+/** Project settings: the song's details, then the editor and playback settings. Opened by Project in the editor. */
 @Composable
-private fun SettingsPanel(vm: PlayerViewModel, onOpenTempo: () -> Unit) {
-    Column(
-        Modifier.fillMaxWidth().heightIn(max = 420.dp).background(Palette.surface.copy(alpha = 0.5f)).verticalScroll(rememberScrollState()).padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("Project settings", style = MaterialTheme.typography.titleSmall)
-        ProjectSection(vm)
+fun ProjectScreen(vm: PlayerViewModel, onBack: () -> Unit, onOpenTempo: () -> Unit) {
+    BackHandler { onBack() }
+    Column(Modifier.fillMaxSize().background(Palette.background)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+            Text("Project settings", style = MaterialTheme.typography.titleMedium)
+        }
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text("Song", style = MaterialTheme.typography.titleMedium)
+            ProjectSection(vm)
+            Spacer(Modifier.height(8.dp))
+            Text("Chart", style = MaterialTheme.typography.titleMedium)
+            ProjectSettings(vm, onOpenTempo)
+        }
+    }
+}
+
+/** The settings under the song's details (they were the editor's Settings panel). */
+@Composable
+private fun ProjectSettings(vm: PlayerViewModel, onOpenTempo: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text("Song difficulty (default speeds and perfect sizes, Test score, export)", style = MaterialTheme.typography.labelLarge)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             for (d in listOf(Difficulty.Normal, Difficulty.Hard, Difficulty.Extreme)) {
@@ -626,7 +639,7 @@ private fun SettingsPanel(vm: PlayerViewModel, onOpenTempo: () -> Unit) {
             value = vm.scrollScale.toFloat(),
             onValueChange = { vm.changeScrollScale(it.toDouble()) },
             valueRange = 1f..5f,
-            modifier = Modifier.width(320.dp),
+            modifier = Modifier.fillMaxWidth(),
         )
     }
 }
@@ -711,7 +724,7 @@ private fun ProjectSection(vm: PlayerViewModel) {
     val loaded = vm.loaded
     var title by remember { mutableStateOf(loaded?.title?.takeUnless { it == "New chart" }.orEmpty()) }
     var artist by remember { mutableStateOf(loaded?.artist.orEmpty()) }
-    // The folder follows the title once the panel closes (not on every key).
+    // The folder follows the title once the page closes (not on every key).
     DisposableEffect(Unit) { onDispose { vm.renameProjectFolder() } }
     OutlinedTextField(
         title, { title = it; vm.changeSongDetails(it, artist) },

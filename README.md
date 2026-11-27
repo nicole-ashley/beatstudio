@@ -80,8 +80,8 @@ somewhere else. **Start a new project** opens a chart, a song folder or an empty
 project is made as soon as the tempo page or the editor opens, with a copy of the music.
 
 Projects save by themselves every few seconds and when you leave the app (the bar under the
-transport says "saved"). In the editor, **Project** opens **Project settings**: the song title (the
-project's name; the folder is renamed after it when the panel closes), the artist, the song's
+transport says "saved"). In the editor, **Project** opens the **Project settings** page: the song title (the
+project's name; the folder is renamed after it when the page closes), the artist, the song's
 **unique id** (made with the project; **New id** picks another) and the cover picture, then the difficulty, tempo and the other settings. The export page uses the title, artist
 and cover. **Export** in the editor is a menu: **Chart** writes a Moonscraper `.chart` (with the
 tempo) for other tools, and **Beatstar** opens the export page below.
