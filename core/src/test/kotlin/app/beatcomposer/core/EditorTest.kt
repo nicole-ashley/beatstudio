@@ -388,4 +388,107 @@ class EditorTest {
         assertTrue(e.deleteSelected())
         assertEquals(2, d.notes.size)
     }
+
+    /** [v] scrolled so the hit line is at [beat]. */
+    private fun scrolledTo(v: EditView, beat: Double) = object : EditView by v {
+        override fun beatAt(position: Double) = beat + v.beatAt(position)
+    }
+
+    @Test
+    fun `a range copies a section and pastes it on the grid, keeping its rests`() {
+        // A two-bar "chorus" from beat 4 to 12 that starts with a rest, then a note after it.
+        val a = Note.Tap(5.0, 1)
+        val b = Note.Hold(NotePoint(6.5, 2), NotePoint(8.0, 2))
+        val c = Note.Rail(listOf(NotePoint(10.0, 1), NotePoint(11.0, 3)))
+        val after = Note.Tap(12.0, 2)
+        val (d, e) = editor(a, b, c, after)
+        val v = view(d)
+        e.startRange(scrolledTo(v, 4.1)) // on the grid: beat 4
+        assertEquals(4.0, e.rangeStart!!, 1e-9)
+        assertFalse(e.selectRange(scrolledTo(v, 12.0))) // selects without changing the chart
+        assertNull(e.rangeStart)
+        assertTrue(e.multiSelect)
+        assertEquals(listOf(a, b, c), e.selection) // the end beat is not included
+        e.copy()
+        // Paste at beat 20: the section starts there, so the first note lands on 21.
+        assertTrue(e.paste(scrolledTo(v, 20.0)))
+        assertEquals(listOf(21.0, 22.5, 26.0), e.selection.map { it.startBeat })
+        assertEquals(Note.Hold(NotePoint(22.5, 2), NotePoint(24.0, 2)), e.selection[1])
+        assertEquals(7, d.notes.size)
+        // One undo step takes the whole paste away.
+        d.undo()
+        e.sync()
+        assertEquals(listOf(a, b, c, after), d.notes)
+        assertTrue(e.selection.isEmpty())
+    }
+
+    @Test
+    fun `a range can be marked backwards and replaces what it is pasted over`() {
+        val a = Note.Tap(1.0, 1)
+        val b = Note.Tap(2.0, 2)
+        val old = Note.Tap(9.0, 1)
+        val (d, e) = editor(a, b, old)
+        val v = view(d)
+        e.startRange(scrolledTo(v, 4.0))
+        e.selectRange(scrolledTo(v, 0.0))
+        assertEquals(listOf(a, b), e.selection)
+        e.copy()
+        e.paste(scrolledTo(v, 8.0))
+        assertEquals(listOf(Note.Tap(9.0, 1), Note.Tap(10.0, 2)), e.selection)
+        assertEquals(listOf(a, b, Note.Tap(9.0, 1), Note.Tap(10.0, 2)), d.notes)
+        // An empty range selects nothing.
+        e.startRange(scrolledTo(v, 4.0))
+        e.selectRange(scrolledTo(v, 4.0))
+        assertTrue(e.selection.isEmpty())
+    }
+
+    @Test
+    fun `select stage takes the stage at the hit line`() {
+        val a = Note.Tap(1.0, 1)
+        val b = Note.Tap(4.0, 2) // the note stage 1 ends on
+        val c = Note.Tap(5.0, 2)
+        val f = Note.Tap(8.0, 3) // the note stage 2 ends on
+        val d = ChartDraft(chart(listOf(a, b, c, f)).copy(sections = listOf(4.0, 8.0)))
+        val e = ChartEditor(d)
+        val v = view(d)
+        e.selectStage(scrolledTo(v, 6.0))
+        assertEquals(listOf(c, f), e.selection)
+        e.copy()
+        // Pasted on the stage 2 end line: the stage starts there, so its notes keep their places.
+        e.paste(scrolledTo(v, 8.0))
+        assertEquals(listOf(Note.Tap(9.0, 2), Note.Tap(12.0, 3)), e.selection)
+        e.selectStage(scrolledTo(v, 0.5))
+        assertEquals(listOf(a, b), e.selection)
+        // On a stage end line, the stage that ends there.
+        e.selectStage(scrolledTo(v, 4.0))
+        assertEquals(listOf(a, b), e.selection)
+        // After the last stage end.
+        e.selectStage(scrolledTo(v, 10.0))
+        assertEquals(listOf(Note.Tap(9.0, 2), Note.Tap(12.0, 3)), e.selection)
+        // A stage with no notes selects nothing.
+        val empty = ChartDraft(chart(listOf(a)).copy(sections = listOf(4.0, 8.0)))
+        val e2 = ChartEditor(empty)
+        e2.selectStage(scrolledTo(view(empty), 6.0))
+        assertTrue(e2.selection.isEmpty())
+        assertFalse(e2.multiSelect)
+    }
+
+    @Test
+    fun `a moved section keeps its start before its notes`() {
+        val a = Note.Tap(1.0, 1)
+        val (d, e) = editor(a)
+        val v = view(d)
+        e.startRange(v)
+        e.selectRange(scrolledTo(v, 4.0))
+        assertTrue(e.nudge(steps = 4, lanes = 0)) // one beat later
+        e.copy()
+        e.paste(scrolledTo(v, 8.0))
+        assertEquals(listOf(Note.Tap(9.0, 1)), e.selection)
+        // Notes selected one by one paste with the first note at the hit line, as before.
+        e.clearSelection()
+        e.longPress(1.0, pos(2.0), view(d))
+        e.copy()
+        e.paste(scrolledTo(v, 16.0))
+        assertEquals(listOf(Note.Tap(16.0, 1)), e.selection)
+    }
 }
