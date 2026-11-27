@@ -54,6 +54,11 @@ The first page asks one question: **Open a chart or chart.bundle**, **Open a son
    Vorbis audio is converted to Ogg Vorbis on the phone (a port of ww2ogg, BSD licence, see
    `core/src/main/resources/app/beatcomposer/core/audio/WW2OGG-LICENSE.txt`). A song folder's
    `audio.bundle` is loaded automatically.
+   A `chart.bundle` stores no audio offset: exports move every note by it instead, so the notes
+   match the music but the grid and metronome would not. Once the waveform is read, the app finds
+   the offset again (roughly from the music's hits, then to the millisecond as the offset that puts
+   the notes back on a 1/4, 1/3 or 1/6 beat grid) and moves the grid; notes keep their time, and
+   the export moves them back the same way.
 3. **Tempo**, only when the chart has no tempo or no offset (a new chart, a lone `chart.bundle`, a
    `.chart` without a BPM marker or `Offset`): a guided page, see Tempo below. `.chart` files and song
    folders (BPM from `info.json`, offset 0 as in the game) go straight to the editor.

@@ -35,6 +35,11 @@ data class LoadedChart(
     val offsetSeconds: Double? = null,
     /** Tempo changes after beat 0 (from a `.chart`); the chart's beats follow them. */
     val tempoChanges: List<TempoChange> = emptyList(),
+    /**
+     * A Beatstar chart.bundle: exports move every note by the audio offset instead of storing it,
+     * so the offset is found again from the music and the notes (see PlayerViewModel).
+     */
+    val offsetBakedIn: Boolean = false,
 ) {
     /** True when the tempo page must find the tempo or the offset first. */
     val needsTempo: Boolean get() = bpm == null || offsetSeconds == null
@@ -64,7 +69,7 @@ class SongLoader(private val context: Context) {
         val name = displayName(uri)
         val bytes = readBytes(uri)
         return when {
-            bytes.startsWith("UnityFS") -> LoadedChart(ChartBundle.readChart(bytes), name, bpm = null)
+            bytes.startsWith("UnityFS") -> LoadedChart(ChartBundle.readChart(bytes), name, bpm = null, offsetBakedIn = true)
             looksLikeMoonscraper(bytes) -> {
                 val text = bytes.decodeToString()
                 val parsed = MoonscraperChart.parse(text)

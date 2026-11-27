@@ -25,6 +25,7 @@ import androidx.media3.extractor.mp3.Mp3Extractor
 import app.beatcomposer.core.compose.BeatSnap
 import app.beatcomposer.core.compose.ChartDraft
 import app.beatcomposer.core.compose.ChartEditor
+import app.beatcomposer.core.compose.ChartOffset
 import app.beatcomposer.core.compose.EditTool
 import app.beatcomposer.core.compose.EditView
 import app.beatcomposer.core.compose.MarkerKind
@@ -188,7 +189,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun openInfo(uri: Uri) = guard {
         val info = loader.loadInfo(uri)
         loaded = loaded?.copy(title = info.title ?: loaded?.title, artist = info.artist ?: loaded?.artist)
-        info.bpm?.let { setTiming(SongTiming(it, 0.0), notesKeepTime = false) }
+        info.bpm?.let {
+            setTiming(SongTiming(it, 0.0), notesKeepTime = false)
+            bakedOffsetChecked = false
+            recoverBakedOffset()
+        }
     }
 
     /** Starts a new, empty chart. The tempo page comes next. */
@@ -241,6 +246,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val job = viewModelScope.launch {
             try {
                 waveform = withContext(Dispatchers.Default) { WaveformReader.read(getApplication<Application>(), uri) }
+                if (loaded?.offsetBakedIn == true && !needsTempo) recoverBakedOffset()
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -269,6 +275,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         resetTempoTaps()
         autoDetected = false
         detectedTempo = null
+        bakedOffsetChecked = false
         error = null
     }
 
@@ -641,6 +648,29 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private fun firstChangeSeconds(t: SongTiming): Double =
         if (t.hasChanges) t.segmentStartSeconds(1) else Double.MAX_VALUE
 
+    /** The baked-in offset of a chart.bundle was already looked for. */
+    private var bakedOffsetChecked = false
+
+    /**
+     * A chart.bundle stores no offset: the export moved every note by it, so the notes match the
+     * music but the grid and the metronome do not. This finds it again: roughly from the music's
+     * hits, then exactly as the offset that puts the notes back on the grid. The notes keep their
+     * time in the song (the export moves them back the same way). Runs once per chart.
+     */
+    private fun recoverBakedOffset() {
+        if (bakedOffsetChecked || loaded?.offsetBakedIn != true || audioOffsetMs != 0) return
+        val w = waveform ?: return
+        val t = timing ?: return
+        bakedOffsetChecked = true
+        val rough = BeatAlign.offsetNear(w, t.bpm, 0.0, toSeconds = minOf(w.seconds, firstChangeSeconds(t))) ?: return
+        val chart = draft?.toChart(songBeats()) ?: loaded?.chart ?: return
+        val offset = ChartOffset.refine(chart, t.bpm, rough) ?: rough
+        val ms = Math.round(offset * 1000).toInt()
+        if (kotlin.math.abs(ms) < 3) return
+        setTiming(t.copy(offsetSeconds = ms / 1000.0), notesKeepTime = true)
+        message = "Offset found in the music and the notes: $ms ms"
+    }
+
     /** True while [detectTempo] listens to the waveform. */
     var detectingTempo by mutableStateOf(false); private set
     /** What the last detection found, for the tempo page. */
@@ -672,6 +702,15 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                     return@launch
                 }
                 val bpm = TapTempo.roundBpm(found.bpm)
+                if (loaded?.offsetBakedIn == true && audioOffsetMs == 0) {
+                    // A chart.bundle's notes are on the beats of its BPM from 0: keep them there,
+                    // then find the offset the export moved them by.
+                    setTiming(SongTiming(bpm, 0.0, t.changes), notesKeepTime = false)
+                    bakedOffsetChecked = false
+                    recoverBakedOffset()
+                    detectedTempo = "Found ${formatBpm(bpm)} BPM, offset $audioOffsetMs ms"
+                    return@launch
+                }
                 val offset = BeatAlign.offsetNear(w, bpm, found.offsetSeconds, toSeconds = minOf(w.seconds, firstChangeSeconds(t)))
                     ?: found.offsetSeconds
                 setTiming(TempoEdits.setBpm(t, 0, bpm, offsetSeconds = Math.round(offset * 1000) / 1000.0), notesKeepTime)
