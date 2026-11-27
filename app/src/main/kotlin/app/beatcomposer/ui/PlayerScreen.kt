@@ -103,6 +103,20 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit) 
             override fun zoom(factor: Double) = vm.zoomBy(factor)
         }
     }
+    // Test and Record, paused: one finger scrolls the track, nothing else. The record view runs
+    // the other way, so the same drag goes the other way in time.
+    val scrollInput = remember(vm) {
+        object : EditInput {
+            override fun press(laneX: Double, position: Double) = false
+            override fun drag(laneX: Double, position: Double) {}
+            override fun release() {}
+            override fun tap(laneX: Double, position: Double) {}
+            override fun longPress(laneX: Double, position: Double) {}
+            override fun cancel() {}
+            override fun scroll(units: Double) = vm.scrollBy(if (vm.mode == PlayMode.Record) -units else units)
+            override fun zoom(factor: Double) {}
+        }
+    }
     val recording = vm.mode == PlayMode.Record
     val editMode = vm.mode == PlayMode.Edit
     val live = vm.isLiveRecording
@@ -135,7 +149,7 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit) 
             session = if (vm.mode == PlayMode.Test) vm.session else null,
             songSeconds = vm.songSeconds,
             frame = vm.frame,
-            acceptInput = vm.mode == PlayMode.Test,
+            acceptInput = vm.mode == PlayMode.Test && vm.isPlaying,
             now = vm::now,
             modifier = Modifier.fillMaxSize(),
             composeInput = if (live) composeInput else null,
@@ -144,7 +158,11 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit) 
             reversed = recording,
             previewNotes = if (live) vm.previewNotes() else emptyList(),
             editor = if (editing) vm.editor else null,
-            editInput = if (editing) editInput else null,
+            editInput = when {
+                editing -> editInput
+                !vm.isPlaying -> scrollInput
+                else -> null
+            },
             topInset = topInset,
             bottomInset = bottomInset,
         )

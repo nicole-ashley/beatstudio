@@ -336,12 +336,12 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * Scrolls the paused editor: [units] is how far the finger moved down, in track units
+     * Scrolls the paused track (in every mode): [units] is how far the finger moved down, in track units
      * (dragging down brings later beats into view). The audio seeks only when it plays.
      */
     fun scrollBy(units: Double) {
         val pf = playfield ?: return
-        if (!isEditing) return
+        if (isPlaying) return
         val max = maxOf(lengthSeconds + 10.0, 30.0)
         val t = pf.secondsAtPosition(units, songSeconds).coerceIn(0.0, max)
         clock.seek(t)

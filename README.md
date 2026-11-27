@@ -52,6 +52,7 @@ those tests are skipped.
    ww2ogg, BSD licence, see `core/src/main/resources/app/beatcomposer/core/audio/WW2OGG-LICENSE.txt`).
    A song folder's `audio.bundle` is loaded automatically.
 4. **Load** opens the player. **Edit** shows the chart and plays it by itself (see Editing below); **Record** records notes along the song.
+   In every mode, while the music is paused, drag one finger on the track to scroll.
    The position bar under the track shows the music's waveform, so loud and quiet parts are easy to find.
    Settings: music speed (50 to 100%), metronome and hit sounds (useful without music), audio offset,
    and scroll time. The metronome is on by default when no music is loaded.
