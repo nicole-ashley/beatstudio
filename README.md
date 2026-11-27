@@ -77,6 +77,12 @@ and choose **Record**.
 - **Save** writes a Moonscraper `.chart` (the same conventions the converter reads, so it opens again in
   this app and in Moonscraper). The audio offset goes into `[Song] Offset`.
 
+## Playing
+
+Choose **Play** to try the chart as in the game: touches are judged (Perfect+, Perfect, Great, Miss)
+and the combo, accuracy and counts show at the top right. Judging starts again when you seek or
+restart, and when you come back to Play after editing.
+
 ## Editing
 
 Choose **Edit**. The track runs as in the game, with the beat grid. Drag one finger on an empty spot

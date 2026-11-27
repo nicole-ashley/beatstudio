@@ -67,6 +67,7 @@ import app.beatcomposer.core.model.Note
 import app.beatcomposer.core.model.NoteSize
 import app.beatcomposer.core.model.Swipe
 import kotlinx.coroutines.delay
+import app.beatcomposer.core.play.Judgement
 import app.beatcomposer.player.PlayMode
 import app.beatcomposer.player.PlayerViewModel
 import kotlin.math.roundToInt
@@ -126,10 +127,11 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit) 
     Box(Modifier.fillMaxSize().background(Palette.background)) {
         PlayfieldCanvas(
             playfield = playfield,
-            session = null,
+            // Judgements (and Miss) only in play mode.
+            session = if (vm.mode == PlayMode.Play) vm.session else null,
             songSeconds = vm.songSeconds,
             frame = vm.frame,
-            acceptInput = false,
+            acceptInput = vm.mode == PlayMode.Play,
             now = vm::now,
             modifier = Modifier.fillMaxSize(),
             composeInput = if (live) composeInput else null,
@@ -190,6 +192,23 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit) 
                         TextButton(onClick = vm::applyMeasuredLateness) { Text("Correct") }
                     }
                 }
+                if (vm.mode == PlayMode.Play) vm.session?.let { s ->
+                    if (vm.frame >= 0) {
+                        val c = s.counts
+                        Column(
+                            Modifier.align(Alignment.TopEnd).padding(8.dp).background(PANEL, RoundedCornerShape(8.dp))
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            horizontalAlignment = Alignment.End,
+                        ) {
+                            Text("Combo ${s.combo}", style = MaterialTheme.typography.titleMedium)
+                            Text("${(s.accuracy * 100).roundToInt()}%  ·  max ${s.maxCombo}", style = MaterialTheme.typography.bodySmall)
+                            Text(
+                                "P+ ${c[Judgement.PerfectPlus]}  P ${c[Judgement.Perfect]}  G ${c[Judgement.Great]}  M ${c[Judgement.Miss]}",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
+                }
             }
 
             // Transport and editor controls.
@@ -225,6 +244,7 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit) 
                         Icon(if (vm.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (vm.isPlaying) "Pause" else "Play")
                     }
                     FilterChip(selected = editMode, onClick = { vm.selectMode(PlayMode.Edit) }, label = { Text("Edit") })
+                    FilterChip(selected = vm.mode == PlayMode.Play, onClick = { vm.selectMode(PlayMode.Play) }, label = { Text("Play") })
                     FilterChip(selected = recording, onClick = { vm.selectMode(PlayMode.Record) }, label = { Text("Record") })
                 }
                 if (recording || editMode) {
