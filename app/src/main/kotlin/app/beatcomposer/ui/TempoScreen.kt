@@ -188,7 +188,7 @@ fun TempoScreen(
             Text(
                 "Play and watch the beat view: the lines should sit on the loud hits. If they drift away over time, " +
                     "change the BPM a little. If they are always a bit early or late, change the offset. The beat view " +
-                    "is exact; the metronome can sound late because of the phone (see Metronome delay below).",
+                    "is exact; the metronome can be off because of the phone (see Music delay below).",
                 style = MaterialTheme.typography.bodySmall,
             )
             BpmEditor(
@@ -222,23 +222,25 @@ fun TempoScreen(
                     "if they come after, lower it.",
                 style = MaterialTheme.typography.bodySmall,
             )
-            Text("Metronome delay: ${vm.clickLeadMs} ms", style = MaterialTheme.typography.labelLarge)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { vm.changeClickLead(vm.clickLeadMs - 10) }) { Text("−10") }
-                Slider(
-                    value = vm.clickLeadMs.toFloat(),
-                    onValueChange = { vm.changeClickLead(it.roundToInt()) },
-                    valueRange = 0f..500f,
-                    modifier = Modifier.weight(1f),
+            if (hasMusic) {
+                Text("Music delay: ${vm.musicDelayMs} ms", style = MaterialTheme.typography.labelLarge)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { vm.changeMusicDelay(vm.musicDelayMs - 10) }) { Text("−10") }
+                    Slider(
+                        value = vm.musicDelayMs.toFloat(),
+                        onValueChange = { vm.changeMusicDelay(it.roundToInt()) },
+                        valueRange = -200f..500f,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = { vm.changeMusicDelay(vm.musicDelayMs + 10) }) { Text("+10") }
+                }
+                Text(
+                    "The phone takes a moment to play the music (longer with Bluetooth). When the lines in the beat view " +
+                        "sit on the hits but the metronome is still ahead of the music, raise this delay; if it is " +
+                        "behind, lower it. It is kept for next time and does not change the chart.",
+                    style = MaterialTheme.typography.bodySmall,
                 )
-                TextButton(onClick = { vm.changeClickLead(vm.clickLeadMs + 10) }) { Text("+10") }
             }
-            Text(
-                "The phone takes a moment to play each click (longer with Bluetooth). When the lines in the beat view " +
-                    "sit on the hits but the clicks still sound late, raise this delay until they land on the beat. " +
-                    "It is kept for next time and only changes the sounds, not the chart.",
-                style = MaterialTheme.typography.bodySmall,
-            )
             TextButton(onClick = { pickInfo.launch(arrayOf("application/json", "*/*")) }) { Text("Read the BPM from an info.json") }
 
             // 3. Tempo changes

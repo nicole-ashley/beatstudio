@@ -95,10 +95,12 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     var metronome by mutableStateOf(true)
     private val prefs = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
     /**
-     * How early the metronome and hit sounds are started, in ms: a click takes this long to come
-     * out of the speaker (more with Bluetooth). Raise it if the clicks are late on the grid.
+     * How long the music takes to come out of the speaker after the player reports it, in ms
+     * (more with Bluetooth). The song clock runs this much behind the player, so the track, the
+     * metronome, taps and recording all follow what is heard. Raise it if the metronome is ahead
+     * of the music. Only applies with music.
      */
-    var clickLeadMs by mutableIntStateOf(prefs.getInt(PREF_CLICK_LEAD, DEFAULT_CLICK_LEAD_MS)); private set
+    var musicDelayMs by mutableIntStateOf(prefs.getInt(PREF_MUSIC_DELAY, 0)); private set
     var hitSounds by mutableStateOf(false)
 
     // Composer state
@@ -298,7 +300,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         val p = player
-        clock = PlaybackClock(p?.let { exo -> { exo.currentPosition } })
+        clock = PlaybackClock(p?.let { exo -> { exo.currentPosition - musicDelayMs } })
         clock.rate = rate
         p?.playbackParameters = PlaybackParameters(rate.toFloat())
         clock.seek(0.0)
@@ -499,10 +501,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private fun playCues(from: Double, to: Double) {
         val c = clicks ?: return
         val cueFinder = cues ?: return
-        // Start each click a little early, so it comes out of the speaker on time.
-        val lead = clickLeadMs / 1000.0 * rate
-        val a = from + lead
-        val b = to + lead
+        val a = from
+        val b = to
         if (metronome && cueFinder.beatIn(a, b)) {
             c.play(if (cueFinder.barIn(a, b)) ClickPlayer.Sound.Accent else ClickPlayer.Sound.Tick)
         }
@@ -600,9 +600,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         message = "Grid on the music's hits (offset $audioOffsetMs ms)"
     }
 
-    fun changeClickLead(ms: Int) {
-        clickLeadMs = ms.coerceIn(0, 500)
-        prefs.edit().putInt(PREF_CLICK_LEAD, clickLeadMs).apply()
+    fun changeMusicDelay(ms: Int) {
+        musicDelayMs = ms.coerceIn(-200, 500)
+        prefs.edit().putInt(PREF_MUSIC_DELAY, musicDelayMs).apply()
     }
 
     /** Sets the BPM of the tempo playing now, typed or nudged. */
@@ -829,9 +829,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     companion object {
         /** Used until the tempo page sets the real tempo. */
         const val PLACEHOLDER_BPM = 120.0
-        private const val PREF_CLICK_LEAD = "clickLeadMs"
-        /** A typical delay of a click on a phone speaker or wired headphones. */
-        private const val DEFAULT_CLICK_LEAD_MS = 60
+        private const val PREF_MUSIC_DELAY = "musicDelayMs"
     }
 
     override fun onCleared() {
