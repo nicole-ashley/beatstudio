@@ -81,15 +81,15 @@ project is made as soon as the tempo page or the editor opens, with a copy of th
 
 Projects save by themselves every few seconds and when you leave the app (the bar under the
 transport says "saved"). In the editor, **Project** opens **Project settings**: the song title (the
-project's name; the folder is renamed after it when the panel closes), the artist and the cover
-picture, then the difficulty, tempo and the other settings. The export page uses the title, artist
+project's name; the folder is renamed after it when the panel closes), the artist, the song's
+**unique id** (made with the project; **New id** picks another) and the cover picture, then the difficulty, tempo and the other settings. The export page uses the title, artist
 and cover, and **Export > Save the chart only (.chart)** writes a Moonscraper chart for other tools.
 
 A project folder holds:
 
 | File | What it is |
 | --- | --- |
-| `project.json` | What the chart cannot store: title, artist, tempo (BPM, offset, tempo changes), first beat of the bar, whether the tempo page was finished, difficulty, Deluxe, the export's song id, cover and default-tables choice, and where the editor was (position, mode, snap, tool, zoom, music speed, metronome, hit sounds, tap delay). |
+| `project.json` | What the chart cannot store: title, artist, tempo (BPM, offset, tempo changes), first beat of the bar, whether the tempo page was finished, difficulty, Deluxe, the song's unique id, the cover and the export's default-tables choice, and where the editor was (position, mode, snap, tool, zoom, music speed, metronome, hit sounds, tap delay). |
 | `chart.json` | The chart with exact beats (the game's format stores beats as 32-bit floats, Moonscraper rounds them to ticks). |
 | `music.*` | A copy of the music, with the picked file's extension (MP3, OGG, `audio.bundle`...). |
 | `artwork.*` | A copy of the cover picked on the export page. |

@@ -35,6 +35,8 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
@@ -686,6 +688,18 @@ private fun ProjectSection(vm: PlayerViewModel) {
         artist, { artist = it; vm.changeSongDetails(title, it) },
         label = { Text("Artist") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
     )
+    // The song's unique id in the game: the export writes it, and exporting again with it updates the same song.
+    var idText by remember(vm.songId) { mutableStateOf(vm.songId?.toString().orEmpty()) }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        OutlinedTextField(
+            idText, { idText = it; vm.changeSongId(it) },
+            label = { Text("Song id (unique)") }, singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            isError = idText.trim().toIntOrNull()?.takeIf { it > 0 } == null,
+            modifier = Modifier.weight(1f),
+        )
+        OutlinedButton(onClick = vm::newSongId) { Text("New id") }
+    }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         OutlinedButton(onClick = { pickPicture.launch(arrayOf("image/*")) }, modifier = Modifier.weight(1f)) {
             Text(vm.artworkName?.let { "Cover: $it" } ?: "Choose a cover picture", maxLines = 1)

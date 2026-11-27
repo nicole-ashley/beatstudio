@@ -1076,7 +1076,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     var projectListLoading by mutableStateOf(false); private set
 
     /** The song id of the last export, the export's default-tables choice, and the cover: kept in the project. */
-    var songId: Int? = null; private set
+    var songId by mutableStateOf<Int?>(null); private set
     var useDefaultTimelines: Boolean? = null; private set
     /** The cover picture: the project's copy, or a picture picked on the export page. */
     var artworkUri by mutableStateOf<Uri?>(null); private set
@@ -1160,7 +1160,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         )
         needsTempo = !s.tempoConfirmed
         barStartBeat = s.barStartBeat
-        songId = s.songId
+        // Older projects may have none yet: every project has its own song id.
+        songId = s.songId ?: SongDetails.randomId()
         useDefaultTimelines = s.useDefaultTimelines
         projectArtwork = s.artwork?.takeIf { p.artworkUri != null }
         projectArtworkSource = p.artworkUri
@@ -1214,6 +1215,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
         val title = loaded?.title?.takeUnless { it == "New chart" }
         try {
+            // The song's unique id in the game, kept with the project (the export updates the same song).
+            if (songId == null) songId = SongDetails.randomId()
             val uri = projects.create(title)
             projectUri = uri
             projectName = projects.folderName(uri)
@@ -1233,6 +1236,15 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** Typed in Project settings; the autosave writes it. */
     fun changeSongDetails(title: String, artist: String) {
         loaded = loaded?.copy(title = title.trim().ifBlank { loaded?.title }, artist = artist.trim().ifBlank { null })
+    }
+
+    /** The song id typed in Project settings (ignored until it is a positive number). */
+    fun changeSongId(text: String) {
+        text.trim().toIntOrNull()?.takeIf { it > 0 }?.let { songId = it }
+    }
+
+    fun newSongId() {
+        songId = SongDetails.randomId()
     }
 
     /** The cover picture (copied into the project on the next save), or null for none. */
