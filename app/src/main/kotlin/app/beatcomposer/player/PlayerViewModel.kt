@@ -43,8 +43,8 @@ import app.beatcomposer.core.play.Playfield
 import app.beatcomposer.core.play.SongTiming
 import app.beatcomposer.export.ExportInput
 
-/** Edit: the manual editor, and playing there only listens. Play: judged play, as in the game. Record: live recording. */
-enum class PlayMode { Edit, Play, Record }
+/** Edit: the manual editor, and playing there only listens. Test: judged play, as in the game. Record: live recording. */
+enum class PlayMode { Edit, Test, Record }
 
 class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private val loader = SongLoader(app)
@@ -270,7 +270,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         if (isPlaying) pause()
         editor?.cancel()
         mode = newMode
-        if (newMode == PlayMode.Play) restartJudging()
+        if (newMode == PlayMode.Test) restartJudging()
     }
 
     fun play() {
@@ -392,7 +392,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             c.play(if (cueFinder.barIn(from, to)) ClickPlayer.Sound.Accent else ClickPlayer.Sound.Tick)
         }
         if (!hitSounds || mode == PlayMode.Record) return // record mode clicks on each touch instead
-        if (mode != PlayMode.Play) {
+        if (mode != PlayMode.Test) {
             if (cueFinder.noteStartsIn(from, to) > 0) c.play(ClickPlayer.Sound.Hit)
         } else {
             // In play mode, sound only the notes the player actually hit.

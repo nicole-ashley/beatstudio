@@ -128,10 +128,10 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit) 
         PlayfieldCanvas(
             playfield = playfield,
             // Judgements (and Miss) only in play mode.
-            session = if (vm.mode == PlayMode.Play) vm.session else null,
+            session = if (vm.mode == PlayMode.Test) vm.session else null,
             songSeconds = vm.songSeconds,
             frame = vm.frame,
-            acceptInput = vm.mode == PlayMode.Play,
+            acceptInput = vm.mode == PlayMode.Test,
             now = vm::now,
             modifier = Modifier.fillMaxSize(),
             composeInput = if (live) composeInput else null,
@@ -192,7 +192,7 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit) 
                         TextButton(onClick = vm::applyMeasuredLateness) { Text("Correct") }
                     }
                 }
-                if (vm.mode == PlayMode.Play) vm.session?.let { s ->
+                if (vm.mode == PlayMode.Test) vm.session?.let { s ->
                     if (vm.frame >= 0) {
                         val c = s.counts
                         Column(
@@ -244,7 +244,7 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit) 
                         Icon(if (vm.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (vm.isPlaying) "Pause" else "Play")
                     }
                     FilterChip(selected = editMode, onClick = { vm.selectMode(PlayMode.Edit) }, label = { Text("Edit") })
-                    FilterChip(selected = vm.mode == PlayMode.Play, onClick = { vm.selectMode(PlayMode.Play) }, label = { Text("Play") })
+                    FilterChip(selected = vm.mode == PlayMode.Test, onClick = { vm.selectMode(PlayMode.Test) }, label = { Text("Test") })
                     FilterChip(selected = recording, onClick = { vm.selectMode(PlayMode.Record) }, label = { Text("Record") })
                 }
                 if (recording || editMode) {
