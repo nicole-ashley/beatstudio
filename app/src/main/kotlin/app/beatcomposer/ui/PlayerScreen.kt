@@ -51,6 +51,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.unit.dp
 import app.beatcomposer.core.compose.BeatSnap
@@ -118,122 +119,137 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit) {
         while (true) withFrameNanos { vm.onFrame() }
     }
 
-    Column(Modifier.fillMaxSize().background(Palette.background)) {
-        // Header
-        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
-            Column(Modifier.weight(1f)) {
-                Text(vm.loaded?.title ?: vm.loaded?.sourceName ?: "", style = MaterialTheme.typography.titleSmall, maxLines = 1)
-                Text(
-                    "Stage ${playfield.stageAt(vm.songSeconds) + 1} of ${playfield.chart.sections.size.coerceAtLeast(1)}  ·  ${formatTime(vm.songSeconds)} / ${formatTime(vm.lengthSeconds)}",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-            TextButton(onClick = { saveLauncher.launch(vm.saveName) }) { Text("Save") }
-            TextButton(onClick = { showSettings = !showSettings }) { Text(if (showSettings) "Close" else "Settings") }
-        }
+    var topInset by remember { mutableStateOf(0f) }
+    var bottomInset by remember { mutableStateOf(0f) }
 
-        if (showSettings) SettingsPanel(vm)
-
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            PlayfieldCanvas(
-                playfield = playfield,
-                session = null,
-                songSeconds = vm.songSeconds,
-                frame = vm.frame,
-                acceptInput = false,
-                now = vm::now,
-                modifier = Modifier.fillMaxSize(),
-                composeInput = if (live) composeInput else null,
-                grid = if (recording || editing) vm.snap else null,
-                pressedLanes = if (live) vm.pressedLanes else emptySet(),
-                reversed = recording,
-                previewNotes = if (live) vm.previewNotes() else emptyList(),
-                editor = if (editing) vm.editor else null,
-                editInput = if (editing) editInput else null,
-            )
-            vm.message?.let { msg ->
-                Text(
-                    msg,
-                    Modifier.align(Alignment.TopCenter).padding(8.dp).background(Palette.surface).padding(horizontal = 12.dp, vertical = 6.dp),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
-            // Recorded touches that are often late land one grid step late after snapping.
-            // Drawn over the track so the lanes never move when it appears.
-            val late = vm.measuredLatenessMs
-            if (recording && late != null && kotlin.math.abs(late) >= 20) {
+    // The track fills the screen; the header and the controls float over it on see-through panels.
+    Box(Modifier.fillMaxSize().background(Palette.background)) {
+        PlayfieldCanvas(
+            playfield = playfield,
+            session = null,
+            songSeconds = vm.songSeconds,
+            frame = vm.frame,
+            acceptInput = false,
+            now = vm::now,
+            modifier = Modifier.fillMaxSize(),
+            composeInput = if (live) composeInput else null,
+            grid = if (recording || editing) vm.snap else null,
+            pressedLanes = if (live) vm.pressedLanes else emptySet(),
+            reversed = recording,
+            previewNotes = if (live) vm.previewNotes() else emptyList(),
+            editor = if (editing) vm.editor else null,
+            editInput = if (editing) editInput else null,
+            topInset = topInset,
+            bottomInset = bottomInset,
+        )
+        Column(Modifier.fillMaxSize()) {
+            // Header (and settings when open). Only the header row's height counts for the track,
+            // so opening the settings does not move the hit line.
+            Column(Modifier.fillMaxWidth().background(PANEL).blockTouches()) {
                 Row(
-                    Modifier.align(Alignment.TopCenter).padding(top = 44.dp, start = 8.dp, end = 8.dp)
-                        .background(Palette.surface, RoundedCornerShape(8.dp)).padding(start = 12.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 4.dp).onSizeChanged { topInset = it.height.toFloat() },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+                    Column(Modifier.weight(1f)) {
+                        Text(vm.loaded?.title ?: vm.loaded?.sourceName ?: "", style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                        Text(
+                            "Stage ${playfield.stageAt(vm.songSeconds) + 1} of ${playfield.chart.sections.size.coerceAtLeast(1)}  ·  ${formatTime(vm.songSeconds)} / ${formatTime(vm.lengthSeconds)}",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    TextButton(onClick = { saveLauncher.launch(vm.saveName) }) { Text("Save") }
+                    TextButton(onClick = { showSettings = !showSettings }) { Text(if (showSettings) "Close" else "Settings") }
+                }
+                if (showSettings) SettingsPanel(vm)
+            }
+
+            // The open part of the track: touches go through to it.
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                vm.message?.let { msg ->
                     Text(
-                        "Your taps are about ${kotlin.math.abs(late)} ms " + (if (late > 0) "late" else "early") + " on the beat",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Palette.great,
+                        msg,
+                        Modifier.align(Alignment.TopCenter).padding(8.dp).background(Palette.surface).padding(horizontal = 12.dp, vertical = 6.dp),
+                        style = MaterialTheme.typography.bodyMedium,
                     )
-                    TextButton(onClick = vm::applyMeasuredLateness) { Text("Correct") }
+                }
+                // Recorded touches that are often late land one grid step late after snapping.
+                val late = vm.measuredLatenessMs
+                if (recording && late != null && kotlin.math.abs(late) >= 20) {
+                    Row(
+                        Modifier.align(Alignment.TopCenter).padding(top = 44.dp, start = 8.dp, end = 8.dp)
+                            .background(Palette.surface, RoundedCornerShape(8.dp)).padding(start = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "Your taps are about ${kotlin.math.abs(late)} ms " + (if (late > 0) "late" else "early") + " on the beat",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Palette.great,
+                        )
+                        TextButton(onClick = vm::applyMeasuredLateness) { Text("Correct") }
+                    }
                 }
             }
-            if ((recording || editMode) && vm.editVersion >= 0) {
-                Text(
-                    when {
-                        live -> "Tap, hold, slide or swipe along the music"
-                        recording -> "Press play to record"
-                        vm.isPlaying -> "Listening: pause to go back"
-                        else -> editHint(vm.editTool)
-                    },
-                    Modifier.align(Alignment.BottomCenter).padding(8.dp),
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-        }
 
-        // Transport
-        Slider(
-            value = vm.songSeconds.toFloat().coerceIn(0f, vm.lengthSeconds.toFloat().coerceAtLeast(1f)),
-            onValueChange = { vm.seekTo(it.toDouble()) },
-            valueRange = 0f..vm.lengthSeconds.toFloat().coerceAtLeast(1f),
-            modifier = Modifier.padding(horizontal = 12.dp),
-        )
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            IconButton(onClick = vm::restart) { Icon(Icons.Filled.Replay, "Restart") }
-            IconButton(onClick = vm::togglePlay) {
-                Icon(if (vm.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (vm.isPlaying) "Pause" else "Play")
-            }
-            FilterChip(selected = editMode, onClick = { vm.selectMode(PlayMode.Edit) }, label = { Text("Edit") })
-            FilterChip(selected = recording, onClick = { vm.selectMode(PlayMode.Record) }, label = { Text("Record") })
-        }
-        if (recording || editMode) {
-            val draft = vm.draft
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            // Transport and editor controls.
+            Column(
+                Modifier.fillMaxWidth().background(PANEL).blockTouches().onSizeChanged { bottomInset = it.height.toFloat() },
             ) {
-                // Reading editVersion refreshes this row after every edit.
-                val canUndo = vm.editVersion >= 0 && draft?.canUndo == true
-                IconButton(onClick = vm::undo, enabled = canUndo) { Icon(Icons.AutoMirrored.Filled.Undo, "Undo") }
-                IconButton(onClick = vm::redo, enabled = draft?.canRedo == true) { Icon(Icons.AutoMirrored.Filled.Redo, "Redo") }
-                Text(
-                    "${playfield.chart.notes.size} notes" + if (draft?.isDirty == true) " · not saved" else "",
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.weight(1f),
+                if ((recording || editMode) && vm.editVersion >= 0) {
+                    Text(
+                        when {
+                            live -> "Tap, hold, slide or swipe along the music"
+                            recording -> "Press play to record"
+                            vm.isPlaying -> "Listening: pause to go back"
+                            else -> editHint(vm.editTool)
+                        },
+                        Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 2,
+                    )
+                }
+                Slider(
+                    value = vm.songSeconds.toFloat().coerceIn(0f, vm.lengthSeconds.toFloat().coerceAtLeast(1f)),
+                    onValueChange = { vm.seekTo(it.toDouble()) },
+                    valueRange = 0f..vm.lengthSeconds.toFloat().coerceAtLeast(1f),
+                    modifier = Modifier.padding(horizontal = 12.dp),
                 )
-                Text("Snap ${vm.snap.label}", style = MaterialTheme.typography.bodySmall)
-            }
-            // Fixed height, so the track never moves when the controls change.
-            if (editMode) {
-                Column(
-                    Modifier.fillMaxWidth().height(EDITOR_CONTROLS_HEIGHT)
-                        .background(Palette.surface.copy(alpha = 0.55f)).padding(horizontal = 6.dp, vertical = 2.dp),
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    EditorControls(vm, enabled = editing)
+                    IconButton(onClick = vm::restart) { Icon(Icons.Filled.Replay, "Restart") }
+                    IconButton(onClick = vm::togglePlay) {
+                        Icon(if (vm.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (vm.isPlaying) "Pause" else "Play")
+                    }
+                    FilterChip(selected = editMode, onClick = { vm.selectMode(PlayMode.Edit) }, label = { Text("Edit") })
+                    FilterChip(selected = recording, onClick = { vm.selectMode(PlayMode.Record) }, label = { Text("Record") })
+                }
+                if (recording || editMode) {
+                    val draft = vm.draft
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        // Reading editVersion refreshes this row after every edit.
+                        val canUndo = vm.editVersion >= 0 && draft?.canUndo == true
+                        IconButton(onClick = vm::undo, enabled = canUndo) { Icon(Icons.AutoMirrored.Filled.Undo, "Undo") }
+                        IconButton(onClick = vm::redo, enabled = draft?.canRedo == true) { Icon(Icons.AutoMirrored.Filled.Redo, "Redo") }
+                        Text(
+                            "${playfield.chart.notes.size} notes" + if (draft?.isDirty == true) " · not saved" else "",
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text("Snap ${vm.snap.label}", style = MaterialTheme.typography.bodySmall)
+                    }
+                    // Fixed height, so the hit line never moves when the controls change.
+                    if (editMode) {
+                        Column(Modifier.fillMaxWidth().height(EDITOR_CONTROLS_HEIGHT).padding(horizontal = 6.dp, vertical = 2.dp)) {
+                            EditorControls(vm, enabled = editing)
+                        }
+                    }
                 }
             }
         }
@@ -262,6 +278,16 @@ private val Swipe.arrow: String
     }
 
 private val EDITOR_CONTROLS_HEIGHT = 126.dp
+
+/** Background of the panels floating over the track: the track shows through. */
+private val PANEL = Palette.background.copy(alpha = 0.6f)
+
+/** Touches on a floating panel stay there instead of reaching the track below. */
+private fun Modifier.blockTouches(): Modifier = pointerInput(Unit) {
+    awaitPointerEventScope {
+        while (true) awaitPointerEvent()
+    }
+}
 
 /** One button of a row of equal buttons that always fits the screen width. */
 @Composable
@@ -433,7 +459,7 @@ private fun MarkerControls(vm: PlayerViewModel, chart: BeatstarChart, marker: Ma
 @Composable
 private fun SettingsPanel(vm: PlayerViewModel) {
     Column(
-        Modifier.fillMaxWidth().heightIn(max = 380.dp).background(Palette.surface).verticalScroll(rememberScrollState()).padding(12.dp),
+        Modifier.fillMaxWidth().heightIn(max = 380.dp).background(Palette.surface.copy(alpha = 0.5f)).verticalScroll(rememberScrollState()).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text("Tempo: ${vm.bpmText} BPM. Tap tempo: tap on the beat while the music plays", style = MaterialTheme.typography.labelLarge)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
