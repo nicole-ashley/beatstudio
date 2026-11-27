@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.foundation.layout.Column
@@ -296,10 +295,10 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
                         maxLines = 2,
                     )
                 }
+                WaveformLoading(vm, Modifier.padding(horizontal = 16.dp))
                 Box(Modifier.padding(horizontal = 12.dp)) {
                     val range = vm.lengthSeconds.toFloat().coerceAtLeast(1f)
                     vm.waveform?.let { WaveformBackdrop(it, range.toDouble(), Modifier.matchParentSize()) }
-                    WaveformLoading(vm)
                     Slider(
                         value = vm.songSeconds.toFloat().coerceIn(0f, range),
                         onValueChange = { vm.seekTo(it.toDouble()) },
@@ -740,11 +739,11 @@ internal fun WaveformBackdrop(waveform: Waveform, lengthSeconds: Double, modifie
 
 /** While the music is converted or its waveform is read: a small spinner and label over the bar. */
 @Composable
-internal fun BoxScope.WaveformLoading(vm: PlayerViewModel) {
+internal fun WaveformLoading(vm: PlayerViewModel, modifier: Modifier = Modifier) {
     if (!vm.waveformLoading && !vm.audioConverting) return
+    // A line of its own above the bar, so it never covers the bar or its thumb.
     Row(
-        Modifier.align(Alignment.TopStart).padding(start = 10.dp, top = 2.dp)
-            .background(Palette.background.copy(alpha = 0.7f), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
+        modifier.padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
