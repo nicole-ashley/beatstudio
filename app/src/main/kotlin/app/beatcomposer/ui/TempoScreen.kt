@@ -111,11 +111,11 @@ fun TempoScreen(
 
         // Always visible: the music and where we are in it.
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            WaveformLoading(vm, Modifier.padding(start = 4.dp))
             Box(Modifier.fillMaxWidth().height(56.dp)) {
                 val range = vm.lengthSeconds.toFloat().coerceAtLeast(1f)
                 val changeSeconds = (1 until timing.segments.size).map { timing.segmentStartSeconds(it) }
                 vm.waveform?.let { WaveformBackdrop(it, range.toDouble(), Modifier.matchParentSize(), markers = changeSeconds) }
-                WaveformLoading(vm)
                 Slider(
                     value = vm.songSeconds.toFloat().coerceIn(0f, range),
                     onValueChange = { vm.seekTo(it.toDouble()) },

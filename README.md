@@ -214,6 +214,24 @@ The tools sit in one row: **Select**, **Tap**, **Hold**, **Rail**, **Mark**, **E
   deleted. On a new chart, the default stages become real markers the first time you use this tool.
 - **Erase**: tap a note to delete it.
 
+**Chart checks**: in Edit, problems are marked in red as you work: a red outline on the note, and a red
+line over the gap that is too short (or along the right edge for a part that is too dense). The
+**⚠ issues** button next to the note count jumps to the next one and says what it is; a selected note
+with a problem shows it in place of the hint. The checks are: notes overlapping a hold or rail in
+their lane (or two on the same spot), notes too close in one lane, a swipe right after a hold in its
+lane (or a hold's end swipe right before a note), more than two notes at once, too many notes per
+second for the difficulty, rails or diagonal swipes in a chart that is not Deluxe, notes outside the
+three lanes, and notes after the last stage end. Gaps are measured in time, so they follow the tempo.
+
+| Difficulty | Same-lane gap | Swipe after a hold | Notes per second (over 4 s) |
+|---|---|---|---|
+| Normal | 200 ms | 300 ms | 4.0 |
+| Hard | 150 ms | 250 ms | 5.5 |
+| Extreme | 100 ms | 200 ms | 7.5 |
+
+These limits are not from the game: they were set so that official charts raise almost no issues on
+their own difficulty. They live in `CheckLimits` in core.
+
 **Several notes**: with Select, long press a note to start a multi-selection; then taps add and
 remove notes, and a tap on an empty spot ends it. Drag a selected note to move them all, or use the
 buttons: one grid step earlier or later, one lane left or right, mirror, copy, paste (the first note

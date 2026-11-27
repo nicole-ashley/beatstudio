@@ -29,6 +29,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.sp
 import app.beatcomposer.core.compose.BeatSnap
 import app.beatcomposer.core.compose.ChartEditor
+import app.beatcomposer.core.compose.ChartIssue
 import app.beatcomposer.core.compose.Marker
 import app.beatcomposer.core.compose.MarkerKind
 import app.beatcomposer.core.compose.effectsOf
@@ -103,7 +104,7 @@ interface EditInput {
  * as they pass, so recorded notes stay visible (used in record mode).
  * With [editor], the paused field shows the manual editor: every note (also below the hit
  * line), the selection, the note being drawn or moved, and the rail tool's points.
- * [editInput] gets its touches.
+ * [editInput] gets its touches. [issues] are marked in red.
  */
 @Composable
 fun PlayfieldCanvas(
@@ -128,6 +129,8 @@ fun PlayfieldCanvas(
     previewNotes: List<Note> = emptyList(),
     editor: ChartEditor? = null,
     editInput: EditInput? = null,
+    /** Chart problems, marked in red (the editor). */
+    issues: List<ChartIssue> = emptyList(),
     /** Pixels at the top and bottom covered by see-through UI; the track keeps going under them. */
     topInset: Float = 0f,
     bottomInset: Float = 0f,
@@ -440,6 +443,23 @@ fun PlayfieldCanvas(
             }
         }
 
+        // Chart problems: a red outline on the note, and a red line over the time that is too short.
+        for (issue in issues) {
+            val y0 = yOf(issue.beat)
+            val y1 = yOf(issue.endBeat)
+            if (maxOf(y0, y1) < -tileH || minOf(y0, y1) > size.height + tileH) continue
+            val note = issue.note
+            if (note != null && note in hidden) continue // being moved
+            if (note == null) {
+                // A stretch of the song (too dense): a bar along the right edge.
+                drawLine(Palette.miss, Offset(size.width - 5f, y0), Offset(size.width - 5f, y1), 10f, StrokeCap.Round)
+                continue
+            }
+            val x = laneX(note.lane.toDouble())
+            if (y1 != y0) drawLine(Palette.miss.copy(alpha = 0.8f), Offset(x, y0), Offset(x, y1), 6f, StrokeCap.Round)
+            drawIssue(x, yOf(note.startBeat), tileW, tileH)
+        }
+
         // Editor: the selection, the hold tool's start and the rail tool's points.
         if (editor != null) {
             fun pointOffset(p: NotePoint) = Offset(laneX(p.lane.toDouble()), yOf(p.beat))
@@ -531,6 +551,15 @@ private fun markerLabel(chart: BeatstarChart, m: Marker): String = when (m.kind)
     MarkerKind.Speed -> "Speed ${"%.2f".format(chart.multiplierOf(m) ?: 0.0)}"
     MarkerKind.Perfect -> "Perfect ${"%.2f".format(chart.multiplierOf(m) ?: 0.0)}"
     MarkerKind.Effect -> chart.effectsOf(m).joinToString(" + ") { Effects.name(it) ?: "#$it" }
+}
+
+/** Red outline around a tile with a problem. */
+private fun DrawScope.drawIssue(cx: Float, cy: Float, w: Float, h: Float) {
+    val pad = h * 0.08f
+    drawRoundRect(
+        Palette.miss, Offset(cx - w / 2 - pad, cy - h / 2 - pad), Size(w + pad * 2, h + pad * 2),
+        CornerRadius(h * 0.22f), style = Stroke(width = 6f),
+    )
 }
 
 /** Outline around a selected tile. */
