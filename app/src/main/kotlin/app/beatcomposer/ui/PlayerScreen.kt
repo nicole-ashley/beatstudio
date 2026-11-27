@@ -176,18 +176,9 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit) {
                         vm.isPlaying -> "Listening: pause to go back"
                         else -> editHint(vm.editTool)
                     },
-                    Modifier.align(Alignment.BottomCenter).padding(8.dp).padding(bottom = if (editMode) EDITOR_CONTROLS_HEIGHT else 0.dp),
+                    Modifier.align(Alignment.BottomCenter).padding(8.dp),
                     style = MaterialTheme.typography.bodySmall,
                 )
-            }
-            // Editor controls float over the bottom of the track on a see-through background.
-            if (editMode) {
-                Column(
-                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(EDITOR_CONTROLS_HEIGHT)
-                        .background(Palette.background.copy(alpha = 0.55f)).padding(horizontal = 6.dp, vertical = 2.dp),
-                ) {
-                    EditorControls(vm, enabled = editing)
-                }
             }
             if (vm.mode == PlayMode.Play) vm.session?.let { s ->
                 if (vm.frame >= 0) {
@@ -241,6 +232,15 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit) {
                     modifier = Modifier.weight(1f),
                 )
                 Text("Snap ${vm.snap.label}", style = MaterialTheme.typography.bodySmall)
+            }
+            // Fixed height, so the track never moves when the controls change.
+            if (editMode) {
+                Column(
+                    Modifier.fillMaxWidth().height(EDITOR_CONTROLS_HEIGHT)
+                        .background(Palette.surface.copy(alpha = 0.55f)).padding(horizontal = 6.dp, vertical = 2.dp),
+                ) {
+                    EditorControls(vm, enabled = editing)
+                }
             }
         }
     }
