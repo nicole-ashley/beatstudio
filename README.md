@@ -150,12 +150,13 @@ The score follows the game, as worked out from play-throughs (`GameScore` in `co
 - A song is worth 50,000 (Normal), 75,000 (Hard) or 100,000 (Extreme). Each stage end adds 2,000; the
   notes share the rest in proportion to the chart's raw max score (info.json `maxScore`, or the same
   count the export uses: 250 per note × the multiplier, plus 50 per beat a hold or rail crosses).
+  info.json's value does not always match that count, so a full run may not land exactly on the total.
 - A note scores Perfect+ 100%, Perfect 80%, Great 40% of its value, times the multiplier.
 - The multiplier rises with Perfect+ and Perfect notes in a row: x2 after 10, x3 after 25, x4 after 50,
-  x5 after 100 (Normal stops at x3, Hard at x4). A Great drops it to the start of the previous step and
+  x5 after 100 (x4 seen on a Normal song; x5 at 100 is a guess). A Great drops it to the start of the previous step and
   is scored there; a Miss drops it to x1.
-- The difficulty comes from info.json, or from the chart's speed and perfect tables; change it under
-  Settings.
+- The song difficulty comes from info.json, or from the chart's speed and perfect tables. Change it
+  under Settings; Export starts from the same choice.
 
 ## Editing
 

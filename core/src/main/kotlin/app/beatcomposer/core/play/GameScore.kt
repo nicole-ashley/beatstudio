@@ -15,6 +15,8 @@ import kotlin.math.roundToLong
  * - A note is worth 250 raw points × the multiplier × the judgement's share (Perfect+ 1,
  *   Perfect 0.8, Great 0.4, Miss 0). Each beat line a hold or rail crosses adds 50 raw points
  *   (not multiplied) when it is completed. A hold or rail with an end swipe counts as two notes.
+ *   info.json `maxScore` does not always match that count (one community chart says 227,400
+ *   where the count gives 244,200), so a full run can land above or below the total.
  * - The multiplier goes up with the streak of Perfect+ and Perfect notes: x2 after
  *   [STEPS][1] notes, x3 after [STEPS][2], and so on, up to [maxMultiplier]. A Great drops it
  *   to the start of the previous step and is scored there; a Miss drops it to x1.
@@ -37,11 +39,11 @@ class GameScore(
         Difficulty.Hard -> 75_000
         Difficulty.Extreme -> 100_000
     }
-    val maxMultiplier: Int = when (difficulty) {
-        Difficulty.Normal -> 3
-        Difficulty.Hard -> 4
-        Difficulty.Extreme -> 5
-    }
+    /**
+     * Seen in play: x4 at a streak of 50 on a Normal song, so Normal is not capped at x3 as some
+     * guides say. x5 at 100 is the guess for every difficulty until a play shows otherwise.
+     */
+    val maxMultiplier: Int = 5
 
     /** Shown points per raw point. */
     val scale: Double = if (rawMax > 0) (displayMax - STAGE_BONUS * stageCount).coerceAtLeast(0.0) / rawMax else 0.0

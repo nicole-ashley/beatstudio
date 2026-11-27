@@ -76,13 +76,13 @@ class GameScoreTest {
     fun aFullPerfectPlusRunReachesTheMax() {
         for (d in Difficulty.entries) {
             val notes = 400
-            // Raw max as SongExport.maxScore counts it for taps only.
+            // Raw max of an all-tap chart with the multiplier steps of GameScore.
             val raw = (1..notes).sumOf { i ->
                 when {
                     i <= 10 -> 250
                     i <= 25 -> 500
-                    i <= 50 || d == Difficulty.Normal -> 750
-                    i <= 100 || d == Difficulty.Hard -> 1000
+                    i <= 50 -> 750
+                    i <= 100 -> 1000
                     else -> 1250
                 }.toInt()
             }

@@ -34,6 +34,8 @@ data class ExportInput(
     /** The music file as the user picked it (before any conversion for playback). */
     val musicUri: Uri?,
     val musicName: String?,
+    /** The difficulty chosen in the player, if any. */
+    val difficulty: Difficulty? = null,
 )
 
 /** Where the song audio comes from. */
@@ -92,7 +94,7 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
         chartDefaults = defaults
         useDefaultTimelines = defaults != null
         deluxe = SongExport.needsDeluxe(newInput.chart)
-        if (defaults != null) difficulty = defaults
+        (newInput.difficulty ?: defaults)?.let { difficulty = it }
         audioSource = AudioSource.Music
         status = null
         error = null

@@ -200,7 +200,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             difficulty = info.difficulty?.let(Difficulty::fromId) ?: loaded?.difficulty,
             maxScore = info.maxScore ?: loaded?.maxScore,
         )
-        loaded?.difficulty?.let { testDifficulty = it }
+        loaded?.difficulty?.let { songDifficulty = it }
         info.bpm?.let {
             setTiming(SongTiming(it, 0.0), notesKeepTime = false)
             bakedOffsetChecked = false
@@ -278,7 +278,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun applyLoaded(chart: LoadedChart) {
         loaded = chart
-        testDifficulty = chart.difficulty ?: SongExport.defaultTimelinesOf(chart.chart) ?: Difficulty.Normal
+        songDifficulty = chart.difficulty ?: SongExport.defaultTimelinesOf(chart.chart) ?: Difficulty.Normal
         needsTempo = chart.needsTempo
         // Without a tempo, a placeholder lets the player (and the tempo page) open.
         bpmText = formatBpm(chart.bpm ?: PLACEHOLDER_BPM)
@@ -355,11 +355,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Starts judging again from the current position, without moving the music. */
-    /** The difficulty Test scores for: from info.json, or guessed from the chart's tables. */
-    var testDifficulty by mutableStateOf(Difficulty.Normal); private set
+    /** The song's difficulty: from info.json, or guessed from the chart's tables. Test scores with it and Export starts from it. */
+    var songDifficulty by mutableStateOf(Difficulty.Normal); private set
 
-    fun changeTestDifficulty(d: Difficulty) {
-        testDifficulty = d
+    fun changeSongDifficulty(d: Difficulty) {
+        songDifficulty = d
         restartJudging()
     }
 
@@ -369,7 +369,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
      */
     private fun newSession(chart: BeatstarChart, timing: SongTiming): PlaySession {
         val maxScore = loaded?.maxScore?.takeIf { draft?.isDirty != true }
-        return PlaySession(chart, timing, score = GameScore(chart, testDifficulty, maxScore))
+        return PlaySession(chart, timing, score = GameScore(chart, songDifficulty, maxScore))
     }
 
     fun restartJudging() {
@@ -1014,7 +1014,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun exportInput(): ExportInput? {
         val l = loaded ?: return null
         val t = timing ?: return null
-        return ExportInput(t.flatten(l.chart), t.bpm, t.offsetSeconds, l.title, l.artist, audioSourceUri, audioName)
+        return ExportInput(t.flatten(l.chart), t.bpm, t.offsetSeconds, l.title, l.artist, audioSourceUri, audioName, songDifficulty)
     }
 
     companion object {

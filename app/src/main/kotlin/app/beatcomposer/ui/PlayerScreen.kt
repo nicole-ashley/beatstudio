@@ -526,6 +526,12 @@ private fun SettingsPanel(vm: PlayerViewModel, onOpenTempo: () -> Unit) {
     Column(
         Modifier.fillMaxWidth().heightIn(max = 380.dp).background(Palette.surface.copy(alpha = 0.5f)).verticalScroll(rememberScrollState()).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("Song difficulty (Test score and export)", style = MaterialTheme.typography.labelLarge)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (d in listOf(Difficulty.Normal, Difficulty.Hard, Difficulty.Extreme)) {
+                FilterChip(selected = vm.songDifficulty == d, onClick = { vm.changeSongDifficulty(d) }, label = { Text(d.name) })
+            }
+        }
         // Tempo, offset, tap tempo and tempo changes have their own page.
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -541,12 +547,6 @@ private fun SettingsPanel(vm: PlayerViewModel, onOpenTempo: () -> Unit) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             for (r in listOf(0.5, 0.75, 1.0)) {
                 FilterChip(selected = vm.rate == r, onClick = { vm.changeRate(r) }, label = { Text("${(r * 100).roundToInt()}%") })
-            }
-        }
-        Text("Test: score as", style = MaterialTheme.typography.labelLarge)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            for (d in listOf(Difficulty.Normal, Difficulty.Hard, Difficulty.Extreme)) {
-                FilterChip(selected = vm.testDifficulty == d, onClick = { vm.changeTestDifficulty(d) }, label = { Text(d.name) })
             }
         }
         Text("Recording: snap to", style = MaterialTheme.typography.labelLarge)
