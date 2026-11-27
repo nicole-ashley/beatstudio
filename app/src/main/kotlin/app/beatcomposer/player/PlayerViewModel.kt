@@ -348,6 +348,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         songSeconds = t
         lastFrameSeconds = t
         pendingSeek = true
+        // In Test, judging starts again from wherever the scroll stops.
+        if (mode == PlayMode.Test) restartJudging()
     }
 
     /** Pinch zoom in the editor: [factor] above 1 shows more of the song. */
@@ -414,7 +416,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 rebuildChart() // a new chart gets its stages from the song length
             }
         }
-        session?.update(t)
+        // Judge only while the music plays: scrolling a paused track must not count misses.
+        if (isPlaying) session?.update(t)
         if (isPlaying) playCues(lastFrameSeconds, t)
         lastFrameSeconds = t
         val pf = playfield

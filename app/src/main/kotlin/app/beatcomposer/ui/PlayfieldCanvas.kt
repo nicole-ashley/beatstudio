@@ -565,5 +565,6 @@ private fun DrawScope.drawRail(
     val head = if (started) Offset(laneX(note.laneAt(beatNow)), hitY) else Offset(laneX(note.lane.toDouble()), yOf(note.startBeat))
     drawCircle(Palette.railCore, radius = laneW * 0.07f, center = head)
     note.swipe?.let { drawArrow(Offset(laneX(note.points.last().lane.toDouble()), yOf(note.endBeat)), tileH * 0.55f, it) }
-    if (!started) drawTile(head.x, head.y, tileW * 0.6f, tileH * 0.6f, null)
+    // The head is a full-size tile, the same as a tap.
+    if (!started) drawTile(head.x, head.y, tileW, tileH, null)
 }
