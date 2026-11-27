@@ -56,6 +56,9 @@ enum class AudioSource {
     AudioBundle,
 }
 
+/** An installed app that "Export & play" can open: the modded Beatstar or Beatclone. */
+data class GameApp(val packageName: String, val label: String)
+
 class ExportViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("export", Context.MODE_PRIVATE)
 
@@ -80,6 +83,9 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
 
     var songsFolder by mutableStateOf(prefs.getString(KEY_SONGS, null)?.let(Uri::parse)); private set
     var songsFolderName by mutableStateOf(prefs.getString(KEY_SONGS_NAME, null)); private set
+
+    /** The game app opened by [exportAndPlay], chosen once and remembered. */
+    var game by mutableStateOf(prefs.getString(KEY_GAME, null)?.let { GameApp(it, prefs.getString(KEY_GAME_NAME, null) ?: it) }); private set
 
     var busy by mutableStateOf(false); private set
     var status by mutableStateOf<String?>(null); private set
@@ -130,8 +136,70 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().putString(KEY_SONGS, uri.toString()).putString(KEY_SONGS_NAME, songsFolderName).apply()
     }
 
-    /** Builds the song folder and writes it into the songs folder. */
-    fun export() {
+    /**
+     * Installed apps that look like Beatstar builds (the label or package mentions "beat"), the
+     * chosen one first. The mod builds have no fixed package name, so the user picks one once.
+     */
+    fun gameCandidates(): List<GameApp> {
+        val pm = getApplication<Application>().packageManager
+        val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val own = getApplication<Application>().packageName
+        val all = pm.queryIntentActivities(launcher, 0)
+            .map { GameApp(it.activityInfo.packageName, it.loadLabel(pm).toString()) }
+            .filter { it.packageName != own }
+            .distinctBy { it.packageName }
+        val beat = all.filter { "beat" in it.label.lowercase() || "beat" in it.packageName.lowercase() }
+        val chosen = game?.let { g -> all.firstOrNull { it.packageName == g.packageName } }
+        return (listOfNotNull(chosen) + beat.sortedBy { it.label.lowercase() }).distinctBy { it.packageName }
+    }
+
+    /** Every launchable app, for when the game is not found by [gameCandidates]. */
+    fun allApps(): List<GameApp> {
+        val pm = getApplication<Application>().packageManager
+        val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val own = getApplication<Application>().packageName
+        return pm.queryIntentActivities(launcher, 0)
+            .map { GameApp(it.activityInfo.packageName, it.loadLabel(pm).toString()) }
+            .filter { it.packageName != own }
+            .distinctBy { it.packageName }
+            .sortedBy { it.label.lowercase() }
+    }
+
+    fun pickGame(app: GameApp) {
+        game = app
+        prefs.edit().putString(KEY_GAME, app.packageName).putString(KEY_GAME_NAME, app.label).apply()
+    }
+
+    val canExportAndPlay: Boolean get() = canExport && game != null
+
+    /** Exports like [export], then opens the game so the song can be tried at once. */
+    fun exportAndPlay() {
+        val app = game ?: return
+        export { launchGame(app) }
+    }
+
+    /** Opens the game. Returns false (and sets [error]) when it is not installed any more. */
+    private fun launchGame(app: GameApp): Boolean {
+        val context = getApplication<Application>()
+        val intent = context.packageManager.getLaunchIntentForPackage(app.packageName)
+        if (intent == null) {
+            error = "${app.label} is not installed. Choose the game again."
+            return false
+        }
+        // The game reads the songs folder when it starts; if it is already running it may not see
+        // the new song until it is closed from the recent apps and opened again.
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        return try {
+            context.startActivity(intent)
+            true
+        } catch (e: Exception) {
+            error = "Could not open ${app.label}: ${e.message ?: e}"
+            false
+        }
+    }
+
+    /** Builds the song folder and writes it into the songs folder, then calls [onDone] if it worked. */
+    fun export(onDone: (() -> Unit)? = null) {
         val inp = input ?: return
         val tree = songsFolder ?: return
         val songId = id ?: return
@@ -156,6 +224,7 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
                 prefs.edit().putInt(idKey(details.title, details.artist), songId).apply()
                 warnings = result.second
                 status = "Exported to ${songsFolderName ?: "the songs folder"}/${result.first}"
+                onDone?.invoke()
             } catch (e: Exception) {
                 status = null
                 error = "Export failed: ${e.message ?: e}"
@@ -291,5 +360,7 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
     private companion object {
         const val KEY_SONGS = "songsFolder"
         const val KEY_SONGS_NAME = "songsFolderName"
+        const val KEY_GAME = "gamePackage"
+        const val KEY_GAME_NAME = "gameName"
     }
 }
