@@ -82,9 +82,9 @@ fun ExportScreen(
                 OutlinedButton(onClick = vm::newId) { Text("New id") }
             }
             Text("Each song needs its own id. Export the same song again with the same id to update it.", style = MaterialTheme.typography.bodySmall)
-            // Difficulty and Deluxe are set in the player's Settings, for the editor and Test too.
+            // Difficulty and Deluxe are set in Project settings, for the editor and Test too.
             Text(
-                "${vm.difficulty.name}" + (if (vm.deluxe) ", Deluxe" else "") + ". Change it in the player's Settings.",
+                "${vm.difficulty.name}" + (if (vm.deluxe) ", Deluxe" else "") + ". Change it in the editor's Project settings.",
                 style = MaterialTheme.typography.bodyMedium,
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
