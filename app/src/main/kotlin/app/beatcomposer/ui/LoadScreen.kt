@@ -108,6 +108,6 @@ fun LoadScreen(vm: PlayerViewModel, onStart: () -> Unit) {
 
         vm.error?.let { Text(it, color = Palette.miss) }
 
-        Button(onClick = onStart, enabled = vm.canStart, modifier = Modifier.fillMaxWidth()) { Text("Play") }
+        Button(onClick = onStart, enabled = vm.canStart, modifier = Modifier.fillMaxWidth()) { Text("Load") }
     }
 }

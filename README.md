@@ -49,7 +49,7 @@ those tests are skipped.
    `__data` file or a `.wem`. Wwise Vorbis audio is converted to Ogg Vorbis on the phone (a port of
    ww2ogg, BSD licence, see `core/src/main/resources/app/beatcomposer/core/audio/WW2OGG-LICENSE.txt`).
    A song folder's `audio.bundle` is loaded automatically.
-4. **Edit** shows the chart and plays it by itself (see Editing below). **Play** lets you tap, hold, follow rails and swipe, and judges each note.
+4. **Load** opens the player. **Edit** shows the chart and plays it by itself (see Editing below); **Record** records notes along the song.
    Settings: music speed (50 to 100%), metronome and hit sounds (useful without music), audio offset,
    and scroll time. The metronome is on by default when no music is loaded.
 
@@ -66,8 +66,8 @@ and choose **Record**.
   lifting is an instant step. Notes snap to
   the beat grid shown on the track.
 - In record mode the track runs the other way: new notes appear at the hit line and move up, so you see
-  what you just recorded. Edit and Play scroll as in the game.
-- **Undo / Redo** under the transport. **Edit** and **Play** test what you recorded at any time.
+  what you just recorded. Edit scrolls as in the game.
+- **Undo / Redo** under the transport. **Edit** plays back what you recorded at any time.
 - Settings: **snap** (1/1 to 1/8 of a beat, or off) and **tap delay**, subtracted from each touch if your
   notes land late. While you record, the app measures how far your touches are from the nearest beat
   (median of the last touches near a beat); when they are 20 ms or more off, **Correct** adds that to

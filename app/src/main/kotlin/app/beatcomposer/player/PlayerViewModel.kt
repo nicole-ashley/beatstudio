@@ -36,13 +36,12 @@ import app.beatcomposer.core.moonscraper.MoonscraperWriter
 import app.beatcomposer.core.moonscraper.RailMode
 import app.beatcomposer.core.moonscraper.SongMeta
 import app.beatcomposer.core.play.Cues
-import app.beatcomposer.core.play.Judgement
 import app.beatcomposer.core.play.PlaySession
 import app.beatcomposer.core.play.Playfield
 import app.beatcomposer.core.play.SongTiming
 
-/** Edit: the manual editor, and playing there only listens. Play: judged play. Record: live recording. */
-enum class PlayMode { Edit, Play, Record }
+/** Edit: the manual editor, and playing there only listens. Record: live recording. */
+enum class PlayMode { Edit, Record }
 
 class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private val loader = SongLoader(app)
@@ -264,7 +263,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         if (isPlaying) pause()
         editor?.cancel()
         mode = newMode
-        if (newMode == PlayMode.Play) restartJudging()
     }
 
     fun play() {
@@ -386,15 +384,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             c.play(if (cueFinder.barIn(from, to)) ClickPlayer.Sound.Accent else ClickPlayer.Sound.Tick)
         }
         if (!hitSounds || mode == PlayMode.Record) return // record mode clicks on each touch instead
-        if (mode == PlayMode.Edit) {
-            if (cueFinder.noteStartsIn(from, to) > 0) c.play(ClickPlayer.Sound.Hit)
-        } else {
-            // In play mode, sound only the notes the player actually hit.
-            val events = session?.events ?: return
-            val fresh = events.subList(lastEventCount.coerceAtMost(events.size), events.size)
-            if (fresh.any { it.judgement != Judgement.Miss }) c.play(ClickPlayer.Sound.Hit)
-            lastEventCount = events.size
-        }
+        if (cueFinder.noteStartsIn(from, to) > 0) c.play(ClickPlayer.Sound.Hit)
     }
 
     // --- composer ---
