@@ -12,6 +12,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -48,6 +49,9 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.unit.dp
 import app.beatcomposer.core.compose.BeatSnap
+import app.beatcomposer.core.compose.EditTool
+import app.beatcomposer.core.model.Note
+import app.beatcomposer.core.model.NoteSize
 import app.beatcomposer.core.model.Swipe
 import kotlinx.coroutines.delay
 import app.beatcomposer.core.play.Judgement
@@ -64,13 +68,26 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit) {
     }
     val composeInput = remember(vm) {
         object : ComposeInput {
-            override fun down(pointer: Long, laneX: Double, position: Double) = vm.recordDown(pointer, laneX, position)
+            override fun down(pointer: Long, laneX: Double, position: Double) = vm.recordDown(pointer, laneX)
             override fun move(pointer: Long, laneX: Double) = vm.recordMove(pointer, laneX)
             override fun swipe(pointer: Long, direction: Swipe) = vm.recordSwipe(pointer, direction)
             override fun up(pointer: Long) = vm.recordUp(pointer)
         }
     }
+    val editInput = remember(vm) {
+        object : EditInput {
+            override fun down(laneX: Double, position: Double) = vm.editDown(laneX, position)
+            override fun drag(laneX: Double, position: Double) = vm.editDrag(laneX, position)
+            override fun flick(direction: Swipe) = vm.editFlick(direction)
+            override fun up() = vm.editUp()
+            override fun cancel() = vm.editCancel()
+            override fun scroll(units: Double) = vm.scrollBy(units)
+            override fun zoom(factor: Double) = vm.zoomBy(factor)
+        }
+    }
     val recording = vm.mode == PlayMode.Record
+    val live = vm.isLiveRecording
+    val editing = vm.isEditing
     LaunchedEffect(vm.message) {
         if (vm.message != null) {
             delay(2500)
@@ -114,11 +131,13 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit) {
                 acceptInput = vm.mode == PlayMode.Play,
                 now = vm::now,
                 modifier = Modifier.fillMaxSize(),
-                composeInput = if (recording) composeInput else null,
-                grid = if (recording) vm.snap else null,
-                pressedLanes = if (recording) vm.pressedLanes else emptySet(),
-                reversed = recording,
-                previewNotes = if (recording) vm.previewNotes() else emptyList(),
+                composeInput = if (live) composeInput else null,
+                grid = if (live || editing) vm.snap else null,
+                pressedLanes = if (live) vm.pressedLanes else emptySet(),
+                reversed = live,
+                previewNotes = if (live) vm.previewNotes() else emptyList(),
+                editor = if (editing) vm.editor else null,
+                editInput = if (editing) editInput else null,
             )
             vm.message?.let { msg ->
                 Text(
@@ -127,9 +146,30 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit) {
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
+            // Recorded touches that are often late land one grid step late after snapping.
+            // Drawn over the track so the lanes never move when it appears.
+            val late = vm.measuredLatenessMs
+            if (recording && late != null && kotlin.math.abs(late) >= 20) {
+                Row(
+                    Modifier.align(Alignment.TopCenter).padding(top = 44.dp, start = 8.dp, end = 8.dp)
+                        .background(Palette.surface, RoundedCornerShape(8.dp)).padding(start = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "Your taps are about ${kotlin.math.abs(late)} ms " + (if (late > 0) "late" else "early") + " on the beat",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Palette.great,
+                    )
+                    TextButton(onClick = vm::applyMeasuredLateness) { Text("Correct") }
+                }
+            }
             if (recording && vm.editVersion >= 0) {
                 Text(
-                    if (vm.isPlaying) "Tap, hold, slide or swipe along the music" else "Paused: tap to add or delete a note",
+                    when {
+                        live -> "Tap, hold, slide or swipe along the music"
+                        vm.isPlaying -> "Playing from here: pause to go back"
+                        else -> editHint(vm.editTool)
+                    },
                     Modifier.align(Alignment.BottomCenter).padding(8.dp),
                     style = MaterialTheme.typography.bodySmall,
                 )
@@ -187,22 +227,96 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit) {
                 )
                 Text("Snap ${vm.snap.label}", style = MaterialTheme.typography.bodySmall)
             }
-            // Recorded touches that are often late land one grid step late after snapping.
-            val late = vm.measuredLatenessMs
-            if (late != null && kotlin.math.abs(late) >= 20) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        "Your taps are about ${kotlin.math.abs(late)} ms " + (if (late > 0) "late" else "early") + " on the beat",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Palette.great,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(onClick = vm::applyMeasuredLateness) { Text("Correct") }
-                }
+            // Fixed height, so the track never moves when the controls change.
+            Column(Modifier.fillMaxWidth().height(EDITOR_CONTROLS_HEIGHT)) {
+                if (editing) EditorControls(vm)
             }
+        }
+    }
+}
+
+private fun editHint(tool: EditTool): String = when (tool) {
+    EditTool.Select -> "Touch a note to select it, drag to move it. Two fingers scroll and zoom"
+    EditTool.Tap -> "Touch to add a tap, flick to make it a swipe"
+    EditTool.Hold -> "Press and drag up to draw a hold"
+    EditTool.Rail -> "Touch each point of the rail, then Done"
+    EditTool.Erase -> "Touch a note to delete it"
+}
+
+private val Swipe.arrow: String
+    get() = when (this) {
+        Swipe.Up -> "↑"
+        Swipe.Down -> "↓"
+        Swipe.Left -> "←"
+        Swipe.Right -> "→"
+        Swipe.UpLeft -> "↖"
+        Swipe.UpRight -> "↗"
+        Swipe.DownRight -> "↘"
+        Swipe.DownLeft -> "↙"
+    }
+
+private val EDITOR_CONTROLS_HEIGHT = 136.dp
+
+/** The manual editor's tools, the rail tool's buttons and the selected note's settings. */
+@Composable
+private fun EditorControls(vm: PlayerViewModel) {
+    val editor = vm.editor ?: return
+    // Reading editVersion refreshes these controls after every editor change.
+    val version = vm.editVersion
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        for (tool in EditTool.entries) {
+            FilterChip(selected = vm.editTool == tool, onClick = { vm.selectTool(tool) }, label = { Text(tool.name) })
+        }
+        TextButton(onClick = vm::previewFromHere) { Text("Play from here") }
+    }
+    val railPoints = if (version >= 0) editor.railPoints else emptyList()
+    if (vm.editTool == EditTool.Rail && railPoints.isNotEmpty()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("${railPoints.size} points", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+            TextButton(onClick = vm::cancelRail) { Text("Cancel") }
+            TextButton(onClick = vm::finishRail, enabled = railPoints.size >= 2) { Text("Done") }
+        }
+    }
+    val selected = editor.selected ?: return
+    SelectionPanel(vm, selected, editor.selectedPoint)
+}
+
+@Composable
+private fun SelectionPanel(vm: PlayerViewModel, note: Note, selectedPoint: Int?) {
+    Column(Modifier.fillMaxWidth().background(Palette.surface).padding(horizontal = 8.dp, vertical = 2.dp)) {
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(if (note is Note.Tap) "Swipe" else "End swipe", style = MaterialTheme.typography.labelMedium)
+            FilterChip(selected = note.swipe == null, onClick = { vm.setSwipe(null) }, label = { Text("None") })
+            for (s in Swipe.entries) {
+                FilterChip(selected = note.swipe == s, onClick = { vm.setSwipe(s) }, label = { Text(s.arrow) })
+            }
+        }
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            TextButton(onClick = vm::deleteSelected) { Text("Delete note") }
+            if (note is Note.Rail) {
+                Text(
+                    selectedPoint?.let { "Point ${it + 1} of ${note.points.size}" } ?: "Touch a point",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                TextButton(onClick = vm::addPointAfterSelected, enabled = selectedPoint != null) { Text("Add point") }
+                TextButton(onClick = vm::deleteSelectedPoint, enabled = selectedPoint != null && note.points.size > 2) { Text("Delete point") }
+            }
+            Text("Size", style = MaterialTheme.typography.labelMedium)
+            FilterChip(selected = note.size == null, onClick = { vm.setSize(null) }, label = { Text("Normal") })
+            FilterChip(selected = note.size == NoteSize.SameAsPrevious, onClick = { vm.setSize(NoteSize.SameAsPrevious) }, label = { Text("/1 as previous") })
+            FilterChip(selected = note.size == NoteSize.SameAsNext, onClick = { vm.setSize(NoteSize.SameAsNext) }, label = { Text("/2 as next") })
         }
     }
 }

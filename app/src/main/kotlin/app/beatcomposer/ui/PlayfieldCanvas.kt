@@ -1,6 +1,8 @@
 package app.beatcomposer.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -24,8 +26,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.sp
 import app.beatcomposer.core.compose.BeatSnap
+import app.beatcomposer.core.compose.ChartEditor
 import app.beatcomposer.core.model.Effects
 import app.beatcomposer.core.model.Note
+import app.beatcomposer.core.model.NotePoint
 import app.beatcomposer.core.model.Swipe
 import app.beatcomposer.core.play.Judgement
 import app.beatcomposer.core.play.PlaySession
@@ -50,12 +54,31 @@ interface ComposeInput {
 }
 
 /**
+ * Touches in the manual editor, in lane and track coordinates (see [PlayfieldCanvas]).
+ * One finger edits; two fingers scroll ([scroll], in track units the fingers moved down)
+ * and pinch to zoom ([zoom] above 1 shows more of the song).
+ */
+interface EditInput {
+    fun down(laneX: Double, position: Double)
+    fun drag(laneX: Double, position: Double)
+    fun flick(direction: Swipe)
+    fun up()
+    /** A second finger came down: drop the one-finger gesture. */
+    fun cancel()
+    fun scroll(units: Double)
+    fun zoom(factor: Double)
+}
+
+/**
  * Draws the play field and, in play mode, turns touches into session input.
  * [frame] only exists to make the canvas redraw every frame.
  * In record mode, [composeInput] gets the touches, [grid] draws the beat grid and
  * [pressedLanes] lights the lanes with a finger down.
  * With [reversed], the track runs the other way: notes appear at the hit line and move up
  * as they pass, so recorded notes stay visible (used in record mode).
+ * With [editor], the paused field shows the manual editor: every note (also below the hit
+ * line), the selection, the note being drawn or moved, and the rail tool's points.
+ * [editInput] gets its touches.
  */
 @Composable
 fun PlayfieldCanvas(
@@ -72,6 +95,8 @@ fun PlayfieldCanvas(
     reversed: Boolean = false,
     /** Notes still being recorded (finger down), drawn on top. */
     previewNotes: List<Note> = emptyList(),
+    editor: ChartEditor? = null,
+    editInput: EditInput? = null,
 ) {
     val textMeasurer = rememberTextMeasurer()
     val anchors = remember(session) { HashMap<PointerId, Offset>() }
@@ -157,6 +182,69 @@ fun PlayfieldCanvas(
                 }
             }
         }
+    } else if (editInput != null) {
+        Modifier.pointerInput(editInput, playfield.laneCount) {
+            val laneCount = playfield.laneCount
+            awaitEachGesture {
+                val laneWidth = size.width.toFloat() / laneCount
+                val hitY = size.height * HIT_LINE
+                fun laneX(p: Offset) = (p.x / laneWidth + 0.5).toDouble()
+                fun position(p: Offset) = ((hitY - p.y) / hitY).toDouble()
+                val first = awaitFirstDown()
+                first.consume()
+                editInput.down(laneX(first.position), position(first.position))
+                val trail = ArrayDeque<Pair<Long, Offset>>().apply { addLast(first.uptimeMillis to first.position) }
+                var twoFingers = false
+                var lastPair: Pair<PointerId, PointerId>? = null
+                var lastCentre = Offset.Zero
+                var lastDistance = 0f
+                while (true) {
+                    val event = awaitPointerEvent()
+                    val down = event.changes.filter { it.pressed }
+                    if (down.isEmpty()) {
+                        if (!twoFingers) editInput.up()
+                        event.changes.forEach { it.consume() }
+                        break
+                    }
+                    if (!twoFingers && down.size >= 2) {
+                        twoFingers = true
+                        editInput.cancel()
+                    }
+                    if (twoFingers) {
+                        if (down.size >= 2) {
+                            val a = down[0]
+                            val b = down[1]
+                            val centre = (a.position + b.position) / 2f
+                            val distance = (a.position - b.position).getDistance()
+                            val pair = a.id to b.id
+                            if (pair == lastPair) {
+                                editInput.scroll(((centre.y - lastCentre.y) / hitY).toDouble())
+                                if (distance > 0f && lastDistance > 0f) editInput.zoom((lastDistance / distance).toDouble())
+                            }
+                            lastPair = pair
+                            lastCentre = centre
+                            lastDistance = distance
+                        } else {
+                            lastPair = null // one finger left: wait for the gesture to end
+                        }
+                    } else {
+                        val change = event.changes.firstOrNull { it.id == first.id }
+                        if (change != null && change.pressed && change.positionChanged()) {
+                            editInput.drag(laneX(change.position), position(change.position))
+                            trail.addLast(change.uptimeMillis to change.position)
+                            while (trail.size > 1 && change.uptimeMillis - trail.first().first > FLICK_MS) trail.removeFirst()
+                            val d = change.position - trail.first().second
+                            classifySwipe(d.x, d.y, laneWidth * 0.5f)?.let { dir ->
+                                editInput.flick(dir)
+                                trail.clear()
+                                trail.addLast(change.uptimeMillis to change.position)
+                            }
+                        }
+                    }
+                    event.changes.forEach { it.consume() }
+                }
+            }
+        }
     } else Modifier
 
     Canvas(modifier.then(input)) {
@@ -167,8 +255,14 @@ fun PlayfieldCanvas(
         fun laneX(lane: Double) = ((lane - 0.5) * laneW).toFloat()
         val direction = if (reversed) -1.0 else 1.0
         fun yOf(beat: Double) = (hitY - direction * playfield.positionOfBeat(beat, songSeconds) * hitY).toFloat()
-        // How far back to draw: just past the hit line, or the whole track when reversed.
-        val behind = if (reversed) playfield.approachSeconds(songSeconds) * 2 + 1 else 0.3
+        val editing = editor != null
+        // How far back to draw: just past the hit line, the area below it in the editor,
+        // or the whole track when reversed.
+        val behind = when {
+            reversed -> playfield.approachSeconds(songSeconds) * 2 + 1
+            editing -> playfield.approachSeconds(songSeconds) * 0.4 + 0.3
+            else -> 0.3
+        }
 
         // Lanes
         for (i in 0 until laneCount) {
@@ -222,17 +316,20 @@ fun PlayfieldCanvas(
         val tileW = laneW * 0.84f
         val tileH = laneW * 0.55f
         val visible = playfield.visibleNotes(songSeconds, behindSeconds = behind)
-        for (note in visible.asReversed() + previewNotes) {
+        val hidden = editor?.hidden
+        val edited = listOfNotNull(editor?.preview)
+        for (note in visible.asReversed() + previewNotes + edited) {
+            if (hidden != null && note == hidden) continue
             val index = session?.noteIndex(note) ?: -1
             val done = session != null && index >= 0 && session.isDone(index)
             if (acceptInput && done) continue
-            if (!acceptInput && !reversed && songSeconds > playfield.timing.secondsAt(note.endBeat) + 0.05) continue
+            if (!acceptInput && !reversed && !editing && songSeconds > playfield.timing.secondsAt(note.endBeat) + 0.05) continue
             val held = session != null && index >= 0 && session.isHeld(index)
             when (note) {
                 is Note.Tap -> drawTile(laneX(note.lane.toDouble()), yOf(note.beat), tileW, tileH, note.swipe)
                 is Note.Hold -> {
                     val x = laneX(note.lane.toDouble())
-                    val yStart = if (!reversed && (held || (!acceptInput && beatNow >= note.startBeat))) hitY else yOf(note.startBeat)
+                    val yStart = if (!reversed && !editing && (held || (!acceptInput && beatNow >= note.startBeat))) hitY else yOf(note.startBeat)
                     val yEnd = yOf(note.endBeat)
                     // Reversed, the end is below the start.
                     val top = if (reversed) yStart else yEnd
@@ -245,8 +342,35 @@ fun PlayfieldCanvas(
                     drawTile(x, yStart, tileW, tileH, null)
                     note.swipe?.let { drawArrow(Offset(x, yEnd), tileH * 0.55f, it) }
                 }
-                // Reversed, rails are drawn whole (never clipped at the hit line).
-                is Note.Rail -> drawRail(note, ::laneX, ::yOf, laneW, tileW, tileH, if (reversed) Double.NEGATIVE_INFINITY else beatNow, hitY)
+                // Reversed or in the editor, rails are drawn whole (never clipped at the hit line).
+                is Note.Rail -> drawRail(note, ::laneX, ::yOf, laneW, tileW, tileH, if (reversed || editing) Double.NEGATIVE_INFINITY else beatNow, hitY)
+            }
+        }
+
+        // Editor: the selection and the rail tool's points.
+        if (editor != null) {
+            fun pointOffset(p: NotePoint) = Offset(laneX(p.lane.toDouble()), yOf(p.beat))
+            val selected = editor.selected?.takeIf { it != hidden }
+            when (selected) {
+                is Note.Tap -> drawSelection(laneX(selected.lane.toDouble()), yOf(selected.beat), tileW, tileH)
+                is Note.Hold -> {
+                    drawSelection(laneX(selected.lane.toDouble()), yOf(selected.startBeat), tileW, tileH)
+                    drawHandle(pointOffset(selected.end), laneW * 0.1f, filled = true)
+                }
+                is Note.Rail -> selected.points.forEachIndexed { i, p ->
+                    drawHandle(pointOffset(p), laneW * if (i == editor.selectedPoint) 0.13f else 0.09f, filled = i == editor.selectedPoint)
+                }
+                null -> Unit
+            }
+            val railPoints = editor.railPoints
+            if (railPoints.isNotEmpty()) {
+                val path = Path()
+                railPoints.forEachIndexed { i, p ->
+                    val o = pointOffset(p)
+                    if (i == 0) path.moveTo(o.x, o.y) else path.lineTo(o.x, o.y)
+                }
+                drawPath(path, Palette.rail.copy(alpha = 0.5f), style = Stroke(width = laneW * 0.3f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                for (p in railPoints) drawHandle(pointOffset(p), laneW * 0.1f, filled = true)
             }
         }
 
@@ -269,6 +393,22 @@ fun PlayfieldCanvas(
             drawText(layout, topLeft = Offset((size.width - layout.size.width) / 2, size.height * 0.35f))
         }
     }
+}
+
+/** Outline around a selected tile. */
+private fun DrawScope.drawSelection(cx: Float, cy: Float, w: Float, h: Float) {
+    val pad = h * 0.15f
+    drawRoundRect(
+        Palette.accent, Offset(cx - w / 2 - pad, cy - h / 2 - pad), Size(w + pad * 2, h + pad * 2),
+        CornerRadius(h * 0.25f), style = Stroke(width = 5f),
+    )
+}
+
+/** A draggable point: a hold end or a rail point. */
+private fun DrawScope.drawHandle(center: Offset, radius: Float, filled: Boolean) {
+    if (filled) drawCircle(Palette.accent, radius, center)
+    drawCircle(Palette.accent, radius, center, style = Stroke(width = 4f))
+    drawCircle(Color.White, radius * 0.35f, center)
 }
 
 private fun DrawScope.drawTile(cx: Float, cy: Float, w: Float, h: Float, swipe: Swipe?) {

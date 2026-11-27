@@ -67,8 +67,18 @@ and choose **Record**.
   the beat grid shown on the track.
 - In record mode the track runs the other way: new notes appear at the hit line and move up, so you see
   what you just recorded. Watch and Play scroll as in the game.
-- **While paused**, touch a note to delete it, or touch an empty spot to add a tap there (swipe to make
-  it a swipe note). Use the slider to move through the song.
+- **While paused**, the manual editor opens. The track runs as in the game. Drag with two fingers to
+  scroll and pinch to zoom (the editor's zoom is separate from the scroll time setting). **Play from
+  here** plays without recording; pause goes back to where it started. Tools:
+  - **Select**: touch a note to select it, drag it to move it (on the grid and across lanes). On the
+    selected hold, drag its end to change the length; on the selected rail, drag a point to move it.
+    The panel below sets the swipe (8 directions, diagonals are Deluxe; on holds and rails it is the end
+    swipe) and the size (`/1`, `/2`), deletes the note, and adds or deletes rail points.
+  - **Tap**: touch an empty spot for a tap, flick for a swipe note.
+  - **Hold**: press an empty spot and drag up to where the hold ends.
+  - **Rail**: touch each point of the rail (touch a point again to remove it), then **Done**. Points in
+    one lane make a hold.
+  - **Erase**: touch a note to delete it.
 - **Undo / Redo** under the transport. **Watch** and **Play** test what you recorded at any time.
 - Settings: **snap** (1/1 to 1/8 of a beat, or off) and **tap delay**, subtracted from each touch if your
   notes land late. While you record, the app measures how far your touches are from the nearest beat

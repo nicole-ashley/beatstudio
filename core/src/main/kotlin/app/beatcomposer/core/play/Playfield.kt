@@ -2,6 +2,7 @@ package app.beatcomposer.core.play
 
 import app.beatcomposer.core.model.BeatstarChart
 import app.beatcomposer.core.model.Note
+import app.beatcomposer.core.model.NotePoint
 
 /**
  * Pure layout math for drawing a chart: where each note is at a given song time.
@@ -148,6 +149,65 @@ class Playfield(
             }
             if (distance <= tolerance && distance < bestDistance) {
                 best = note
+                bestDistance = distance
+            }
+        }
+        return best
+    }
+
+    /**
+     * The note under a touch at lane position [laneX] (lane n spans n - 0.5 .. n + 0.5) and
+     * track [position], for the editor. Unlike [noteAt], rails are found anywhere along their
+     * path, also in lanes they slide into. The note whose start is closest wins.
+     */
+    fun noteNear(
+        laneX: Double,
+        position: Double,
+        songSeconds: Double,
+        tolerance: Double = 0.05,
+        laneTolerance: Double = 0.45,
+    ): Note? {
+        var best: Note? = null
+        var bestDistance = Double.MAX_VALUE
+        val beat = timing.beatAt(secondsAtPosition(position, songSeconds))
+        for (note in visibleNotes(songSeconds, behindSeconds = approachSeconds(songSeconds) + 1)) {
+            val start = positionOfBeat(note.startBeat, songSeconds)
+            val end = positionOfBeat(note.endBeat, songSeconds)
+            if (position < start - tolerance || position > end + tolerance) continue
+            val laneThere = when (note) {
+                is Note.Rail -> note.laneAt(beat.coerceIn(note.startBeat, note.endBeat))
+                else -> note.lane.toDouble()
+            }
+            if (kotlin.math.abs(laneThere - laneX) > laneTolerance) continue
+            val distance = if (position in start..end) 0.0 else kotlin.math.abs(position - start)
+            // Among notes that both cover the touch, prefer the one that starts nearer to it.
+            val score = distance * 10 + kotlin.math.abs(position - start)
+            if (score < bestDistance) {
+                best = note
+                bestDistance = score
+            }
+        }
+        return best
+    }
+
+    /** Index of the point in [points] nearest to a touch, within the tolerances, or null. */
+    fun pointNear(
+        points: List<NotePoint>,
+        laneX: Double,
+        position: Double,
+        songSeconds: Double,
+        tolerance: Double = 0.05,
+        laneTolerance: Double = 0.45,
+    ): Int? {
+        var best: Int? = null
+        var bestDistance = Double.MAX_VALUE
+        for ((i, p) in points.withIndex()) {
+            val dPos = kotlin.math.abs(positionOfBeat(p.beat, songSeconds) - position)
+            val dLane = kotlin.math.abs(p.lane - laneX)
+            if (dPos > tolerance || dLane > laneTolerance) continue
+            val distance = dPos / tolerance + dLane / laneTolerance
+            if (distance < bestDistance) {
+                best = i
                 bestDistance = distance
             }
         }
