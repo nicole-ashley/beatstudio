@@ -69,7 +69,9 @@ and choose **Record**.
   it a swipe note). Use the slider to move through the song.
 - **Undo / Redo** under the transport. **Watch** and **Play** test what you recorded at any time.
 - Settings: **snap** (1/1 to 1/8 of a beat, or off) and **tap delay**, subtracted from each touch if your
-  notes land late. Lower music speed makes fast parts easier to record.
+  notes land late. While you record, the app measures how far your touches are from the nearest beat
+  (median of the last touches near a beat); when they are 20 ms or more off, **Correct** adds that to
+  the tap delay. Late touches matter: with a 1/4 snap, a touch 70 ms late at 120 BPM snaps one step late. Lower music speed makes fast parts easier to record.
 - **Save** writes a Moonscraper `.chart` (the same conventions the converter reads, so it opens again in
   this app and in Moonscraper). The audio offset goes into `[Song] Offset`.
 

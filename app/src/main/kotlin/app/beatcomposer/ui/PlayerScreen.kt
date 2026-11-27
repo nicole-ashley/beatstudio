@@ -186,6 +186,22 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit) {
                 )
                 Text("Snap ${vm.snap.label}", style = MaterialTheme.typography.bodySmall)
             }
+            // Recorded touches that are often late land one grid step late after snapping.
+            val late = vm.measuredLatenessMs
+            if (late != null && kotlin.math.abs(late) >= 20) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "Your taps are about ${kotlin.math.abs(late)} ms " + (if (late > 0) "late" else "early") + " on the beat",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Palette.great,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = vm::applyMeasuredLateness) { Text("Correct") }
+                }
+            }
         }
     }
 }

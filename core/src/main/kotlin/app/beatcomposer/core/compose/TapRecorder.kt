@@ -37,6 +37,26 @@ class TapRecorder(
 
     private val presses = HashMap<Long, Press>()
 
+    /** Recent touch-down errors against the nearest whole beat, in seconds (after [latencySeconds]). */
+    private val beatErrors = ArrayDeque<Double>()
+
+    /**
+     * How late recent touches were against the beat, in seconds: the median error of the last
+     * touches that landed near a whole beat (within [CALIBRATION_WINDOW_BEATS]). Positive means
+     * late; add it to [latencySeconds] to fix it. Null until [CALIBRATION_MIN_TAPS] touches.
+     * This assumes the player taps on the beat, so it is only a suggestion.
+     */
+    val measuredLateness: Double?
+        get() {
+            if (beatErrors.size < CALIBRATION_MIN_TAPS) return null
+            val sorted = beatErrors.sorted()
+            return sorted[sorted.size / 2]
+        }
+
+    val calibrationTapCount: Int get() = beatErrors.size
+
+    fun resetCalibration() = beatErrors.clear()
+
     /** Lanes with a finger down right now, for drawing feedback. */
     val pressedLanes: Set<Int> get() = presses.values.mapTo(HashSet()) { it.currentLane }
 
@@ -45,7 +65,13 @@ class TapRecorder(
     /** [x] is the horizontal lane position: lane `n` spans `n - 0.5 .. n + 0.5`. */
     fun down(pointer: Long, x: Double, t: Double) {
         val lane = x.roundToInt().coerceIn(1, laneCount)
-        presses[pointer] = Press(lane, beatAt(t))
+        val beat = beatAt(t)
+        presses[pointer] = Press(lane, beat)
+        val error = beat - Math.round(beat)
+        if (kotlin.math.abs(error) <= CALIBRATION_WINDOW_BEATS) {
+            beatErrors.addLast(error * 60.0 / timing.bpm)
+            if (beatErrors.size > CALIBRATION_MAX_TAPS) beatErrors.removeFirst()
+        }
     }
 
     /** The finger moved to lane position [x]. Entering another lane adds a rail point. */
@@ -90,6 +116,10 @@ class TapRecorder(
     companion object {
         /** How long a swipe gesture lasts at most, for telling it apart from a rail slide. */
         const val FLICK_SECONDS = 0.15
+
+        const val CALIBRATION_WINDOW_BEATS = 0.3
+        const val CALIBRATION_MIN_TAPS = 6
+        const val CALIBRATION_MAX_TAPS = 32
     }
 
     private fun buildRail(press: Press, start: Double, rawEndBeat: Double, swipe: Swipe?): Note {

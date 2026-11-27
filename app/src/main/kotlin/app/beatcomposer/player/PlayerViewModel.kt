@@ -75,6 +75,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** The tempo found by tap tempo so far, or null below 4 taps. */
     var tempoEstimate by mutableStateOf<TempoEstimate?>(null); private set
     var tempoTapCount by mutableIntStateOf(0); private set
+    /** How late recent recording touches were against the beat, in ms (null until enough touches). */
+    var measuredLatenessMs by mutableStateOf<Int?>(null); private set
 
     /** Song length for the timeline: the chart or the audio, whichever is longer. */
     val lengthSeconds: Double
@@ -353,6 +355,15 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun changeTapLatency(ms: Int) {
         tapLatencyMs = ms
         recorder?.latencySeconds = ms / 1000.0
+        recorder?.resetCalibration()
+        measuredLatenessMs = null
+    }
+
+    /** Adds the measured lateness to the tap delay, so later touches land on the beat. */
+    fun applyMeasuredLateness() {
+        val ms = measuredLatenessMs ?: return
+        changeTapLatency((tapLatencyMs + ms).coerceIn(-200, 300))
+        message = "Tap delay set to $tapLatencyMs ms"
     }
 
     fun undo() {
@@ -377,7 +388,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val pf = playfield ?: return
         val d = draft ?: return
         if (isPlaying) {
-            recorder?.down(pointer, laneX, now())
+            recorder?.let { r ->
+                r.down(pointer, laneX, now())
+                measuredLatenessMs = r.measuredLateness?.let { Math.round(it * 1000).toInt() }
+            }
             if (hitSounds) clicks?.play(ClickPlayer.Sound.Hit)
             return
         }
