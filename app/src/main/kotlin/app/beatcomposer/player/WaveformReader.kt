@@ -3,20 +3,32 @@ package app.beatcomposer.player
 import android.content.Context
 import android.media.AudioFormat
 import android.media.MediaCodec
-import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
+import androidx.annotation.OptIn
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.MediaExtractorCompat
 import app.beatcomposer.core.audio.Waveform
 import app.beatcomposer.core.audio.WaveformBuilder
 import java.nio.ByteOrder
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.ensureActive
 
-/** Decodes a song once, chunk by chunk, into a [Waveform] for the scrub bar. */
+/**
+ * Decodes a song once, chunk by chunk, into a [Waveform] for the scrub bar.
+ *
+ * It reads the file with the player's own extractors (not Android's MediaExtractor) and times
+ * the samples as the player does, so the waveform lines up with what plays: Android's Ogg
+ * extractor gives other timestamps for Beatstar audio than the player's.
+ */
 object WaveformReader {
+    /** The player keeps counting samples unless a buffer's time is further off than this. */
+    private const val RESYNC_US = 200_000L
+
+    @OptIn(UnstableApi::class)
     suspend fun read(context: Context, uri: Uri): Waveform {
         val builder = WaveformBuilder()
-        val extractor = MediaExtractor()
+        val extractor = MediaExtractorCompat(context)
         extractor.setDataSource(context, uri, null)
         try {
             val track = (0 until extractor.trackCount).firstOrNull { i ->
@@ -35,7 +47,8 @@ object WaveformReader {
                 val info = MediaCodec.BufferInfo()
                 var chunk = ByteArray(0)
                 var floats = FloatArray(0)
-                var lastTimeUs: Long? = null
+                // Song time (µs) the next decoded sample plays at, as the player counts it.
+                var expectedUs: Long? = null
                 var inputDone = false
                 var outputDone = false
                 while (!outputDone) {
@@ -63,13 +76,19 @@ object WaveformReader {
                     } else if (index >= 0) {
                         val buffer = codec.getOutputBuffer(index)
                         if (buffer != null && info.size > 0) {
-                            // Place each buffer at its own time, as the player does, rather than counting
-                            // samples from the first one: decoders can output start-up samples first.
-                            // A decoder that does not set times (all equal) keeps the sample count.
-                            if (lastTimeUs == null || info.presentationTimeUs > lastTimeUs!!) {
-                                builder.moveTo(info.presentationTimeUs / 1e6, sampleRate)
+                            // Like the player: buffers before the start are not played; the first one
+                            // sets the time, then samples are counted (unless the time jumps).
+                            val pts = info.presentationTimeUs
+                            val expected = expectedUs
+                            val skip = pts < 0
+                            if (!skip && (expected == null || kotlin.math.abs(pts - expected) > RESYNC_US)) {
+                                builder.moveTo(pts / 1e6, sampleRate)
+                                expectedUs = pts
                             }
-                            lastTimeUs = info.presentationTimeUs
+                            val bytesPerFrame = channels * (if (encoding == AudioFormat.ENCODING_PCM_FLOAT) 4 else 2)
+                            if (!skip) expectedUs = (expectedUs ?: 0L) + info.size / bytesPerFrame.coerceAtLeast(1) * 1_000_000L / sampleRate
+                        }
+                        if (buffer != null && info.size > 0 && info.presentationTimeUs >= 0) {
                             buffer.position(info.offset)
                             buffer.limit(info.offset + info.size)
                             if (encoding == AudioFormat.ENCODING_PCM_FLOAT) {
