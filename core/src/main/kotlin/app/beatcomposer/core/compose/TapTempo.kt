@@ -5,6 +5,7 @@ import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.math.roundToLong
 
 /** A tempo found from taps: the BPM and the song time of a beat (wrapped near zero). */
@@ -13,7 +14,12 @@ data class TempoEstimate(
     /** Song time of beat 0, in seconds, in (-beat / 2, beat / 2]. Use it as the audio offset. */
     val offsetSeconds: Double,
     val tapCount: Int,
-)
+    /** Standard error of [bpm]. A BPM error of e makes the grid drift e / bpm × song length. */
+    val bpmError: Double = 0.0,
+) {
+    /** How far the grid drifts from the music over [seconds] at this BPM error. */
+    fun driftSeconds(seconds: Double): Double = bpmError / bpm * seconds
+}
 
 /**
  * Tap tempo: tap along the music and get its BPM and beat phase.
@@ -25,7 +31,7 @@ data class TempoEstimate(
  */
 class TapTempo(
     private val resetAfterSeconds: Double = 2.5,
-    private val maxTaps: Int = 64,
+    private val maxTaps: Int = 512,
 ) {
     private val taps = ArrayList<Double>()
 
@@ -64,8 +70,16 @@ class TapTempo(
             varB += (beats[i] - meanB) * (beats[i] - meanB)
         }
         if (varB == 0.0) return null
-        val bpm = 60.0 / (cov / varB)
-        return TempoEstimate(bpm, offsetFor(bpm), n)
+        val slope = cov / varB
+        val bpm = 60.0 / slope
+        val intercept = meanT - slope * meanB
+        var residuals = 0.0
+        for (i in 0 until n) {
+            val r = taps[i] - (intercept + slope * beats[i])
+            residuals += r * r
+        }
+        val slopeError = if (n > 2) sqrt(residuals / (n - 2) / varB) else 0.0
+        return TempoEstimate(bpm, offsetFor(bpm), n, bpmError = 60.0 / (slope * slope) * slopeError)
     }
 
     /**

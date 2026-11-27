@@ -3,6 +3,7 @@ package app.beatcomposer.core
 import app.beatcomposer.core.compose.TapTempo
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import kotlin.random.Random
 
@@ -27,6 +28,8 @@ class TapTempoTest {
         for (i in 0 until 24) e = t.tap(3.1 + i * beat + (rnd.nextDouble() - 0.5) * 0.03)
         assertEquals(128.0, e!!.bpm, 0.3)
         assertEquals(128.0, TapTempo.roundBpm(e.bpm))
+        // About 0.1 BPM uncertainty with 24 jittery taps; it shrinks with more taps.
+        assertTrue(e.bpmError in 0.01..0.3, "bpmError ${e.bpmError}")
         // 3.1 s is 6.6 beats after 0: the phase is 0.6 beat, wrapped to -0.4 beat.
         assertEquals(3.1 - 7 * beat, e.offsetSeconds, 0.01)
     }
