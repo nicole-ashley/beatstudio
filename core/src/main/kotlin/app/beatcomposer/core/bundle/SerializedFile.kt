@@ -12,6 +12,9 @@ class TextAsset(
     val scriptOffset: Int,
 )
 
+/** The AssetBundle object of a serialized file: its name and the asset paths it lists. */
+class AssetBundleInfo(val name: String, val containerPaths: List<String>)
+
 /**
  * Reader for Unity serialized files (format versions 17 to 22), enough to list objects
  * and read TextAssets.
@@ -33,9 +36,30 @@ class SerializedFile private constructor(
         TextAsset(name, obj.pathId, r.bytes(scriptLength), offset)
     }
 
+    /** The raw bytes of [obj]. */
+    fun objectData(obj: SerializedObject): ByteArray = data.copyOfRange(obj.dataOffset, obj.dataOffset + obj.size)
+
+    /** Reads the AssetBundle object's name and container paths, or null if there is none. */
+    fun assetBundle(): AssetBundleInfo? {
+        val obj = objects.firstOrNull { it.classId == CLASS_ASSET_BUNDLE } ?: return null
+        val r = BinaryReader(data, obj.dataOffset, bigEndian = !littleEndian)
+        fun string(): String {
+            val n = r.i32()
+            return r.bytes(n).decodeToString().also { r.align(4) }
+        }
+        val name = string()
+        val preloads = r.i32()
+        r.pos += preloads * 12
+        val paths = List(r.i32()) {
+            string().also { r.pos += 20 }
+        }
+        return AssetBundleInfo(name, paths)
+    }
+
     companion object {
         const val CLASS_TEXT_ASSET = 49
         const val CLASS_ASSET_BUNDLE = 142
+        const val CLASS_TEXTURE_2D = 28
         private const val CLASS_MONO_BEHAVIOUR = 114
 
         fun read(data: ByteArray): SerializedFile {

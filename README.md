@@ -3,8 +3,9 @@
 An Android app to play, test, edit and create Beatstar custom charts, and export them in the
 format the Beatstar mods (Beatstar replacement and Beatclone) load.
 
-Status: **step 3 of 4**. The chart format core, a chart player/tester and a live composer
-(record notes by tapping along the song) work. Direct export to a mod song folder (step 4) comes next.
+Status: **step 4 of 4**. The chart format core, a chart player/tester, a live composer (record notes
+by tapping along the song) and direct export to a mod song folder work. The PCM audio export still
+has to be tried in the game.
 
 ## Modules
 
@@ -35,7 +36,8 @@ bundles you own, keep them outside the repository and run:
 BEAT_COMPOSER_SAMPLES=/path/to/bundles ./gradlew :core:test
 ```
 
-Every chart bundle there must decode and re-encode byte for byte, and every audio bundle must convert
+Every chart bundle there must decode and re-encode byte for byte, community-built chart and audio bundles
+must be rebuilt byte for byte by the bundle writer, artwork bundles must rename and repaint, and every audio bundle must convert
 to Ogg Vorbis (written to `core/build/sample-ogg/` so you can listen to them). Without the variable,
 those tests are skipped.
 
@@ -95,6 +97,33 @@ A new note is selected right away. Under the tools, the selected note gets its s
 8 directions, diagonals are Deluxe; on holds and rails it is the end swipe), its size (`/1`, `/2`),
 rail point buttons (add a point after the selected one, delete it) and Delete. Every control fits the
 screen width.
+
+## Exporting to Beatstar
+
+**Export to Beatstar** (on the first screen, or **Export** in the player) writes a mod song folder into
+`beatstar/songs` (pick that folder once; the app remembers it). The Beatstar and Beatclone mod builds
+read the same folder. The folder holds:
+
+- `info.json`: title, artist, song id, difficulty, BPM, stage count, max score (the converter's rule),
+  lane count, type (Regular or Promode), version 2. Export the same song again with the same id to update it.
+- `chart.bundle`: written from scratch (Unity 2019.4, Android, uncompressed). It is byte for byte what the
+  community converter site makes for the same chart. The audio offset is applied by moving every note,
+  stage, speed and effect, since the game starts the music at beat 0. Tempo changes from a `.chart` are
+  already flattened to the first BPM without moving notes in time.
+  Optionally the speeds and perfect sizes are replaced by the chosen difficulty's default tables.
+- `audio.bundle`: a Wwise bank holding one `.wem`, also written from scratch (byte for byte like the
+  site's). The audio comes from:
+  - the music loaded in the player: Beatstar audio (an `audio.bundle` or a Wwise Vorbis `.wem`) is
+    reused as it is; any other file (MP3, OGG, FLAC...) is decoded and written as a **PCM** `.wem`.
+    This is experimental: the game's own banks describe the song sound as Wwise Vorbis, so it may
+    refuse PCM. **Save the .wem only** writes that `.wem` alone for testing.
+  - a `.wem` made with Wwise (Vorbis Quality High), as for the converter site;
+  - the `audio.bundle` of another song folder.
+- `artwork.bundle`: copied from a song you already have (renamed so both songs load), optionally with
+  your own picture written over the texture (ETC1, as in community artwork bundles). Building artwork
+  from scratch is not supported yet.
+
+Wwise Vorbis cannot be encoded on the phone: Wwise's codebooks are fixed and no open encoder exists.
 
 **Tap tempo** (in Settings) finds the BPM: tap on the beat while the music plays (at least 4 taps;
 skipped beats are fine). It shows the BPM with its uncertainty and how far the grid would drift from
