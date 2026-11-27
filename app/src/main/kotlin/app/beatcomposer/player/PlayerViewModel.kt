@@ -64,12 +64,12 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openChart(uri: Uri) = guard {
         lastChartUri = uri
-        setLoaded(loader.loadChart(uri, railMode))
+        applyLoaded(loader.loadChart(uri, railMode))
     }
 
     fun openSongFolder(uri: Uri) = guard {
         val song = loader.loadSongFolder(uri)
-        setLoaded(song)
+        applyLoaded(song)
         song.audioBundle?.let { openAudio(it, name = "audio.bundle") }
     }
 
@@ -100,7 +100,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         lastChartUri?.let { uri -> if (loaded?.sourceName?.endsWith(".chart") == true) openChart(uri) }
     }
 
-    private fun setLoaded(chart: LoadedChart) {
+    private fun applyLoaded(chart: LoadedChart) {
         loaded = chart
         chart.bpm?.let { bpmText = formatBpm(it) }
         error = null

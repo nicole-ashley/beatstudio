@@ -32,7 +32,7 @@ class ClickPlayer {
             if (t.playState == AudioTrack.PLAYSTATE_PLAYING) t.stop()
             t.reloadStaticData()
             t.play()
-        } catch (_: IllegalStateException) {
+        } catch (e: IllegalStateException) {
             // A track can fail if the audio device changed; skipping a click is fine.
         }
     }
