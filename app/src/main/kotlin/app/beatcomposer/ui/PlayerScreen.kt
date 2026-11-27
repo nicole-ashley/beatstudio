@@ -38,7 +38,10 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.Canvas
 import androidx.compose.material3.Slider
+import androidx.compose.ui.geometry.Offset
+import app.beatcomposer.core.audio.Waveform
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -228,12 +231,15 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit) 
                         maxLines = 2,
                     )
                 }
-                Slider(
-                    value = vm.songSeconds.toFloat().coerceIn(0f, vm.lengthSeconds.toFloat().coerceAtLeast(1f)),
-                    onValueChange = { vm.seekTo(it.toDouble()) },
-                    valueRange = 0f..vm.lengthSeconds.toFloat().coerceAtLeast(1f),
-                    modifier = Modifier.padding(horizontal = 12.dp),
-                )
+                Box(Modifier.padding(horizontal = 12.dp)) {
+                    val range = vm.lengthSeconds.toFloat().coerceAtLeast(1f)
+                    vm.waveform?.let { WaveformBackdrop(it, range.toDouble(), Modifier.matchParentSize()) }
+                    Slider(
+                        value = vm.songSeconds.toFloat().coerceIn(0f, range),
+                        onValueChange = { vm.seekTo(it.toDouble()) },
+                        valueRange = 0f..range,
+                    )
+                }
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -566,4 +572,33 @@ private fun SettingsPanel(vm: PlayerViewModel) {
 private fun formatTime(seconds: Double): String {
     val s = seconds.coerceAtLeast(0.0).toInt()
     return "%d:%02d".format(s / 60, s % 60)
+}
+
+/**
+ * The song's loudness drawn behind the scrub bar, one thin bar per few pixels, so loud and
+ * quiet parts are easy to find. [lengthSeconds] is the slider's full range.
+ */
+@Composable
+private fun WaveformBackdrop(waveform: Waveform, lengthSeconds: Double, modifier: Modifier = Modifier) {
+    Canvas(modifier.padding(horizontal = 10.dp)) { // the slider's track starts half a thumb in
+        val step = 3.dp.toPx()
+        val barWidth = 2.dp.toPx()
+        val mid = size.height / 2
+        val maxHalf = size.height * 0.45f
+        var x = 0f
+        while (x < size.width) {
+            val from = x / size.width * lengthSeconds
+            val to = (x + step) / size.width * lengthSeconds
+            val half = waveform.peakBetween(from, to) * maxHalf
+            if (half > 0.5f) {
+                drawLine(
+                    Palette.accent.copy(alpha = 0.35f),
+                    Offset(x + barWidth / 2, mid - half),
+                    Offset(x + barWidth / 2, mid + half),
+                    strokeWidth = barWidth,
+                )
+            }
+            x += step
+        }
+    }
 }

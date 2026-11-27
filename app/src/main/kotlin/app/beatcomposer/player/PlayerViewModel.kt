@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.media3.common.C
@@ -37,6 +38,7 @@ import app.beatcomposer.core.moonscraper.MoonscraperWriter
 import app.beatcomposer.core.moonscraper.RailMode
 import app.beatcomposer.core.moonscraper.SongMeta
 import app.beatcomposer.core.play.Cues
+import app.beatcomposer.core.audio.Waveform
 import app.beatcomposer.core.play.Judgement
 import app.beatcomposer.core.play.PlaySession
 import app.beatcomposer.core.play.Playfield
@@ -51,6 +53,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     var loaded by mutableStateOf<LoadedChart?>(null); private set
     var audioUri by mutableStateOf<Uri?>(null); private set
+
+    /** The music's loudness outline for the scrub bar, or null while it is read (or without music). */
+    var waveform by mutableStateOf<Waveform?>(null); private set
+    private var waveformJob: Job? = null
     var audioName by mutableStateOf<String?>(null); private set
     /** The music file as picked, before any conversion for playback (used by the export). */
     var audioSourceUri by mutableStateOf<Uri?>(null); private set
@@ -153,18 +159,36 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openAudio(uri: Uri, name: String = loader.displayName(uri)) {
         audioUri = null
+        waveformJob?.cancel()
+        waveform = null
         audioName = name
         audioSourceUri = uri
         audioConverting = true
         viewModelScope.launch {
             try {
-                audioUri = withContext(Dispatchers.IO) { loader.prepareAudio(uri) }
+                val prepared = withContext(Dispatchers.IO) { loader.prepareAudio(uri) }
+                audioUri = prepared
+                readWaveform(prepared)
             } catch (e: Exception) {
                 audioName = null
                 audioSourceUri = null
                 error = "Could not read the audio: ${e.message ?: e}"
             } finally {
                 audioConverting = false
+            }
+        }
+    }
+
+    /** Reads the waveform in the background. Without one, the scrub bar is a plain slider. */
+    private fun readWaveform(uri: Uri) {
+        waveformJob?.cancel()
+        waveformJob = viewModelScope.launch {
+            waveform = try {
+                withContext(Dispatchers.Default) { WaveformReader.read(getApplication<Application>(), uri) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
             }
         }
     }
