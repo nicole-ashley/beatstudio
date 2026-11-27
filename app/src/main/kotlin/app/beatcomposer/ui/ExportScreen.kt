@@ -13,6 +13,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
@@ -23,11 +24,16 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.beatcomposer.export.AudioSource
 import app.beatcomposer.export.ExportViewModel
+import app.beatcomposer.export.GameApp
 
 @Composable
 fun ExportScreen(vm: ExportViewModel, onBack: () -> Unit) {
@@ -109,6 +115,16 @@ fun ExportScreen(vm: ExportViewModel, onBack: () -> Unit) {
             OutlinedButton(onClick = { pickSongs.launch(null) }) { Text(vm.songsFolderName ?: "Choose beatstar/songs") }
             Text("Pick the folder beatstar/songs on the phone's storage. The app remembers it.", style = MaterialTheme.typography.bodySmall)
 
+            Text("4. Game (for Export & play)", style = MaterialTheme.typography.titleMedium)
+            var choosingGame by remember { mutableStateOf(false) }
+            OutlinedButton(onClick = { choosingGame = true }) { Text(vm.game?.label ?: "Choose the game app") }
+            Text(
+                "Export & play writes the song, then opens this app. If the game was already open, tap " +
+                    "Support in its menu to reload the songs.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            if (choosingGame) GameDialog(vm, onDismiss = { choosingGame = false })
+
             vm.error?.let { Text(it, color = Palette.miss) }
             vm.status?.let { Text(it, color = if (vm.busy) Palette.great else Palette.perfectPlus) }
             vm.warnings.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
@@ -116,9 +132,41 @@ fun ExportScreen(vm: ExportViewModel, onBack: () -> Unit) {
             Button(onClick = vm::export, enabled = vm.canExport, modifier = Modifier.fillMaxWidth()) {
                 Text(if (vm.busy) "Exporting..." else "Export")
             }
+            OutlinedButton(onClick = vm::exportAndPlay, enabled = vm.canExportAndPlay, modifier = Modifier.fillMaxWidth()) {
+                Text("Export & play" + (vm.game?.let { " in ${it.label}" } ?: ""))
+            }
 
         }
     }
+}
+
+/** Picks the game app: apps named like Beatstar first, or any app when it is not found. */
+@Composable
+private fun GameDialog(vm: ExportViewModel, onDismiss: () -> Unit) {
+    var showAll by remember { mutableStateOf(false) }
+    val apps: List<GameApp> = remember(showAll) { if (showAll) vm.allApps() else vm.gameCandidates() }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Game app") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (apps.isEmpty()) Text("No app with \"beat\" in its name was found.", style = MaterialTheme.typography.bodyMedium)
+                apps.forEach { app ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = vm.game?.packageName == app.packageName, onClick = { vm.pickGame(app); onDismiss() })
+                        Column {
+                            Text(app.label, style = MaterialTheme.typography.bodyMedium)
+                            Text(app.packageName, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+        dismissButton = {
+            if (!showAll) TextButton(onClick = { showAll = true }) { Text("Show all apps") }
+        },
+    )
 }
 
 @Composable
