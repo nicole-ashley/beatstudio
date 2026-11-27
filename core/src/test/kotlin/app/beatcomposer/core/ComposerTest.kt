@@ -55,14 +55,27 @@ class ComposerTest {
     }
 
     @Test
+    fun `fingers still down are previewed`() {
+        val r = TapRecorder(timing, BeatSnap.Quarter)
+        r.down(1, 1.0, t = 1.0) // beat 2
+        assertEquals(listOf(Note.Tap(2.0, 1)), r.preview(1.1))
+        assertEquals(listOf(Note.Hold(NotePoint(2.0, 1), NotePoint(3.2, 1))), r.preview(1.6))
+        r.move(1, 2.0, t = 2.0) // beat 4
+        val rail = r.preview(2.25).single() as Note.Rail // beat 4.5
+        assertEquals(NotePoint(4.5, 2), rail.points.last())
+        assertEquals(1, r.preview(2.25).size)
+    }
+
+    @Test
     fun `swipes make swipe taps or end swipes on holds`() {
         val r = TapRecorder(timing, BeatSnap.Half)
         r.down(1, 3.0, t = 0.5)
-        assertEquals(Note.Tap(1.0, 3, Swipe.Left), r.swipe(1, Swipe.Left, t = 0.6))
-        assertNull(r.up(1, t = 0.7), "the swipe already ended the press")
+        r.flick(1, Swipe.Left, t = 0.6)
+        assertEquals(Note.Tap(1.0, 3, Swipe.Left), r.up(1, t = 0.7))
 
         r.down(2, 1.0, t = 2.0) // beat 4
-        val hold = r.swipe(2, Swipe.UpRight, t = 3.0) // beat 6
+        r.flick(2, Swipe.UpRight, t = 2.9)
+        val hold = r.up(2, t = 3.0) // beat 6
         assertEquals(Note.Hold(NotePoint(4.0, 1), NotePoint(6.0, 1), swipe = Swipe.UpRight), hold)
     }
 
@@ -100,7 +113,18 @@ class ComposerTest {
         val r = TapRecorder(timing, BeatSnap.Quarter)
         r.down(1, 1.4, t = 1.0)
         r.move(1, 1.6, t = 1.05) // crossed into lane 2 during the flick
-        assertEquals(Note.Tap(2.0, 1, Swipe.Right), r.swipe(1, Swipe.Right, t = 1.1))
+        r.flick(1, Swipe.Right, t = 1.1)
+        assertEquals(Note.Tap(2.0, 1, Swipe.Right), r.up(1, t = 1.15))
+    }
+
+    @Test
+    fun `a sideways flick without lifting is a rail step`() {
+        val r = TapRecorder(timing, BeatSnap.Quarter)
+        r.down(1, 1.0, t = 1.0) // beat 2, lane 1
+        r.move(1, 1.6, t = 1.48) // into lane 2 near beat 3, quickly
+        r.flick(1, Swipe.Right, t = 1.5)
+        val rail = r.up(1, t = 2.5) // still holding a second later: beat 5
+        assertEquals(Note.Rail(listOf(NotePoint(2.0, 1), NotePoint(3.0, 1), NotePoint(3.0, 2), NotePoint(5.0, 2))), rail)
     }
 
     @Test
@@ -108,7 +132,8 @@ class ComposerTest {
         val r = TapRecorder(timing, BeatSnap.Half)
         r.down(1, 1.0, t = 0.0)
         r.move(1, 2.0, t = 0.5) // beat 1
-        val rail = r.swipe(1, Swipe.Up, t = 1.5) // beat 3
+        r.flick(1, Swipe.Up, t = 1.4)
+        val rail = r.up(1, t = 1.5) // beat 3
         assertEquals(
             Note.Rail(listOf(NotePoint(0.0, 1), NotePoint(1.0, 1), NotePoint(1.5, 2), NotePoint(3.0, 2)), swipe = Swipe.Up),
             rail,

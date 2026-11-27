@@ -70,6 +70,8 @@ fun PlayfieldCanvas(
     grid: BeatSnap? = null,
     pressedLanes: Set<Int> = emptySet(),
     reversed: Boolean = false,
+    /** Notes still being recorded (finger down), drawn on top. */
+    previewNotes: List<Note> = emptyList(),
 ) {
     val textMeasurer = rememberTextMeasurer()
     val anchors = remember(session) { HashMap<PointerId, Offset>() }
@@ -142,8 +144,10 @@ fun PlayfieldCanvas(
                                     while (trail.size > 1 && change.uptimeMillis - trail.first().first > FLICK_MS) trail.removeFirst()
                                     val d = change.position - trail.first().second
                                     classifySwipe(d.x, d.y, swipeDistance)?.let { dir ->
+                                        // A flick: a swipe if the finger lifts soon, else a rail step.
                                         composeInput.swipe(id.value, dir)
-                                        trails.remove(id) // one swipe per touch
+                                        trail.clear()
+                                        trail.addLast(change.uptimeMillis to change.position)
                                     }
                                 }
                             }
@@ -218,7 +222,7 @@ fun PlayfieldCanvas(
         val tileW = laneW * 0.84f
         val tileH = laneW * 0.55f
         val visible = playfield.visibleNotes(songSeconds, behindSeconds = behind)
-        for (note in visible.asReversed()) {
+        for (note in visible.asReversed() + previewNotes) {
             val index = session?.noteIndex(note) ?: -1
             val done = session != null && index >= 0 && session.isDone(index)
             if (acceptInput && done) continue

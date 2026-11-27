@@ -118,6 +118,7 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit) {
                 grid = if (recording) vm.snap else null,
                 pressedLanes = if (recording) vm.pressedLanes else emptySet(),
                 reversed = recording,
+                previewNotes = if (recording) vm.previewNotes() else emptyList(),
             )
             vm.message?.let { msg ->
                 Text(

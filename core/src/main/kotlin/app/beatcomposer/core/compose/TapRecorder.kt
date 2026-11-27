@@ -11,11 +11,12 @@ import kotlin.math.roundToInt
  *
  * - A short press makes a tap.
  * - A press held for at least [minHoldBeats] makes a hold that ends where the finger lifts.
- * - A swipe during a short press makes a swipe tap; a swipe at the end of a hold makes a
- *   hold with an end swipe.
- * - Sliding the finger into another lane during a press makes a rail. Each lane change
- *   becomes a slide that takes one grid step, starting on the grid step where the finger
- *   crossed into the new lane.
+ * - A flick followed by lifting the finger makes a swipe: a swipe tap after a short press,
+ *   or an end swipe on a hold or rail.
+ * - Moving the finger into another lane during a press makes a rail. A slow slide becomes a
+ *   slide that takes one grid step, starting on the grid step where the finger crossed into
+ *   the new lane. A quick flick sideways without lifting the finger becomes a step: an
+ *   instant lane change.
  *
  * Times are song seconds (the same clock the player uses). [latencySeconds] is subtracted
  * from every touch, to make up for the delay between hearing a beat and the touch arriving.
@@ -29,10 +30,13 @@ class TapRecorder(
     private val laneCount: Int = 3,
     private val minHoldBeats: Double = 0.5,
 ) {
+    private class Move(val rawBeat: Double, val lane: Int, var isStep: Boolean = false)
+
     private class Press(val lane: Int, val rawStartBeat: Double) {
-        /** Lane changes: (raw beat, new lane). */
-        val moves = ArrayList<Pair<Double, Int>>()
+        val moves = ArrayList<Move>()
         var currentLane = lane
+        /** The last flick: direction and song time. It is a swipe only if the finger lifts soon after. */
+        var flick: Pair<Swipe, Double>? = null
     }
 
     private val presses = HashMap<Long, Press>()
@@ -79,25 +83,47 @@ class TapRecorder(
         val press = presses[pointer] ?: return
         val lane = x.roundToInt().coerceIn(1, laneCount)
         if (lane == press.currentLane) return
-        press.moves += beatAt(t) to lane
+        press.moves += Move(beatAt(t), lane)
         press.currentLane = lane
     }
 
     /**
-     * A swipe gesture ends the press: returns the finished note. Lane changes in the last
-     * [FLICK_SECONDS] were part of the swipe gesture, not a rail, so they are dropped.
+     * A quick flick in [direction]. It becomes a swipe if the finger lifts within
+     * [LIFT_SECONDS]; otherwise the lane changes it made are steps of a rail.
      */
-    fun swipe(pointer: Long, direction: Swipe, t: Double): Note? {
-        val press = presses.remove(pointer) ?: return null
+    fun flick(pointer: Long, direction: Swipe, t: Double) {
+        val press = presses[pointer] ?: return
+        press.flick = direction to t
         val flickStart = beatAt(t - FLICK_SECONDS)
-        press.moves.removeAll { it.first >= flickStart }
-        return build(press, beatAt(t), direction)
+        press.moves.forEach { if (it.rawBeat >= flickStart) it.isStep = true }
     }
 
     /** The finger lifted: returns the finished note, or null if this pointer was not pressing. */
     fun up(pointer: Long, t: Double): Note? {
         val press = presses.remove(pointer) ?: return null
-        return build(press, beatAt(t), null)
+        val flick = press.flick
+        var swipe: Swipe? = null
+        if (flick != null && t - flick.second <= LIFT_SECONDS) {
+            swipe = flick.first
+            // Lane changes during the swipe gesture were part of it, not of a rail.
+            val flickStart = beatAt(flick.second - FLICK_SECONDS)
+            press.moves.removeAll { it.rawBeat >= flickStart }
+        }
+        return build(press, beatAt(t), swipe)
+    }
+
+    /**
+     * The notes being drawn by fingers still down, as they would be if lifted at [t] (the end
+     * follows the finger, not the grid). For live feedback; nothing is recorded.
+     */
+    fun preview(t: Double): List<Note> = presses.values.map { press ->
+        val start = snap.snap(press.rawStartBeat)
+        val end = beatAt(t)
+        when {
+            press.moves.isNotEmpty() -> buildRail(press, start, end, null, snapEnd = false)
+            end - press.rawStartBeat < minHoldBeats -> Note.Tap(start, press.lane)
+            else -> Note.Hold(NotePoint(start, press.lane), NotePoint(maxOf(end, start), press.lane), press.lane)
+        }
     }
 
     /** Drops every open press (for pause or seek). */
@@ -117,24 +143,27 @@ class TapRecorder(
         /** How long a swipe gesture lasts at most, for telling it apart from a rail slide. */
         const val FLICK_SECONDS = 0.15
 
+        /** A flick is a swipe only if the finger lifts within this time after it. */
+        const val LIFT_SECONDS = 0.25
+
         const val CALIBRATION_WINDOW_BEATS = 0.3
         const val CALIBRATION_MIN_TAPS = 6
         const val CALIBRATION_MAX_TAPS = 32
     }
 
-    private fun buildRail(press: Press, start: Double, rawEndBeat: Double, swipe: Swipe?): Note {
+    private fun buildRail(press: Press, start: Double, rawEndBeat: Double, swipe: Swipe?, snapEnd: Boolean = true): Note {
         val step = snap.stepBeats
         val points = arrayListOf(NotePoint(start, press.lane))
-        for ((rawBeat, lane) in press.moves) {
+        for (move in press.moves) {
             val last = points.last()
-            if (lane == last.lane) continue
-            val at = maxOf(snap.snap(rawBeat), last.beat)
-            // Stay in the old lane until the crossing, then slide over one grid step.
+            if (move.lane == last.lane) continue
+            val at = maxOf(snap.snap(move.rawBeat), last.beat)
+            // Stay in the old lane until the crossing, then step (instantly) or slide (one grid step).
             if (at > last.beat) points += NotePoint(at, last.lane)
-            points += NotePoint(at + step, lane)
+            points += NotePoint(if (move.isStep) at else at + step, move.lane)
         }
         val last = points.last()
-        val end = snap.snap(rawEndBeat)
+        val end = if (snapEnd) snap.snap(rawEndBeat) else rawEndBeat
         if (end > last.beat) points += NotePoint(end, last.lane)
         if (points.size < 2) points += NotePoint(start + step, press.lane)
         return Note.Rail(points, press.lane, swipe)

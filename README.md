@@ -59,9 +59,10 @@ Open a chart, or press **New empty chart**, set the BPM and pick the music, then
 and choose **Record**.
 
 - **While the song plays**, touch the lanes along the music: a short touch makes a tap, a touch held
-  for half a beat or more makes a hold (it ends where you lift), and a swipe makes a swipe note (or an
-  end swipe on a hold). Slide your finger into another lane to make a rail: each lane change slides over
-  one grid step from where you crossed. A quick flick is a swipe, a slower slide is a rail. Notes snap to
+  for half a beat or more makes a hold (it ends where you lift), and a quick flick followed by lifting the
+  finger makes a swipe note (or an end swipe on a hold or rail). Move your finger into another lane to
+  make a rail: a slow slide slides over one grid step from where you crossed, and a quick flick sideways
+  without lifting is an instant step. Notes snap to
   the beat grid shown on the track.
 - In record mode the track runs the other way: new notes appear at the hit line and move up, so you see
   what you just recorded. Watch and Play scroll as in the game.

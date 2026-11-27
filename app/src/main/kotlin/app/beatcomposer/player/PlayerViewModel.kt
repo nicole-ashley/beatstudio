@@ -457,9 +457,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             rebuildChart()
             return
         }
-        val note = recorder?.swipe(pointer, direction, now()) ?: return
-        d.add(note)
-        rebuildChart()
+        // While recording, the note is finished when the finger lifts (see TapRecorder.flick).
+        recorder?.flick(pointer, direction, now())
     }
 
     fun recordUp(pointer: Long) {
@@ -468,6 +467,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         draft?.add(note)
         rebuildChart()
     }
+
+    /** Holds and rails being drawn by fingers still down, for live drawing. */
+    fun previewNotes(): List<Note> = if (isPlaying) recorder?.preview(now()).orEmpty() else emptyList()
 
     /** Lanes with a finger down while recording. */
     val pressedLanes: Set<Int> get() = recorder?.pressedLanes.orEmpty()
