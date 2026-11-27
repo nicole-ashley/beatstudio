@@ -72,7 +72,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.unit.dp
 import app.beatcomposer.core.compose.BeatSnap
 import app.beatcomposer.core.compose.EditTool
-import app.beatcomposer.core.compose.NoteSuggest
 import app.beatcomposer.core.compose.Marker
 import app.beatcomposer.core.compose.MarkerKind
 import app.beatcomposer.core.compose.effectsOf
@@ -177,8 +176,6 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
             previewNotes = if (live) vm.previewNotes() else emptyList(),
             editor = if (editing) vm.editor else null,
             issues = if (editMode && vm.editVersion >= 0) vm.issues else emptyList(),
-            // Also while the song plays in Edit, to hear whether the ghosts fit the music.
-            ghostNotes = if (editMode && vm.editTool == EditTool.Suggest && vm.editVersion >= 0) vm.editor?.suggestions.orEmpty() else emptyList(),
             editInput = when {
                 editing -> editInput
                 !vm.isPlaying -> scrollInput
@@ -377,7 +374,6 @@ private fun editHint(tool: EditTool): String = when (tool) {
     EditTool.Rail -> "Tap each point of the rail, then Done"
     EditTool.Mark -> "Tap a line to edit it, or an empty spot to add a stage end, speed, perfect or effect"
     EditTool.Erase -> "Tap a note to delete it"
-    EditTool.Suggest -> "Ghost notes are on strong hits of the music: tap one to add it"
 }
 
 private val Swipe.arrow: String
@@ -466,7 +462,6 @@ private fun EditorControls(vm: PlayerViewModel, enabled: Boolean) {
             Segment("Cancel", onClick = vm::cancelMarker)
         }
         vm.editTool == EditTool.Mark && marker != null -> MarkerControls(vm, chart, marker)
-        vm.editTool == EditTool.Suggest -> SuggestControls(vm)
         editor.multiSelect && editor.selection.isNotEmpty() -> {
             val size = editor.selection.map { it.size }.distinct().singleOrNull()
             Row(Modifier.fillMaxWidth()) {
@@ -526,31 +521,6 @@ private fun EditorControls(vm: PlayerViewModel, enabled: Boolean) {
             Segment("From here", onClick = vm::startRange)
             Segment("Paste", enabled = editor.canPaste, onClick = vm::paste)
         }
-    }
-}
-
-/** The suggest tool: what the ghost notes follow and how many there are, and accepting them by stage or all at once. */
-@Composable
-private fun SuggestControls(vm: PlayerViewModel) {
-    val editor = vm.editor ?: return
-    // Reading songSeconds refreshes the count when the track scrolls to another stage.
-    val inStage = if (vm.songSeconds >= 0) vm.suggestionsInStage() else 0
-    val total = editor.suggestions.size
-    val sensitivity = vm.suggestSensitivity
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        for (f in NoteSuggest.Focus.entries) {
-            Segment(f.name, selected = vm.suggestFocus == f) { vm.changeSuggestFocus(f) }
-        }
-        // Fewer and More; tapping the chosen one again goes back to the normal amount.
-        for (s in listOf(NoteSuggest.Sensitivity.Fewer, NoteSuggest.Sensitivity.More)) {
-            Segment(s.name, selected = sensitivity == s) {
-                vm.changeSuggestSensitivity(if (sensitivity == s) NoteSuggest.Sensitivity.Normal else s)
-            }
-        }
-    }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Segment("Add $inStage in stage", enabled = inStage > 0, onClick = vm::acceptStageSuggestions)
-        Segment("Add all $total", enabled = total > 0, onClick = vm::acceptAllSuggestions)
     }
 }
 

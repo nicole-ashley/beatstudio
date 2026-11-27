@@ -104,7 +104,7 @@ interface EditInput {
  * as they pass, so recorded notes stay visible (used in record mode).
  * With [editor], the paused field shows the manual editor: every note (also below the hit
  * line), the selection, the note being drawn or moved, and the rail tool's points.
- * [editInput] gets its touches. [issues] are marked in red and [ghostNotes] drawn faintly.
+ * [editInput] gets its touches. [issues] are marked in red.
  */
 @Composable
 fun PlayfieldCanvas(
@@ -131,8 +131,6 @@ fun PlayfieldCanvas(
     editInput: EditInput? = null,
     /** Chart problems, marked in red (the editor). */
     issues: List<ChartIssue> = emptyList(),
-    /** Suggested notes, drawn as see-through ghosts (the editor's suggest tool). */
-    ghostNotes: List<Note> = emptyList(),
     /** Pixels at the top and bottom covered by see-through UI; the track keeps going under them. */
     topInset: Float = 0f,
     bottomInset: Float = 0f,
@@ -445,15 +443,6 @@ fun PlayfieldCanvas(
             }
         }
 
-        // Suggestions: faint tiles with a dashed outline, over the notes.
-        for (g in ghostNotes) {
-            // While playing, like notes, they go once they pass the hit line.
-            if (!editing && !reversed && songSeconds > playfield.timing.secondsAt(g.startBeat) + 0.05) continue
-            val y = yOf(g.startBeat)
-            if (y < -tileH || y > size.height + tileH) continue
-            drawGhost(laneX(g.lane.toDouble()), y, tileW, tileH)
-        }
-
         // Chart problems: a red outline on the note, and a red line over the time that is too short.
         for (issue in issues) {
             val y0 = yOf(issue.beat)
@@ -570,16 +559,6 @@ private fun DrawScope.drawIssue(cx: Float, cy: Float, w: Float, h: Float) {
     drawRoundRect(
         Palette.miss, Offset(cx - w / 2 - pad, cy - h / 2 - pad), Size(w + pad * 2, h + pad * 2),
         CornerRadius(h * 0.22f), style = Stroke(width = 6f),
-    )
-}
-
-/** A suggested note: a faint tile with a dashed outline. */
-private fun DrawScope.drawGhost(cx: Float, cy: Float, w: Float, h: Float) {
-    val topLeft = Offset(cx - w / 2, cy - h / 2)
-    drawRoundRect(Palette.accent.copy(alpha = 0.18f), topLeft, Size(w, h), CornerRadius(h * 0.18f))
-    drawRoundRect(
-        Palette.accent.copy(alpha = 0.8f), topLeft, Size(w, h), CornerRadius(h * 0.18f),
-        style = Stroke(width = 3f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f))),
     )
 }
 

@@ -8,7 +8,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** The tools of the manual editor. */
-enum class EditTool { Select, Tap, Hold, Rail, Mark, Erase, Suggest }
+enum class EditTool { Select, Tap, Hold, Rail, Mark, Erase }
 
 /**
  * What the editor needs from the screen: where touches land at the current scroll.
@@ -52,8 +52,6 @@ interface EditView {
  * - [EditTool.Mark]: tap a marker line (stage end, speed, perfect size, effect) to select it,
  *   drag the selected one to move it; tap elsewhere to choose a beat for [createMarker].
  * - [EditTool.Erase]: tap a note to delete it.
- * - [EditTool.Suggest]: tap a ghost note of [suggestions] to add it, or add every one in the
- *   stage at the hit line with [acceptSuggestionsInStage].
  *
  * With the tap, hold and rail tools, a new note is selected, so its swipe and size can be set
  * right away. With the tap and hold tools, tapping an existing note selects it.
@@ -75,8 +73,7 @@ class ChartEditor(
             pendingMarkerBeat = null
             rangeStart = null
             if (value != EditTool.Mark) selectedMarker = null
-            if (value == EditTool.Mark || value == EditTool.Suggest) clearSelection()
-            if (value != EditTool.Suggest) suggestions = emptyList()
+            if (value == EditTool.Mark) clearSelection()
             field = value
         }
 
@@ -124,12 +121,6 @@ class ChartEditor(
     /** Where the selected marker is being dragged to. */
     var markerDragBeat: Double? = null
         private set
-
-    /**
-     * With the suggest tool: ghost taps (see [NoteSuggest]) to accept. The caller fills them in
-     * after choosing the tool and after each change of the chart.
-     */
-    var suggestions: List<Note.Tap> = emptyList()
 
     /** With the select tool: where the range started by [startRange] begins, waiting for [selectRange]. */
     var rangeStart: Double? = null
@@ -294,55 +285,8 @@ class ChartEditor(
                 sync()
                 return true
             }
-            EditTool.Suggest -> {
-                val ghost = suggestionAt(laneX, position, view) ?: return false
-                draft.add(ghost)
-                suggestions = suggestions - ghost
-                return true
-            }
         }
         return false
-    }
-
-    /** The suggestion under a touch: in the touched lane, nearest to it on the track. */
-    private fun suggestionAt(laneX: Double, position: Double, view: EditView): Note.Tap? =
-        suggestions
-            .filter { abs(it.lane - laneX) <= 0.45 }
-            .map { it to abs(view.positionOfBeat(it.beat) - position) }
-            .filter { it.second <= SUGGESTION_TOLERANCE }
-            .minByOrNull { it.second }?.first
-
-    /** Start (included) and end (excluded) beats of the stage at the hit line. */
-    fun stageAtHitLine(view: EditView): Pair<Double, Double> {
-        val beat = view.beatAt(0.0)
-        val ends = draft.toChart(songBeats).sections.sorted()
-        val start = ends.lastOrNull { it <= beat } ?: 0.0
-        val end = ends.firstOrNull { it > beat } ?: Double.MAX_VALUE
-        return start to end
-    }
-
-    /** The suggestions in the stage at the hit line. */
-    fun suggestionsInStage(view: EditView): List<Note.Tap> {
-        val (from, to) = stageAtHitLine(view)
-        return suggestions.filter { it.beat >= from && it.beat < to }
-    }
-
-    /** Adds every suggestion in the stage at the hit line, in one undo step. */
-    fun acceptSuggestionsInStage(view: EditView): Boolean {
-        val accepted = suggestionsInStage(view)
-        if (accepted.isEmpty()) return false
-        draft.addAll(accepted)
-        suggestions = suggestions - accepted.toSet()
-        return true
-    }
-
-    /** Adds every suggestion, in one undo step. */
-    fun acceptAllSuggestions(): Boolean {
-        val accepted = suggestions
-        if (accepted.isEmpty()) return false
-        draft.addAll(accepted)
-        suggestions = emptyList()
-        return true
     }
 
     /**
@@ -640,9 +584,6 @@ class ChartEditor(
     companion object {
         /** How close (in track units) a tap must be to a marker line to select it. */
         const val MARKER_TOLERANCE = 0.03
-
-        /** How close (in track units) a tap must be to a suggestion to accept it. */
-        const val SUGGESTION_TOLERANCE = 0.05
 
         private const val SAME_BEAT = 1e-6
     }

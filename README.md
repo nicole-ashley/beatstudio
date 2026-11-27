@@ -198,7 +198,7 @@ Choose **Edit**. The track runs as in the game, with the beat grid. Drag one fin
 to scroll, and pinch with two fingers to zoom (the editor's zoom is separate from the scroll time
 setting). Play listens from where you are without recording; pause comes back there.
 
-The tools sit in one row: **Select**, **Tap**, **Hold**, **Rail**, **Mark**, **Erase**, **Suggest**.
+The tools sit in one row: **Select**, **Tap**, **Hold**, **Rail**, **Mark**, **Erase**.
 
 - **Select**: tap a note to select it, drag it to move it (on the grid and across lanes). On the
   selected hold, drag its end to change the length; on the selected rail, drag a point to move it.
@@ -213,16 +213,6 @@ The tools sit in one row: **Select**, **Tap**, **Hold**, **Rail**, **Mark**, **E
   there. A chart has 1 to 5 stages; the speed and perfect size from the start cannot be moved or
   deleted. On a new chart, the default stages become real markers the first time you use this tool.
 - **Erase**: tap a note to delete it.
-- **Suggest**: ghost notes (faint, dashed) appear on hits of the music, snapped to the grid. Tap one
-  to add it, or add every ghost in the stage at the hit line (or in the whole song) in one undo step.
-  While the waveform is read, the music's energy is measured in three bands (below 150 Hz, 300 Hz to
-  2.5 kHz, above 4 kHz); a hit is a sudden rise in a band on a log scale, so drums are found in loud,
-  compressed parts too. **Rhythm** follows the low and high bands (kick, snare, hi-hats), **Voice** the
-  mid band with a slower rise (the start of sung syllables; there is no pitch tracking yet), **All**
-  every band. **Fewer** and **More** change how much a hit must stand out. With Rhythm and All, kicks
-  go to the centre lane, mid-band hits to the left and hi-hats to the right when that lane is free;
-  otherwise (and with Voice) a note goes to the lane free the longest. Ghosts keep away from the notes
-  already there and stay within the difficulty's limits below, so they raise no issues on their own.
 
 **Chart checks**: in Edit, problems are marked in red as you work: a red outline on the note, and a red
 line over the gap that is too short (or along the right edge for a part that is too dense). The
