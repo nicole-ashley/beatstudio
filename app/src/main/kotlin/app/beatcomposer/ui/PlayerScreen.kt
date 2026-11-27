@@ -62,7 +62,7 @@ import app.beatcomposer.player.PlayerViewModel
 import kotlin.math.roundToInt
 
 @Composable
-fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit) {
+fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit) {
     val playfield = vm.playfield ?: return
     var showSettings by remember { mutableStateOf(false) }
     val saveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
@@ -120,6 +120,7 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit) {
                 )
             }
             TextButton(onClick = { saveLauncher.launch(vm.saveName) }) { Text("Save") }
+            TextButton(onClick = onExport) { Text("Export") }
             TextButton(onClick = { showSettings = !showSettings }) { Text(if (showSettings) "Close" else "Settings") }
         }
 

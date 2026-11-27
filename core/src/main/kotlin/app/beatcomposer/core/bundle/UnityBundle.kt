@@ -82,6 +82,54 @@ class UnityBundle private constructor(
             }
         }
 
+        /** Unity version written into new bundles (the one Beatstar's custom bundles use). */
+        const val DEFAULT_REVISION = "2019.4.23f1"
+
+        /**
+         * Writes an uncompressed UnityFS (format 7) bundle holding [entries] in one data block,
+         * with the block info right after the header, as community-built Beatstar bundles are.
+         */
+        fun write(entries: List<BundleEntry>, unityRevision: String = DEFAULT_REVISION): ByteArray {
+            val dataSize = entries.sumOf { it.data.size.toLong() }
+            require(dataSize <= Int.MAX_VALUE) { "Bundle too large" }
+            val info = BinaryWriter(bigEndian = true)
+            info.bytes(ByteArray(16)) // hash of the uncompressed data (unused)
+            info.i32(1)
+            info.i32(dataSize.toInt())
+            info.i32(dataSize.toInt())
+            info.u16(FLAG_BLOCKS_AND_DIRECTORY_COMBINED)
+            info.i32(entries.size)
+            var offset = 0L
+            for (e in entries) {
+                info.i64(offset)
+                info.i64(e.data.size.toLong())
+                info.i32(e.flags)
+                info.cString(e.name)
+                offset += e.data.size
+            }
+            val infoBytes = info.toByteArray()
+
+            fun header(total: Long): ByteArray {
+                val h = BinaryWriter(bigEndian = true)
+                h.cString("UnityFS")
+                h.i32(7)
+                h.cString("5.x.x")
+                h.cString(unityRevision)
+                h.i64(total)
+                h.i32(infoBytes.size)
+                h.i32(infoBytes.size)
+                h.i32(FLAG_BLOCKS_AND_DIRECTORY_COMBINED)
+                h.align(16)
+                return h.toByteArray()
+            }
+            val headerSize = header(0).size
+            val out = BinaryWriter(bigEndian = true)
+            out.bytes(header(headerSize + infoBytes.size + dataSize))
+            out.bytes(infoBytes)
+            for (e in entries) out.bytes(e.data)
+            return out.toByteArray()
+        }
+
         private fun decompress(data: ByteArray, size: Int, compression: Int): ByteArray = when (compression) {
             0 -> data
             2, 3 -> Lz4.decompress(data, size)

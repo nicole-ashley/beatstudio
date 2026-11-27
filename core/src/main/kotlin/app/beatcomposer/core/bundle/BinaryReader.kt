@@ -64,3 +64,15 @@ internal class BinaryReader(val data: ByteArray, var pos: Int = 0, var bigEndian
         if (r != 0) pos += n - r
     }
 }
+
+/** Public view of [BinaryReader] for other core packages. */
+class BinaryReaderAccess(data: ByteArray, littleEndian: Boolean) {
+    private val r = BinaryReader(data, 0, bigEndian = !littleEndian)
+    fun u8(): Int = r.u8()
+    fun i32(): Int = r.i32()
+    fun align(n: Int) = r.align(n)
+    fun alignedString(): String {
+        val n = r.i32()
+        return r.bytes(n).decodeToString().also { r.align(4) }
+    }
+}
