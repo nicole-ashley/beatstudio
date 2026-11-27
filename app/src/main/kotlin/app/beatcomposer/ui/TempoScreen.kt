@@ -186,9 +186,9 @@ fun TempoScreen(
             // 2. Check and fine-tune
             StepTitle("2. Check and fine-tune")
             Text(
-                "Turn on the metronome and play: each click should land on a beat of the music, and the lines in the beat " +
-                    "view should sit on the loud hits. If the clicks drift away over time, change the BPM a little. " +
-                    "If they are always a bit early or late, change the offset.",
+                "Play and watch the beat view: the lines should sit on the loud hits. If they drift away over time, " +
+                    "change the BPM a little. If they are always a bit early or late, change the offset. The beat view " +
+                    "is exact; the metronome can sound late because of the phone (see Metronome delay below).",
                 style = MaterialTheme.typography.bodySmall,
             )
             BpmEditor(
@@ -196,6 +196,16 @@ fun TempoScreen(
                 bpm = segment.bpm,
                 onChange = { vm.setSegmentBpm(segmentIndex, it) },
             )
+            if (vm.waveform != null) {
+                OutlinedButton(onClick = vm::alignGridToMusic, modifier = Modifier.fillMaxWidth()) {
+                    Text("Put the grid on the music's hits")
+                }
+                Text(
+                    "Finds the loud hits in the waveform and moves the offset so the grid lines sit on them " +
+                        "(by less than half a beat). Set the BPM first. Apply already does this when the hits are close to your taps.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
             Text("Audio offset: ${vm.audioOffsetMs} ms", style = MaterialTheme.typography.labelLarge)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = { vm.changeAudioOffset(vm.audioOffsetMs - 10) }) { Text("−10") }
@@ -210,6 +220,23 @@ fun TempoScreen(
             Text(
                 "The offset is where beat 0 is in the music. If the clicks come before the music's beats, raise it; " +
                     "if they come after, lower it.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Text("Metronome delay: ${vm.clickLeadMs} ms", style = MaterialTheme.typography.labelLarge)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { vm.changeClickLead(vm.clickLeadMs - 10) }) { Text("−10") }
+                Slider(
+                    value = vm.clickLeadMs.toFloat(),
+                    onValueChange = { vm.changeClickLead(it.roundToInt()) },
+                    valueRange = 0f..500f,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = { vm.changeClickLead(vm.clickLeadMs + 10) }) { Text("+10") }
+            }
+            Text(
+                "The phone takes a moment to play each click (longer with Bluetooth). When the lines in the beat view " +
+                    "sit on the hits but the clicks still sound late, raise this delay until they land on the beat. " +
+                    "It is kept for next time and only changes the sounds, not the chart.",
                 style = MaterialTheme.typography.bodySmall,
             )
             TextButton(onClick = { pickInfo.launch(arrayOf("application/json", "*/*")) }) { Text("Read the BPM from an info.json") }

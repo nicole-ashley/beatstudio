@@ -79,6 +79,10 @@ brighter: the lines should sit on the loud hits), play and pause, and the **metr
    close) and, for the first tempo, the audio offset so the grid lines up with your taps.
 2. **Check and fine-tune**: with the metronome, each click should land on a beat. Nudge or type the BPM
    if the clicks drift away over time, and move the **audio offset** if they are always early or late.
+   **Put the grid on the music's hits** finds the attacks in the waveform and moves the offset onto
+   them (by less than half a beat); **Apply** does the same when the hits are close to the taps, since
+   taps come a little late. The beat view is exact; the **metronome delay** (kept between sessions)
+   starts clicks early so they come out of the speaker on the beat (raise it for Bluetooth).
    **Read the BPM from an info.json** takes a game song's BPM (offset 0).
 3. **Tempo changes**: pause on the first beat of a new tempo and **Add a tempo change** there; it sits
    on the nearest whole beat and starts with the same BPM. Then tap or type its BPM while it plays (the

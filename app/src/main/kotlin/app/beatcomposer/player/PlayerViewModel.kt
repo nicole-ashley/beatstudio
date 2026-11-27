@@ -1,6 +1,7 @@
 package app.beatcomposer.player
 
 import android.app.Application
+import android.content.Context
 import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
@@ -39,6 +40,7 @@ import app.beatcomposer.core.moonscraper.MoonscraperWriter
 import app.beatcomposer.core.moonscraper.RailMode
 import app.beatcomposer.core.moonscraper.SongMeta
 import app.beatcomposer.core.play.Cues
+import app.beatcomposer.core.audio.BeatAlign
 import app.beatcomposer.core.audio.Waveform
 import app.beatcomposer.core.play.Judgement
 import app.beatcomposer.core.play.PlaySession
@@ -91,6 +93,12 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     var scrollScale by mutableDoubleStateOf(2.4)
     var rate by mutableDoubleStateOf(1.0); private set
     var metronome by mutableStateOf(true)
+    private val prefs = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    /**
+     * How early the metronome and hit sounds are started, in ms: a click takes this long to come
+     * out of the speaker (more with Bluetooth). Raise it if the clicks are late on the grid.
+     */
+    var clickLeadMs by mutableIntStateOf(prefs.getInt(PREF_CLICK_LEAD, DEFAULT_CLICK_LEAD_MS)); private set
     var hitSounds by mutableStateOf(false)
 
     // Composer state
@@ -491,12 +499,16 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private fun playCues(from: Double, to: Double) {
         val c = clicks ?: return
         val cueFinder = cues ?: return
-        if (metronome && cueFinder.beatIn(from, to)) {
-            c.play(if (cueFinder.barIn(from, to)) ClickPlayer.Sound.Accent else ClickPlayer.Sound.Tick)
+        // Start each click a little early, so it comes out of the speaker on time.
+        val lead = clickLeadMs / 1000.0 * rate
+        val a = from + lead
+        val b = to + lead
+        if (metronome && cueFinder.beatIn(a, b)) {
+            c.play(if (cueFinder.barIn(a, b)) ClickPlayer.Sound.Accent else ClickPlayer.Sound.Tick)
         }
         if (!hitSounds || isLiveRecording) return // recording clicks on each touch instead
         if (mode != PlayMode.Test) {
-            if (cueFinder.noteStartsIn(from, to) > 0) c.play(ClickPlayer.Sound.Hit)
+            if (cueFinder.noteStartsIn(a, b) > 0) c.play(ClickPlayer.Sound.Hit)
         } else {
             // In play mode, sound only the notes the player actually hit.
             val events = session?.events ?: return
@@ -555,13 +567,42 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val bpm = TapTempo.roundBpm(e.bpm)
         val index = tempoSegmentIndex
         val new = if (index == 0) {
-            TempoEdits.setBpm(t, 0, bpm, offsetSeconds = Math.round(tapTempo.offsetFor(bpm) * 1000) / 1000.0)
+            // Taps come a little late (touch and audio delays): when the music's hits are close to
+            // the taps, the grid goes on the hits instead.
+            val tapped = tapTempo.offsetFor(bpm)
+            val heard = waveform?.let { BeatAlign.offsetNear(it, bpm, tapped, toSeconds = firstChangeSeconds(t)) }
+            val offset = if (heard != null && kotlin.math.abs(heard - tapped) <= 60.0 / bpm / 4) heard else tapped
+            TempoEdits.setBpm(t, 0, bpm, offsetSeconds = Math.round(offset * 1000) / 1000.0)
         } else {
             TempoEdits.setBpm(t, index, bpm)
         }
         setTiming(new, notesKeepTime)
         resetTempoTaps()
         message = "BPM set to ${formatBpm(bpm)}"
+    }
+
+    private fun firstChangeSeconds(t: SongTiming): Double =
+        if (t.hasChanges) t.segmentStartSeconds(1) else Double.MAX_VALUE
+
+    /**
+     * Moves beat 0 (the audio offset) so the grid sits on the music's hits, found in the waveform
+     * (before the first tempo change). Moves less than half a beat; notes move with the grid.
+     */
+    fun alignGridToMusic() {
+        val w = waveform ?: return
+        val t = playfield?.timing ?: return
+        val offset = BeatAlign.offsetNear(w, t.bpm, t.offsetSeconds, toSeconds = minOf(w.seconds, firstChangeSeconds(t)))
+        if (offset == null) {
+            message = "No steady beat found in the music"
+            return
+        }
+        setTiming(TempoEdits.setBpm(t, 0, t.bpm, offsetSeconds = Math.round(offset * 1000) / 1000.0), notesKeepTime = false)
+        message = "Grid on the music's hits (offset $audioOffsetMs ms)"
+    }
+
+    fun changeClickLead(ms: Int) {
+        clickLeadMs = ms.coerceIn(0, 500)
+        prefs.edit().putInt(PREF_CLICK_LEAD, clickLeadMs).apply()
     }
 
     /** Sets the BPM of the tempo playing now, typed or nudged. */
@@ -788,6 +829,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     companion object {
         /** Used until the tempo page sets the real tempo. */
         const val PLACEHOLDER_BPM = 120.0
+        private const val PREF_CLICK_LEAD = "clickLeadMs"
+        /** A typical delay of a click on a phone speaker or wired headphones. */
+        private const val DEFAULT_CLICK_LEAD_MS = 60
     }
 
     override fun onCleared() {
