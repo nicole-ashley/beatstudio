@@ -219,6 +219,13 @@ remove notes, and a tap on an empty spot ends it. Drag a selected note to move t
 buttons: one grid step earlier or later, one lane left or right, mirror, copy, paste (the first note
 lands on the hit line), size and delete.
 
+**Sections** (to repeat a chorus, say): with Select and nothing selected, **Stage** selects every
+note of the stage at the hit line, and **From here** starts a range at the hit line (on the grid):
+scroll to where the section ends and press **Select** (the end beat is not included, so a range
+from bar line to bar line takes whole bars). Copy it, scroll to where it should go, and **Paste**:
+the section's start lands on the hit line, so a rest at its start and its place in the bar are
+kept. Notes it lands on are replaced, and one Undo takes the whole paste back.
+
 A new note is selected right away. Under the tools, the selected note gets its swipe (none or one of
 8 directions, diagonals are Deluxe; on holds and rails it is the end swipe), its size (`/1`, `/2`),
 rail point buttons (add a point after the selected one, delete it) and Delete. Every control fits the
