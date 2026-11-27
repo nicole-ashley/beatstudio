@@ -6,6 +6,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -281,7 +282,8 @@ fun PlayfieldCanvas(
         }
     } else Modifier
 
-    Canvas(modifier.then(input)) {
+    // Clipped: holds and rails reaching past the track must not draw over the header and controls.
+    Canvas(modifier.clipToBounds().then(input)) {
         if (frame < 0) return@Canvas // read the frame counter so every frame redraws
         val laneCount = playfield.laneCount
         val laneW = size.width / laneCount
