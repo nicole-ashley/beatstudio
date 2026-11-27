@@ -53,6 +53,16 @@ class ChartDraft(
         change(kept + note)
     }
 
+    /**
+     * Replaces [old] with [new] in one undo step (a move or a change of the note). Like [add],
+     * other notes that [new] overlaps in its lane are removed.
+     */
+    fun replace(old: Note, new: Note) {
+        if (old == new || old !in notes) return
+        val kept = (notes - old).filterNot { it.lane == new.lane && overlaps(it, new) }
+        change(kept + new)
+    }
+
     fun remove(note: Note) {
         if (note !in notes) return
         change(notes - note)

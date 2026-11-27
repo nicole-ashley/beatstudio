@@ -22,21 +22,26 @@ import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.mp3.Mp3Extractor
 import app.beatcomposer.core.compose.BeatSnap
 import app.beatcomposer.core.compose.ChartDraft
+import app.beatcomposer.core.compose.ChartEditor
+import app.beatcomposer.core.compose.EditTool
+import app.beatcomposer.core.compose.EditView
 import app.beatcomposer.core.compose.TapRecorder
 import app.beatcomposer.core.compose.TapTempo
 import app.beatcomposer.core.compose.TempoEstimate
 import app.beatcomposer.core.model.Note
+import app.beatcomposer.core.model.NotePoint
+import app.beatcomposer.core.model.NoteSize
 import app.beatcomposer.core.model.Swipe
 import app.beatcomposer.core.moonscraper.MoonscraperWriter
 import app.beatcomposer.core.moonscraper.RailMode
 import app.beatcomposer.core.moonscraper.SongMeta
 import app.beatcomposer.core.play.Cues
-import app.beatcomposer.core.play.Judgement
 import app.beatcomposer.core.play.PlaySession
 import app.beatcomposer.core.play.Playfield
 import app.beatcomposer.core.play.SongTiming
 
-enum class PlayMode { Watch, Play, Record }
+/** Edit: the manual editor, and playing there only listens. Record: live recording. */
+enum class PlayMode { Edit, Record }
 
 class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private val loader = SongLoader(app)
@@ -53,7 +58,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     // Player state
     var playfield by mutableStateOf<Playfield?>(null); private set
     var session by mutableStateOf<PlaySession?>(null); private set
-    var mode by mutableStateOf(PlayMode.Watch)
+    var mode by mutableStateOf(PlayMode.Edit); private set
     var isPlaying by mutableStateOf(false); private set
     var songSeconds by mutableDoubleStateOf(0.0); private set
     var audioOffsetMs by mutableIntStateOf(0)
@@ -72,8 +77,15 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     var editVersion by mutableIntStateOf(0); private set
     var message by mutableStateOf<String?>(null)
     private var recorder: TapRecorder? = null
-    /** Notes placed by a touch while paused, so a swipe can turn them into swipe notes. */
-    private val pausedPlaced = HashMap<Long, Note>()
+    /** Manual editing while paused in record mode. Not Compose state: read [editVersion] to refresh. */
+    var editor: ChartEditor? = null; private set
+    var editTool by mutableStateOf(EditTool.Select); private set
+    /** Seconds on screen at speed 1.0 in the editor; pinch to change it. Separate from [scrollScale]. */
+    var editScale by mutableDoubleStateOf(2.4); private set
+    /** While edit mode plays: where it started, to go back there on pause. */
+    var previewStart by mutableStateOf<Double?>(null); private set
+    /** The editor scrolled without moving the audio; the audio seeks before it plays. */
+    private var pendingSeek = false
     private var audioDurationSeconds: Double? = null
     private val tapTempo = TapTempo()
     /** The tempo found by tap tempo so far, or null below 4 taps. */
@@ -96,6 +108,15 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private var lastEventCount = 0
     private var clock = PlaybackClock(null)
     private var lastChartUri: Uri? = null
+
+    /** Seconds on screen at speed 1.0 right now: the editor has its own zoom. */
+    private val viewScale: Double get() = if (isEditing) editScale else scrollScale
+
+    /** Paused in edit mode: the manual editor takes the touches. */
+    val isEditing: Boolean get() = mode == PlayMode.Edit && !isPlaying
+
+    /** Playing in record mode: touches record notes. */
+    val isLiveRecording: Boolean get() = mode == PlayMode.Record && isPlaying
 
     val bpm: Double? get() = bpmText.replace(',', '.').toDoubleOrNull()?.takeIf { it > 0 }
     val canStart: Boolean get() = loaded != null && bpm != null && !audioConverting
@@ -174,6 +195,13 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         recorder = TapRecorder(timing, snap, tapLatencyMs / 1000.0)
         audioDurationSeconds = null
         playfield = Playfield(chart, timing, scrollScale)
+        editor = ChartEditor(draft!!, playfield!!.laneCount).apply {
+            snap = this@PlayerViewModel.snap
+            tool = editTool
+        }
+        editScale = scrollScale
+        previewStart = null
+        pendingSeek = false
         session = PlaySession(chart, timing)
         cues = Cues(chart, timing)
         if (clicks == null) clicks = ClickPlayer()
@@ -218,6 +246,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val d = draft
         if (d != null && d.isDirty) loaded = loaded?.copy(chart = d.toChart(songBeats()))
         draft = null
+        editor = null
+        previewStart = null
         recorder?.cancelAll()
         player?.release()
         player = null
@@ -228,8 +258,19 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun togglePlay() = if (isPlaying) pause() else play()
 
+    fun selectMode(newMode: PlayMode) {
+        if (newMode == mode) return
+        if (isPlaying) pause()
+        editor?.cancel()
+        mode = newMode
+    }
+
     fun play() {
         if (playfield == null) return
+        if (pendingSeek) seekTo(songSeconds)
+        editor?.cancel()
+        // In edit mode, playing is listening from here: pause comes back.
+        if (mode == PlayMode.Edit) previewStart = songSeconds
         player?.play()
         clock.start()
         isPlaying = true
@@ -240,12 +281,38 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         player?.pause()
         clock.pause()
         isPlaying = false
+        // Playing in edit mode goes back to where it started.
+        val start = previewStart
+        previewStart = null
+        if (start != null) seekTo(start)
+    }
+
+    /**
+     * Scrolls the paused editor: [units] is how far the finger moved down, in track units
+     * (dragging down brings later beats into view). The audio seeks only when it plays.
+     */
+    fun scrollBy(units: Double) {
+        val pf = playfield ?: return
+        if (!isEditing) return
+        val max = maxOf(lengthSeconds + 10.0, 30.0)
+        val t = pf.secondsAtPosition(units, songSeconds).coerceIn(0.0, max)
+        clock.seek(t)
+        songSeconds = t
+        lastFrameSeconds = t
+        pendingSeek = true
+    }
+
+    /** Pinch zoom in the editor: [factor] above 1 shows more of the song. */
+    fun zoomBy(factor: Double) {
+        if (!isEditing || factor.isNaN() || factor <= 0) return
+        editScale = (editScale * factor).coerceIn(0.4, 12.0)
     }
 
     fun seekTo(seconds: Double) {
         val s = seconds.coerceAtLeast(0.0)
         recorder?.cancelAll()
         player?.seekTo((s * 1000).toLong())
+        pendingSeek = false
         clock.seek(s)
         songSeconds = s
         lastFrameSeconds = s
@@ -303,6 +370,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         if (isPlaying) playCues(lastFrameSeconds, t)
         lastFrameSeconds = t
         val pf = playfield
+        pf?.approachSecondsPerUnit = viewScale
         if (isPlaying && pf != null && player == null && mode != PlayMode.Record && t > pf.lengthSeconds + 2) pause()
         frame++
     }
@@ -316,15 +384,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             c.play(if (cueFinder.barIn(from, to)) ClickPlayer.Sound.Accent else ClickPlayer.Sound.Tick)
         }
         if (!hitSounds || mode == PlayMode.Record) return // record mode clicks on each touch instead
-        if (mode == PlayMode.Watch) {
-            if (cueFinder.noteStartsIn(from, to) > 0) c.play(ClickPlayer.Sound.Hit)
-        } else {
-            // In play mode, sound only the notes the player actually hit.
-            val events = session?.events ?: return
-            val fresh = events.subList(lastEventCount.coerceAtMost(events.size), events.size)
-            if (fresh.any { it.judgement != Judgement.Miss }) c.play(ClickPlayer.Sound.Hit)
-            lastEventCount = events.size
-        }
+        if (cueFinder.noteStartsIn(from, to) > 0) c.play(ClickPlayer.Sound.Hit)
     }
 
     // --- composer ---
@@ -339,7 +399,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val d = draft ?: return
         val pf = playfield ?: return
         val chart = d.toChart(songBeats())
-        playfield = Playfield(chart, pf.timing, scrollScale)
+        playfield = Playfield(chart, pf.timing, viewScale)
         cues = Cues(chart, pf.timing)
         editVersion++
     }
@@ -377,6 +437,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             playfield = Playfield(d.toChart(songBeats()), old, scrollScale)
             editVersion++
         }
+        editor?.clearSelection()
         retime(bpm, offsetMs)
         resetTempoTaps()
         message = "BPM set to $bpmText"
@@ -385,6 +446,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun changeSnap(value: BeatSnap) {
         snap = value
         recorder?.snap = value
+        editor?.snap = value
     }
 
     fun changeTapLatency(ms: Int) {
@@ -403,45 +465,75 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun undo() {
         draft?.undo()
+        editor?.sync()
         rebuildChart()
     }
 
     fun redo() {
         draft?.redo()
+        editor?.sync()
         rebuildChart()
     }
 
+    // --- manual editor ---
+
+    /** Touches in the editor, at the current scroll of the play field. */
+    private val editView = object : EditView {
+        override fun beatAt(position: Double): Double {
+            val pf = playfield ?: return 0.0
+            return pf.timing.beatAt(pf.secondsAtPosition(position, songSeconds))
+        }
+
+        override fun noteAt(laneX: Double, position: Double): Note? =
+            playfield?.noteNear(laneX, position, songSeconds)
+
+        override fun pointAt(points: List<NotePoint>, laneX: Double, position: Double): Int? =
+            playfield?.pointNear(points, laneX, position, songSeconds)
+    }
+
+    /** Runs an editor action: rebuilds the chart if it changed, else only refreshes the controls. */
+    private inline fun edit(action: (ChartEditor) -> Boolean) {
+        val e = editor ?: return
+        if (action(e)) rebuildChart() else editVersion++
+    }
+
+    fun selectTool(tool: EditTool) {
+        editTool = tool
+        edit { it.tool = tool; false }
+    }
+
+    /** A finger came down in the editor: true if the editor takes the drag (else it scrolls). */
+    fun editPress(laneX: Double, position: Double): Boolean {
+        val e = editor ?: return false
+        val taken = e.press(laneX, position, editView)
+        editVersion++
+        return taken
+    }
+
+    fun editTap(laneX: Double, position: Double) = edit { it.tap(laneX, position, editView) }
+    fun editDrag(laneX: Double, position: Double) { editor?.drag(laneX, position, editView) }
+    fun editRelease() = edit { it.release() }
+    fun editCancel() = edit { it.cancel(); false }
+    fun finishRail() = edit { it.finishRail() }
+    fun cancelRail() = edit { it.cancelRail(); false }
+    fun setSwipe(swipe: Swipe?) = edit { it.setSwipe(swipe) }
+    fun setSize(size: NoteSize?) = edit { it.setSize(size) }
+    fun deleteSelected() = edit { it.deleteSelected() }
+    fun deleteSelectedPoint() = edit { it.deleteSelectedPoint() }
+    fun addPointAfterSelected() = edit { it.addPointAfterSelected() }
+
     /**
-     * Touch input in record mode. While the song plays, touches record notes at the current
-     * song time. While paused, a touch on a note deletes it, and a touch on an empty spot
-     * places a tap there (swipe to make it a swipe note).
+     * Touch input while recording (the song plays). Paused, the manual editor gets the touches.
      *
-     * [laneX] is the lane position (lane n spans n - 0.5 .. n + 0.5); [position] is the
-     * track position of the touch (0 = hit line, 1 = top).
+     * [laneX] is the lane position (lane n spans n - 0.5 .. n + 0.5).
      */
-    fun recordDown(pointer: Long, laneX: Double, position: Double) {
-        val pf = playfield ?: return
-        val d = draft ?: return
-        if (isPlaying) {
-            recorder?.let { r ->
-                r.down(pointer, laneX, now())
-                measuredLatenessMs = r.measuredLateness?.let { Math.round(it * 1000).toInt() }
-            }
-            if (hitSounds) clicks?.play(ClickPlayer.Sound.Hit)
-            return
+    fun recordDown(pointer: Long, laneX: Double) {
+        if (!isLiveRecording) return
+        recorder?.let { r ->
+            r.down(pointer, laneX, now())
+            measuredLatenessMs = r.measuredLateness?.let { Math.round(it * 1000).toInt() }
         }
-        val lane = Math.round(laneX).toInt().coerceIn(1, pf.laneCount)
-        val existing = pf.noteAt(lane, position, songSeconds)
-        if (existing != null) {
-            d.remove(existing)
-        } else {
-            val beat = snap.snap(pf.timing.beatAt(pf.secondsAtPosition(position, songSeconds)))
-            if (beat < 0) return
-            val note = Note.Tap(beat, lane)
-            d.add(note)
-            pausedPlaced[pointer] = note
-        }
-        rebuildChart()
+        if (hitSounds) clicks?.play(ClickPlayer.Sound.Hit)
     }
 
     /** The finger moved; sliding into another lane while recording makes a rail. */
@@ -450,19 +542,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun recordSwipe(pointer: Long, direction: Swipe) {
-        val d = draft ?: return
-        val placed = pausedPlaced.remove(pointer)
-        if (placed is Note.Tap) {
-            d.add(placed.copy(swipe = direction)) // replaces the tap on the same beat and lane
-            rebuildChart()
-            return
-        }
         // While recording, the note is finished when the finger lifts (see TapRecorder.flick).
         recorder?.flick(pointer, direction, now())
     }
 
     fun recordUp(pointer: Long) {
-        pausedPlaced.remove(pointer)
         val note = recorder?.up(pointer, now()) ?: return
         draft?.add(note)
         rebuildChart()
