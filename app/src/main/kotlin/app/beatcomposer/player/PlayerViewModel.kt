@@ -546,9 +546,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val from = if (scheduledUntil.isNaN()) now else scheduledUntil
         val horizon = now + CUE_LOOKAHEAD * rate
         if (horizon <= from) return
+        // The player's own position is exact to the millisecond; the smoothed clock can lag it a little.
         val monoNow = System.nanoTime()
+        val exact = player?.let { it.currentPosition / 1000.0 - musicDelayMs / 1000.0 } ?: now
         val lead = clickLeadMs * 1_000_000L
-        fun at(t: Double) = monoNow + ((t - now) / rate * 1e9).toLong() - lead
+        fun at(t: Double) = monoNow + ((t - exact) / rate * 1e9).toLong() - lead
         if (metronome) {
             for ((t, bar) in cueFinder.beatTimesIn(from, horizon)) {
                 c.schedule(at(t), if (bar) ClickPlayer.Sound.Accent else ClickPlayer.Sound.Tick)
