@@ -83,7 +83,8 @@ Projects save by themselves every few seconds and when you leave the app (the ba
 transport says "saved"). In the editor, **Project** opens **Project settings**: the song title (the
 project's name; the folder is renamed after it when the panel closes), the artist, the song's
 **unique id** (made with the project; **New id** picks another) and the cover picture, then the difficulty, tempo and the other settings. The export page uses the title, artist
-and cover, and **Export > Save the chart only (.chart)** writes a Moonscraper chart for other tools.
+and cover. **Export** in the editor is a menu: **Chart** writes a Moonscraper `.chart` (with the
+tempo) for other tools, and **Beatstar** opens the export page below.
 
 A project folder holds:
 

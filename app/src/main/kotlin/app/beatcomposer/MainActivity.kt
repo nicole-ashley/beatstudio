@@ -135,7 +135,7 @@ class MainActivity : ComponentActivity() {
                                     page = Page.Tempo
                                 },
                             )
-                            Page.Export -> ExportScreen(exportVm, chartFileName = vm.saveName, onSaveChart = vm::saveChart, chartNotice = vm.message, onBack = {
+                            Page.Export -> ExportScreen(exportVm, onBack = {
                                 // The export's default-tables choice goes into the project.
                                 vm.updateFromExport(exportVm.useDefaultTimelines)
                                 openChart(backTo = Page.Choose)

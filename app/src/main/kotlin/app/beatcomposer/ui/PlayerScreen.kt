@@ -95,6 +95,11 @@ import kotlin.math.roundToInt
 fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, onOpenTempo: () -> Unit) {
     val playfield = vm.playfield ?: return
     var showSettings by remember { mutableStateOf(false) }
+    // Export > Chart: a Moonscraper .chart file of the chart and its tempo, for other tools.
+    val saveChart = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        uri?.let(vm::saveChart)
+    }
+    var showExportMenu by remember { mutableStateOf(false) }
     val composeInput = remember(vm) {
         object : ComposeInput {
             override fun down(pointer: Long, laneX: Double, position: Double) = vm.recordDown(pointer, laneX)
@@ -198,7 +203,25 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
                         )
                         vm.projectError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Palette.miss, maxLines = 2) }
                     }
-                    TextButton(onClick = onExport) { Text("Export") }
+                    Box {
+                        TextButton(onClick = { showExportMenu = true }) { Text("Export") }
+                        DropdownMenu(expanded = showExportMenu, onDismissRequest = { showExportMenu = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Chart (.chart)") },
+                                onClick = {
+                                    showExportMenu = false
+                                    saveChart.launch(vm.saveName)
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Beatstar (mod song folder)") },
+                                onClick = {
+                                    showExportMenu = false
+                                    onExport()
+                                },
+                            )
+                        }
+                    }
                     TextButton(onClick = { showSettings = !showSettings }) { Text(if (showSettings) "Close" else "Project") }
                 }
                 if (showSettings) SettingsPanel(vm, onOpenTempo = {
@@ -726,7 +749,7 @@ private fun ProjectSection(vm: PlayerViewModel) {
     }
     Text(
         "Saved by itself in ${vm.projectsFolderName ?: "the projects folder"}/${vm.projectName ?: ""}, with the music and the cover. " +
-            "To write a .chart file, use Export.",
+            "To write a .chart file, use Export > Chart.",
         style = MaterialTheme.typography.bodySmall,
     )
     vm.projectError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Palette.miss) }
