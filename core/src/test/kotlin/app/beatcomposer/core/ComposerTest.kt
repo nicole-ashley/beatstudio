@@ -67,6 +67,55 @@ class ComposerTest {
     }
 
     @Test
+    fun `sliding into other lanes makes a rail`() {
+        val r = TapRecorder(timing, BeatSnap.Quarter)
+        r.down(1, 1.0, t = 1.0) // beat 2, lane 1
+        r.move(1, 1.3, t = 1.2) // still lane 1
+        r.move(1, 1.6, t = 1.5) // into lane 2 at beat 3
+        assertEquals(setOf(2), r.pressedLanes)
+        r.move(1, 2.7, t = 2.0) // into lane 3 at beat 4
+        val rail = r.up(1, t = 2.5) // beat 5
+        assertEquals(
+            Note.Rail(
+                listOf(
+                    NotePoint(2.0, 1), NotePoint(3.0, 1), NotePoint(3.25, 2),
+                    NotePoint(4.0, 2), NotePoint(4.25, 3), NotePoint(5.0, 3),
+                ),
+            ),
+            rail,
+        )
+    }
+
+    @Test
+    fun `a quick slide right after the touch slides from the start`() {
+        val r = TapRecorder(timing, BeatSnap.Quarter)
+        r.down(1, 3.0, t = 1.0) // beat 2, lane 3
+        r.move(1, 2.0, t = 1.02)
+        val rail = r.up(1, t = 1.06)
+        assertEquals(Note.Rail(listOf(NotePoint(2.0, 3), NotePoint(2.25, 2))), rail)
+    }
+
+    @Test
+    fun `a sideways swipe that crosses a lane stays a swipe tap`() {
+        val r = TapRecorder(timing, BeatSnap.Quarter)
+        r.down(1, 1.4, t = 1.0)
+        r.move(1, 1.6, t = 1.05) // crossed into lane 2 during the flick
+        assertEquals(Note.Tap(2.0, 1, Swipe.Right), r.swipe(1, Swipe.Right, t = 1.1))
+    }
+
+    @Test
+    fun `a rail can end with a swipe`() {
+        val r = TapRecorder(timing, BeatSnap.Half)
+        r.down(1, 1.0, t = 0.0)
+        r.move(1, 2.0, t = 0.5) // beat 1
+        val rail = r.swipe(1, Swipe.Up, t = 1.5) // beat 3
+        assertEquals(
+            Note.Rail(listOf(NotePoint(0.0, 1), NotePoint(1.0, 1), NotePoint(1.5, 2), NotePoint(3.0, 2)), swipe = Swipe.Up),
+            rail,
+        )
+    }
+
+    @Test
     fun `latency compensation moves touches earlier`() {
         val r = TapRecorder(timing, BeatSnap.Quarter, latencySeconds = 0.1)
         r.down(1, 1.0, t = 1.1) // heard at 1.0 s = beat 2

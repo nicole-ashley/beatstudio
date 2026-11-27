@@ -60,7 +60,11 @@ and choose **Record**.
 
 - **While the song plays**, touch the lanes along the music: a short touch makes a tap, a touch held
   for half a beat or more makes a hold (it ends where you lift), and a swipe makes a swipe note (or an
-  end swipe on a hold). Notes snap to the beat grid shown on the track.
+  end swipe on a hold). Slide your finger into another lane to make a rail: each lane change slides over
+  one grid step from where you crossed. A quick flick is a swipe, a slower slide is a rail. Notes snap to
+  the beat grid shown on the track.
+- In record mode the track runs the other way: new notes appear at the hit line and move up, so you see
+  what you just recorded. Watch and Play scroll as in the game.
 - **While paused**, touch a note to delete it, or touch an empty spot to add a tap there (swipe to make
   it a swipe note). Use the slider to move through the song.
 - **Undo / Redo** under the transport. **Watch** and **Play** test what you recorded at any time.
@@ -75,7 +79,7 @@ offset so the grid lines up with your taps. Turn on the metronome to check. Note
 set the tempo before recording. A new empty chart starts at 120 BPM if none is typed.
 
 A new chart gets five equal stages over the song (on whole bars) with the Normal difficulty's default
-speeds and perfect sizes. Rails and effects are not recorded yet; edit them in Moonscraper for now.
+speeds and perfect sizes. Effects are not recorded yet; edit them in Moonscraper for now.
 
 Hit windows and the scroll scale are approximations for testing, not the game's exact values.
 

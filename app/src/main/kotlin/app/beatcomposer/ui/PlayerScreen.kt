@@ -61,6 +61,7 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit) {
     val composeInput = remember(vm) {
         object : ComposeInput {
             override fun down(pointer: Long, laneX: Double, position: Double) = vm.recordDown(pointer, laneX, position)
+            override fun move(pointer: Long, laneX: Double) = vm.recordMove(pointer, laneX)
             override fun swipe(pointer: Long, direction: Swipe) = vm.recordSwipe(pointer, direction)
             override fun up(pointer: Long) = vm.recordUp(pointer)
         }
@@ -112,6 +113,7 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit) {
                 composeInput = if (recording) composeInput else null,
                 grid = if (recording) vm.snap else null,
                 pressedLanes = if (recording) vm.pressedLanes else emptySet(),
+                reversed = recording,
             )
             vm.message?.let { msg ->
                 Text(
@@ -122,7 +124,7 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit) {
             }
             if (recording && vm.editVersion >= 0) {
                 Text(
-                    if (vm.isPlaying) "Tap, hold or swipe along the music" else "Paused: tap to add or delete a note",
+                    if (vm.isPlaying) "Tap, hold, slide or swipe along the music" else "Paused: tap to add or delete a note",
                     Modifier.align(Alignment.BottomCenter).padding(8.dp),
                     style = MaterialTheme.typography.bodySmall,
                 )

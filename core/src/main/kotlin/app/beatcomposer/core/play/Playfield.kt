@@ -137,7 +137,8 @@ class Playfield(
     fun noteAt(lane: Int, position: Double, songSeconds: Double, tolerance: Double = 0.06): Note? {
         var best: Note? = null
         var bestDistance = Double.MAX_VALUE
-        for (note in visibleNotes(songSeconds, behindSeconds = 1.0)) {
+        // Look far enough back for the reversed (record) view, where past notes stay on screen.
+        for (note in visibleNotes(songSeconds, behindSeconds = approachSeconds(songSeconds) * 2 + 1)) {
             if (note.lane != lane) continue
             val start = positionOfBeat(note.startBeat, songSeconds)
             val end = positionOfBeat(note.endBeat, songSeconds)

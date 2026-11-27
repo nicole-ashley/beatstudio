@@ -393,6 +393,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         rebuildChart()
     }
 
+    /** The finger moved; sliding into another lane while recording makes a rail. */
+    fun recordMove(pointer: Long, laneX: Double) {
+        if (isPlaying) recorder?.move(pointer, laneX, now())
+    }
+
     fun recordSwipe(pointer: Long, direction: Swipe) {
         val d = draft ?: return
         val placed = pausedPlaced.remove(pointer)
