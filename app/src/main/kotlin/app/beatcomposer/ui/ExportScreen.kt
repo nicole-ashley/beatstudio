@@ -16,7 +16,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -30,7 +29,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import app.beatcomposer.core.model.Difficulty
 import app.beatcomposer.export.AudioSource
 import app.beatcomposer.export.ExportViewModel
 
@@ -74,15 +72,11 @@ fun ExportScreen(vm: ExportViewModel, onBack: () -> Unit) {
                 OutlinedButton(onClick = vm::newId) { Text("New id") }
             }
             Text("Each song needs its own id. Export the same song again with the same id to update it.", style = MaterialTheme.typography.bodySmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (d in listOf(Difficulty.Normal, Difficulty.Hard, Difficulty.Extreme)) {
-                    FilterChip(selected = vm.difficulty == d, onClick = { vm.difficulty = d }, label = { Text(d.name) })
-                }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = vm.deluxe, onCheckedChange = { vm.deluxe = it })
-                Text("Deluxe (needed for diagonal swipes and rails)", style = MaterialTheme.typography.bodyMedium)
-            }
+            // Difficulty and Deluxe are set in the player's Settings, for the editor and Test too.
+            Text(
+                "${vm.difficulty.name}" + (if (vm.deluxe) ", Deluxe" else "") + ". Change it in the player's Settings.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(checked = vm.useDefaultTimelines, onCheckedChange = { vm.useDefaultTimelines = it })
                 Text("Use the default speeds and perfect sizes of ${vm.difficulty.name} for each stage", style = MaterialTheme.typography.bodyMedium)

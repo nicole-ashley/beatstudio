@@ -59,9 +59,9 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
     var title by mutableStateOf("")
     var artist by mutableStateOf("")
     var idText by mutableStateOf("")
-    var difficulty by mutableStateOf(Difficulty.Normal)
+    var difficulty by mutableStateOf(Difficulty.Normal); private set
     /** Deluxe chart (diagonal swipes, rails); info.json type `Promode`. */
-    var deluxe by mutableStateOf(false)
+    var deluxe by mutableStateOf(false); private set
     /** Replace the chart's speeds and perfect sizes with the defaults of [difficulty]. */
     var useDefaultTimelines by mutableStateOf(false)
     /** The difficulty whose default tables the chart already has, or null if its values are its own. */

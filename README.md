@@ -156,7 +156,7 @@ The score follows the game, as worked out from play-throughs (`GameScore` in `co
   x5 after 100 (x4 seen on a Normal song; x5 at 100 is a guess). A Great drops it to the start of the previous step and
   is scored there; a Miss drops it to x1.
 - The song difficulty comes from info.json, or from the chart's speed and perfect tables. Change it
-  under Settings; Export starts from the same choice.
+  under Settings; Export uses the same choice (it is no longer set on the export screen).
 
 **Song difficulty and Deluxe** (Settings) also change the editor: new speed and perfect-size markers
 start with the difficulty's default for their stage, and when the chart still uses the old
