@@ -145,6 +145,25 @@ Choose **Test** to try the chart as in the game: touches are judged (Perfect+, P
 and the combo, accuracy and counts show at the top right. Judging starts again when you seek or
 restart, and when you come back to Test after editing.
 
+The score follows the game, as worked out from play-throughs (`GameScore` in `core`):
+
+- A song is worth 50,000 (Normal), 75,000 (Hard) or 100,000 (Extreme). Each stage end adds 2,000; the
+  notes share the rest in proportion to the chart's raw max score (info.json `maxScore`, or the same
+  count the export uses: 250 per note × the multiplier, plus 50 per beat a hold or rail crosses).
+  info.json's value does not always match that count, so a full run may not land exactly on the total.
+- A note scores Perfect+ 100%, Perfect 80%, Great 40% of its value, times the multiplier.
+- The multiplier rises with Perfect+ and Perfect notes in a row: x2 after 10, x3 after 25, x4 after 50,
+  x5 after 100 (x4 seen on a Normal song; x5 at 100 is a guess). A Great drops it to the start of the previous step and
+  is scored there; a Miss drops it to x1.
+- The song difficulty comes from info.json, or from the chart's speed and perfect tables. Change it
+  under Settings; Export uses the same choice (it is no longer set on the export screen).
+
+**Song difficulty and Deluxe** (Settings) also change the editor: new speed and perfect-size markers
+start with the difficulty's default for their stage, and when the chart still uses the old
+difficulty's default tables, they switch to the new ones (one undo step). Without **Deluxe**, the Rail
+tool and diagonal swipes are hidden, and recording makes no rails or diagonal swipes. In Edit, the
+music's waveform runs along the track behind the notes.
+
 ## Editing
 
 Choose **Edit**. The track runs as in the game, with the beat grid. Drag one finger on an empty spot

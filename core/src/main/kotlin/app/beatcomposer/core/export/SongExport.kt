@@ -143,13 +143,19 @@ object SongExport {
             }
         }
         var score = (1..count).sumOf { valueOf(it) }
-        for (n in chart.notes) {
-            if (n is Note.Tap) continue
-            var crossed = (floor(n.endBeat + EPS) - floor(n.startBeat + EPS)).toInt()
-            if (crossed > 0 && (n is Note.Rail || n.swipe != null)) crossed--
-            score += crossed * 50
-        }
+        for (n in chart.notes) score += holdBeats(n) * 50
         return score
+    }
+
+    /**
+     * Beat lines a hold or rail crosses that score 50 each in [maxScore] (0 for a tap). Holds
+     * with an end swipe, and rails, lose one.
+     */
+    fun holdBeats(n: Note): Int {
+        if (n is Note.Tap) return 0
+        var crossed = (floor(n.endBeat + EPS) - floor(n.startBeat + EPS)).toInt()
+        if (crossed > 0 && (n is Note.Rail || n.swipe != null)) crossed--
+        return crossed
     }
 
     /**

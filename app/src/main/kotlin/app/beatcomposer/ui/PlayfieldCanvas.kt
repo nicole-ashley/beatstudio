@@ -45,6 +45,7 @@ import app.beatcomposer.core.play.Judgement
 import app.beatcomposer.core.play.PlaySession
 import app.beatcomposer.core.play.Playfield
 import app.beatcomposer.core.play.classifySwipe
+import app.beatcomposer.core.audio.Waveform
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.sqrt
@@ -119,6 +120,10 @@ fun PlayfieldCanvas(
     barStart: Int = 0,
     pressedLanes: Set<Int> = emptySet(),
     reversed: Boolean = false,
+    /** Diagonal swipes are Deluxe only; otherwise flicks snap to the four straight directions. */
+    allowDiagonals: Boolean = true,
+    /** Drawn along the track behind the notes (the editor), to see where the music is loud. */
+    waveform: Waveform? = null,
     /** Notes still being recorded (finger down), drawn on top. */
     previewNotes: List<Note> = emptyList(),
     editor: ChartEditor? = null,
@@ -133,7 +138,7 @@ fun PlayfieldCanvas(
     val trails = remember { HashMap<PointerId, ArrayDeque<Pair<Long, Offset>>>() }
 
     val input = if (acceptInput && session != null) {
-        Modifier.pointerInput(session, playfield) {
+        Modifier.pointerInput(session, playfield, allowDiagonals) {
             awaitPointerEventScope {
                 while (true) {
                     val event = awaitPointerEvent()
@@ -156,7 +161,7 @@ fun PlayfieldCanvas(
                                 session.pointerMove(id.value, laneX, t)
                                 val anchor = anchors[id] ?: change.position
                                 val d = change.position - anchor
-                                classifySwipe(d.x, d.y, swipeDistance)?.let { dir ->
+                                classifySwipe(d.x, d.y, swipeDistance, allowDiagonals)?.let { dir ->
                                     session.swipe(id.value, dir, t)
                                     anchors[id] = change.position
                                 }
@@ -168,7 +173,7 @@ fun PlayfieldCanvas(
             }
         }
     } else if (composeInput != null) {
-        Modifier.pointerInput(composeInput, playfield.laneCount, reversed) {
+        Modifier.pointerInput(composeInput, playfield.laneCount, reversed, allowDiagonals) {
             awaitPointerEventScope {
                 while (true) {
                     val event = awaitPointerEvent()
@@ -197,7 +202,7 @@ fun PlayfieldCanvas(
                                     trail.addLast(change.uptimeMillis to change.position)
                                     while (trail.size > 1 && change.uptimeMillis - trail.first().first > FLICK_MS) trail.removeFirst()
                                     val d = change.position - trail.first().second
-                                    classifySwipe(d.x, d.y, swipeDistance)?.let { dir ->
+                                    classifySwipe(d.x, d.y, swipeDistance, allowDiagonals)?.let { dir ->
                                         // A flick: a swipe if the finger lifts soon, else a rail step.
                                         composeInput.swipe(id.value, dir)
                                         trail.clear()
@@ -326,6 +331,26 @@ fun PlayfieldCanvas(
         for (i in 0 until laneCount) {
             drawRect(if (i % 2 == 0) Palette.laneA else Palette.laneB, Offset(i * laneW, 0f), Size(laneW, size.height))
             if (i > 0) drawLine(Palette.laneLine, Offset(i * laneW, 0f), Offset(i * laneW, size.height), 2f)
+        }
+
+        // The music's waveform along the track, centred, behind the grid and notes.
+        if (waveform != null) {
+            val from = maxOf(0.0, songSeconds - behind)
+            val to = playfield.horizonSeconds(songSeconds, ahead)
+            if (to > from) {
+                val samples = 400
+                val dt = (to - from) / samples
+                val maxHalf = size.width * 0.45f
+                val mid = size.width / 2
+                val bar = maxOf(2f, size.height / samples)
+                for (i in 0 until samples) {
+                    val t = from + i * dt
+                    val half = waveform.peakBetween(t, t + dt) * maxHalf
+                    if (half < 1f) continue
+                    val y = (hitY - direction * playfield.positionOf(t + dt / 2, songSeconds) * unit).toFloat()
+                    drawLine(Palette.accent.copy(alpha = 0.14f), Offset(mid - half, y), Offset(mid + half, y), bar)
+                }
+            }
         }
 
         // Lanes with a finger down (record mode).

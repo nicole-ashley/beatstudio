@@ -74,11 +74,15 @@ class PlaySession(
     chart: BeatstarChart,
     private val timing: SongTiming,
     private val windows: HitWindows = HitWindows(),
+    /** The game's score, kept as notes are judged and stages end. */
+    val score: GameScore? = null,
 ) {
     private val notes: List<Note> = chart.notes.sortedBy { it.startBeat }
     private val starts = DoubleArray(notes.size) { timing.secondsAt(notes[it].startBeat) }
     private val ends = DoubleArray(notes.size) { timing.secondsAt(notes[it].endBeat) }
     private val perfectSizes = MultiplierTimeline(chart.perfectSizes, default = 1.0)
+    private val stageEnds = chart.sections.sorted().map { timing.secondsAt(it) }
+    private var stagesEnded = 0
 
     private sealed interface State {
         data object Pending : State
@@ -121,6 +125,7 @@ class PlaySession(
     private fun finish(index: Int, judgement: Judgement, at: Double) {
         states[index] = State.Done(judgement)
         if (judgement == Judgement.Miss) combo = 0 else combo++
+        score?.judged(notes[index], judgement)
         maxCombo = maxOf(maxCombo, combo)
         _events += HitEvent(index, judgement, at, notes[index].lane)
         pointerNotes.entries.removeIf { it.value == index }
@@ -204,7 +209,15 @@ class PlaySession(
             }
         }
         while (firstOpen < notes.size && states[firstOpen] is State.Done) firstOpen++
+        // A session started mid-song (after a seek) only gets the bonus of stages it plays to the end.
+        if (startedAt == null) startedAt = t
+        while (stagesEnded < stageEnds.size && t >= stageEnds[stagesEnded]) {
+            if ((startedAt ?: t) < stageEnds[stagesEnded]) score?.stageEnded()
+            stagesEnded++
+        }
     }
+
+    private var startedAt: Double? = null
 
     private fun worse(a: Judgement, b: Judgement) = if (a.ordinal >= b.ordinal) a else b
 }

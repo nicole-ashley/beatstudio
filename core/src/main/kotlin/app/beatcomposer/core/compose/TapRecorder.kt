@@ -30,6 +30,9 @@ class TapRecorder(
     private val laneCount: Int = 3,
     private val minHoldBeats: Double = 0.5,
 ) {
+    /** Deluxe charts only: rails (a finger that slides into another lane) and diagonal swipes. */
+    var deluxe: Boolean = true
+
     /** A lane change: the finger left the old lane's centre at [departBeat], reached [lane] at [arriveBeat]. */
     private class Move(val departBeat: Double, val arriveBeat: Double, val lane: Int)
 
@@ -115,6 +118,7 @@ class TapRecorder(
      */
     fun flick(pointer: Long, direction: Swipe, t: Double) {
         val press = presses[pointer] ?: return
+        if (!deluxe && direction.isDiagonal) return
         press.flick = direction to t
     }
 
@@ -152,7 +156,7 @@ class TapRecorder(
         val start = snap.snap(press.rawStartBeat)
         val end = beatAt(t)
         when {
-            press.moves.isNotEmpty() -> buildRail(press, start, end, null, snapped = false)
+            press.moves.isNotEmpty() && deluxe -> buildRail(press, start, end, null, snapped = false)
             end - press.rawStartBeat < minHoldBeats -> Note.Tap(start, press.lane)
             else -> Note.Hold(NotePoint(start, press.lane), NotePoint(maxOf(end, start), press.lane), press.lane)
         }
@@ -163,7 +167,7 @@ class TapRecorder(
 
     private fun build(press: Press, rawEndBeat: Double, swipe: Swipe?): Note {
         val start = snap.snap(press.rawStartBeat)
-        if (press.moves.isNotEmpty()) return buildRail(press, start, rawEndBeat, swipe)
+        if (press.moves.isNotEmpty() && deluxe) return buildRail(press, start, rawEndBeat, swipe)
         if (rawEndBeat - press.rawStartBeat < minHoldBeats) {
             return Note.Tap(start, press.lane, swipe)
         }

@@ -34,6 +34,10 @@ data class ExportInput(
     /** The music file as the user picked it (before any conversion for playback). */
     val musicUri: Uri?,
     val musicName: String?,
+    /** The difficulty chosen in the player, if any. */
+    val difficulty: Difficulty? = null,
+    /** Deluxe as chosen in the player. */
+    val deluxe: Boolean? = null,
 )
 
 /** Where the song audio comes from. */
@@ -55,9 +59,9 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
     var title by mutableStateOf("")
     var artist by mutableStateOf("")
     var idText by mutableStateOf("")
-    var difficulty by mutableStateOf(Difficulty.Normal)
+    var difficulty by mutableStateOf(Difficulty.Normal); private set
     /** Deluxe chart (diagonal swipes, rails); info.json type `Promode`. */
-    var deluxe by mutableStateOf(false)
+    var deluxe by mutableStateOf(false); private set
     /** Replace the chart's speeds and perfect sizes with the defaults of [difficulty]. */
     var useDefaultTimelines by mutableStateOf(false)
     /** The difficulty whose default tables the chart already has, or null if its values are its own. */
@@ -91,8 +95,8 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
         val defaults = SongExport.defaultTimelinesOf(newInput.chart)
         chartDefaults = defaults
         useDefaultTimelines = defaults != null
-        deluxe = SongExport.needsDeluxe(newInput.chart)
-        if (defaults != null) difficulty = defaults
+        deluxe = newInput.deluxe ?: SongExport.needsDeluxe(newInput.chart)
+        (newInput.difficulty ?: defaults)?.let { difficulty = it }
         audioSource = AudioSource.Music
         status = null
         error = null
