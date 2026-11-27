@@ -46,7 +46,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     var scrollScale by mutableDoubleStateOf(2.4)
     var rate by mutableDoubleStateOf(1.0); private set
     var metronome by mutableStateOf(true)
-    var hitSounds by mutableStateOf(true)
+    var hitSounds by mutableStateOf(false)
 
     /** Bumped every frame so the play field redraws. */
     var frame by mutableIntStateOf(0); private set
