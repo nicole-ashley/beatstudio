@@ -1,6 +1,7 @@
 package app.beatcomposer.core
 
 import app.beatcomposer.core.audio.Waveform
+import app.beatcomposer.core.audio.WaveformBuilder
 import app.beatcomposer.core.compose.BeatSnap
 import app.beatcomposer.core.compose.ChartCheck
 import app.beatcomposer.core.compose.ChartDraft
@@ -16,6 +17,10 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.sin
 import kotlin.random.Random
 
 class NoteSuggestTest {
@@ -37,6 +42,73 @@ class NoteSuggestTest {
 
     // 120 BPM: a beat every 0.5 s.
     private val timing = SongTiming(120.0)
+
+    /** Synthetic music as mono floats at [RATE]: a [Mix] of parts, clipped like loud mastered music. */
+    private val RATE = 22050
+
+    private fun render(seconds: Double, gain: Float = 1f, part: (t: Double, rnd: Random) -> Double): FloatArray {
+        val rnd = Random(3)
+        return FloatArray((seconds * RATE).toInt()) { i -> (part(i.toDouble() / RATE, rnd) * gain).coerceIn(-1.0, 1.0).toFloat() }
+    }
+
+    private fun waveformOf(samples: FloatArray): Waveform =
+        WaveformBuilder().apply { addFloat(samples, samples.size, 1, RATE) }.build()
+
+    private fun kick(dt: Double) = if (dt in 0.0..0.15) sin(2 * PI * 55 * dt) * exp(-dt * 25) else 0.0
+    private fun snare(dt: Double, rnd: Random) = if (dt in 0.0..0.12) (rnd.nextDouble() * 2 - 1) * exp(-dt * 30) * 0.8 else 0.0
+    private fun hat(dt: Double, rnd: Random) = if (dt in 0.0..0.03) (rnd.nextDouble() * 2 - 1) * exp(-dt * 120) * 0.4 else 0.0
+
+    /** A sustained chord and noise that never stop: the "wall of sound" that hides the drums in the loudness outline. */
+    private fun pad(t: Double, rnd: Random, loud: Boolean) =
+        (sin(2 * PI * 220 * t) + sin(2 * PI * 277 * t) + sin(2 * PI * 330 * t)) * 0.12 +
+            (rnd.nextDouble() * 2 - 1) * (if (loud) 0.35 else 0.05)
+
+    /** Drums at 120 BPM: a kick on every beat, a snare on beats 2 and 4, hi-hats on the off-beats. */
+    private fun drums(t: Double, rnd: Random): Double {
+        val beat = t / 0.5
+        val b = kotlin.math.floor(beat)
+        val dt = (beat - b) * 0.5
+        val inBar = b.toInt() % 4
+        val half = (beat * 2 - kotlin.math.floor(beat * 2)) * 0.25
+        return kick(dt) * 0.9 + (if (inBar == 1 || inBar == 3) snare(dt, rnd) else 0.0) +
+            (if (kotlin.math.floor(beat * 2).toInt() % 2 == 1) hat(half, rnd) else 0.0)
+    }
+
+    @Test
+    fun `drum hits are found under a loud wall of sound`() {
+        // 8 s quiet, then 8 s with loud noise over everything, clipped hard.
+        val samples = render(16.0, gain = 1.6f) { t, rnd -> drums(t, rnd) + pad(t, rnd, loud = t >= 8.0) }
+        val w = waveformOf(samples)
+        val onsets = NoteSuggest.onsets(w, focus = NoteSuggest.Focus.Rhythm)
+        val beats = (1 until 32).map { it * 0.5 }
+        for (part in listOf(beats.filter { it < 8.0 }, beats.filter { it >= 8.25 })) {
+            val found = part.count { b -> onsets.any { abs(it.seconds - b) < 0.03 } }
+            assertTrue(found >= part.size - 1, "found $found of ${part.size} beats: ${onsets.map { "%.2f".format(it.seconds) }}")
+        }
+        // Kicks are found in the low band, snares in the high one.
+        val kickOnly = beats.filter { (it / 0.5).toInt() % 4 == 0 }
+        val kickBands = kickOnly.mapNotNull { b -> onsets.firstOrNull { abs(it.seconds - b) < 0.03 }?.band }
+        assertTrue(kickBands.count { it == 0 } >= kickBands.size * 2 / 3, "kick bands $kickBands")
+    }
+
+    @Test
+    fun `sung syllables are found with the voice focus`() {
+        // A sung note (with harmonics) every 0.6 s that fades in over 60 ms, over a soft pad.
+        val starts = (0 until 20).map { 0.3 + it * 0.6 }
+        val samples = render(12.6) { t, rnd ->
+            val k = ((t - 0.3) / 0.6).toInt()
+            val dt = t - (0.3 + k * 0.6)
+            val voice = if (t >= 0.3 && dt < 0.45) {
+                val f = listOf(330.0, 392.0, 440.0, 494.0)[k % 4]
+                (sin(2 * PI * f * t) + 0.5 * sin(4 * PI * f * t) + 0.25 * sin(6 * PI * f * t)) * 0.3 * minOf(1.0, dt / 0.06) * minOf(1.0, (0.45 - dt) / 0.05)
+            } else 0.0
+            voice + pad(t, rnd, loud = false) * 0.5
+        }
+        val onsets = NoteSuggest.onsets(waveformOf(samples), focus = NoteSuggest.Focus.Voice)
+        val found = starts.count { s -> onsets.any { abs(it.seconds - s) < 0.06 } }
+        assertTrue(found >= 18, "found $found of 20: ${onsets.map { "%.2f".format(it.seconds) }}")
+        assertTrue(onsets.size <= 24, "${onsets.size} hits for 20 syllables")
+    }
 
     @Test
     fun `hits are found where the music gets suddenly louder`() {

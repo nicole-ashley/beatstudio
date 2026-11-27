@@ -529,16 +529,23 @@ private fun EditorControls(vm: PlayerViewModel, enabled: Boolean) {
     }
 }
 
-/** The suggest tool: how many hits become ghost notes, and accepting them by stage or all at once. */
+/** The suggest tool: what the ghost notes follow and how many there are, and accepting them by stage or all at once. */
 @Composable
 private fun SuggestControls(vm: PlayerViewModel) {
     val editor = vm.editor ?: return
     // Reading songSeconds refreshes the count when the track scrolls to another stage.
     val inStage = if (vm.songSeconds >= 0) vm.suggestionsInStage() else 0
     val total = editor.suggestions.size
+    val sensitivity = vm.suggestSensitivity
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        for (s in NoteSuggest.Sensitivity.entries) {
-            Segment(s.name, selected = vm.suggestSensitivity == s) { vm.changeSuggestSensitivity(s) }
+        for (f in NoteSuggest.Focus.entries) {
+            Segment(f.name, selected = vm.suggestFocus == f) { vm.changeSuggestFocus(f) }
+        }
+        // Fewer and More; tapping the chosen one again goes back to the normal amount.
+        for (s in listOf(NoteSuggest.Sensitivity.Fewer, NoteSuggest.Sensitivity.More)) {
+            Segment(s.name, selected = sensitivity == s) {
+                vm.changeSuggestSensitivity(if (sensitivity == s) NoteSuggest.Sensitivity.Normal else s)
+            }
         }
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

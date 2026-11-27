@@ -146,6 +146,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     var issues by mutableStateOf<List<ChartIssue>>(emptyList()); private set
     /** How many hits of the music the suggest tool turns into ghost notes. */
     var suggestSensitivity by mutableStateOf(NoteSuggest.Sensitivity.Normal); private set
+    /** What the suggest tool follows: the drums, the voice, or both. */
+    var suggestFocus by mutableStateOf(NoteSuggest.Focus.Rhythm); private set
     /** Seconds on screen at speed 1.0 in the editor; pinch to change it. Separate from [scrollScale]. */
     var editScale by mutableDoubleStateOf(2.4); private set
     /** While edit mode plays: where it started, to go back there on pause. */
@@ -710,8 +712,14 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val pf = playfield ?: return
         val w = waveform
         e.suggestions = if (w == null) emptyList() else NoteSuggest.suggest(
-            w, pf.timing, d.notes, snap, songDifficulty, suggestSensitivity,
+            w, pf.timing, d.notes, snap, songDifficulty, suggestSensitivity, suggestFocus,
         )
+    }
+
+    fun changeSuggestFocus(value: NoteSuggest.Focus) {
+        suggestFocus = value
+        refreshSuggestions()
+        editVersion++
     }
 
     fun changeSuggestSensitivity(value: NoteSuggest.Sensitivity) {

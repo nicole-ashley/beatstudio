@@ -6,9 +6,10 @@ import kotlin.math.floor
 
 /**
  * A song's loudness outline for the scrub bar: the peak level (0..1, scaled so the loudest
- * moment is 1) of each short slice of audio, [bucketsPerSecond] slices per second.
+ * moment is 1) of each short slice of audio, [bucketsPerSecond] slices per second. [bands]
+ * holds the energy per frequency band, to find hits (null when built from peaks alone).
  */
-class Waveform(val peaks: FloatArray, val bucketsPerSecond: Int) {
+class Waveform(val peaks: FloatArray, val bucketsPerSecond: Int, val bands: BandEnvelope? = null) {
     val seconds: Double get() = peaks.size.toDouble() / bucketsPerSecond
 
     /** The highest peak between two times in seconds (0 when the range is outside the audio). */
@@ -28,6 +29,7 @@ class WaveformBuilder(private val bucketsPerSecond: Int = 50) {
     private var frames = 0L
     private var bucketPeak = 0
     private var bucket = 0
+    private val analyzer = BandAnalyzer()
 
     /**
      * Adds interleaved signed 16-bit little-endian samples. The sample rate may differ between
@@ -39,12 +41,15 @@ class WaveformBuilder(private val bucketsPerSecond: Int = 50) {
         val end = offset + length - length % frameBytes
         while (p < end) {
             var peak = 0
+            var sum = 0
             for (c in 0 until channels) {
-                val v = (pcm[p].toInt() and 0xff) or (pcm[p + 1].toInt() shl 8)
-                val a = abs(v.toShort().toInt())
+                val v = ((pcm[p].toInt() and 0xff) or (pcm[p + 1].toInt() shl 8)).toShort().toInt()
+                val a = abs(v)
                 if (a > peak) peak = a
+                sum += v
                 p += 2
             }
+            analyzer.add(sum / (32768.0 * channels.coerceAtLeast(1)), sampleRate)
             add(peak, sampleRate)
         }
     }
@@ -55,10 +60,14 @@ class WaveformBuilder(private val bucketsPerSecond: Int = 50) {
         val ch = channels.coerceAtLeast(1)
         while (i + ch <= count) {
             var peak = 0
+            var sum = 0.0
             for (c in 0 until ch) {
-                val a = (abs(samples[i++]).coerceAtMost(1f) * 32767f).toInt()
+                val v = samples[i++].coerceIn(-1f, 1f)
+                val a = (abs(v) * 32767f).toInt()
                 if (a > peak) peak = a
+                sum += v
             }
+            analyzer.add(sum / ch, sampleRate)
             add(peak, sampleRate)
         }
     }
@@ -87,6 +96,6 @@ class WaveformBuilder(private val bucketsPerSecond: Int = 50) {
         val out = peaks.copyOf(size)
         val max = out.maxOrNull() ?: 0f
         if (max > 0f) for (i in out.indices) out[i] /= max
-        return Waveform(out, bucketsPerSecond)
+        return Waveform(out, bucketsPerSecond, analyzer.build())
     }
 }
