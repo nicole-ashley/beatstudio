@@ -243,6 +243,13 @@ remove notes, and a tap on an empty spot ends it. Drag a selected note to move t
 buttons: one grid step earlier or later, one lane left or right, mirror, copy, paste (the first note
 lands on the hit line), size and delete.
 
+**Sections** (to repeat a chorus, say): with Select and nothing selected, **Stage** selects every
+note of the stage at the hit line, and **From here** starts a range at the hit line (on the grid):
+scroll to where the section ends and press **Select** (the end beat is not included, so a range
+from bar line to bar line takes whole bars). Copy it, scroll to where it should go, and **Paste**:
+the section's start lands on the hit line, so a rest at its start and its place in the bar are
+kept. Notes it lands on are replaced, and one Undo takes the whole paste back.
+
 A new note is selected right away. Under the tools, the selected note gets its swipe (none or one of
 8 directions, diagonals are Deluxe; on holds and rails it is the end swipe), its size (`/1`, `/2`),
 rail point buttons (add a point after the selected one, delete it) and Delete. Every control fits the
@@ -278,6 +285,13 @@ project (set them in **Project settings**); the export page only shows them. The
   - the `audio.bundle` of another song folder.
 - `artwork.bundle`: written from scratch (a Sprite and a 512 x 512 ETC1 Texture2D, byte for byte like the
   site's) from the project's cover, cropped to a square. Without a cover, the cover shows the title and artist.
+
+**Export & play** does the same export, then opens the game so the song can be tried at once. The
+Beatstar replacement mod (package `com.spaceapegames.beatstar`) is chosen by itself when it is installed;
+otherwise choose the game app once (section 4 of the export page): the app lists installed apps with
+"beat" in their name or package (**Show all apps** lists every app). The game reads the songs folder
+when it starts: if it was already running, tap **Support** in its menu to reload the songs without
+restarting it. The mods have no known way to open a given song directly.
 
 Wwise Vorbis cannot be encoded on the phone: Wwise's codebooks are fixed and no open encoder exists.
 

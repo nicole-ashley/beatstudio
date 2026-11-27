@@ -42,6 +42,9 @@ interface EditView {
  *   lanes). On the selected note, drag the end of a hold to change its length, or a rail point
  *   to move it (touching a point also selects it, see [selectedPoint]). Tap an empty spot to
  *   clear the selection. A long press starts a multi-selection (see [multiSelect]).
+ *   To take a whole section of the song (a chorus, say), [selectStage] selects the stage at
+ *   the hit line, or [startRange] then [selectRange] select every note between two scroll
+ *   positions. [copy] and [paste] then repeat it elsewhere, keeping its place on the grid.
  * - [EditTool.Tap]: tap an empty spot for a tap.
  * - [EditTool.Hold]: tap where the hold starts, then where it ends.
  * - [EditTool.Rail]: tap each point of the rail (tap a point again to remove it), then
@@ -70,6 +73,7 @@ class ChartEditor(
             railPointsList.clear()
             holdStart = null
             pendingMarkerBeat = null
+            rangeStart = null
             if (value != EditTool.Mark) selectedMarker = null
             if (value == EditTool.Mark || value == EditTool.Suggest) clearSelection()
             if (value != EditTool.Suggest) suggestions = emptyList()
@@ -127,7 +131,20 @@ class ChartEditor(
      */
     var suggestions: List<Note.Tap> = emptyList()
 
+    /** With the select tool: where the range started by [startRange] begins, waiting for [selectRange]. */
+    var rangeStart: Double? = null
+        private set
+
+    /**
+     * Where the selected section starts, when it was selected as a section ([selectStage],
+     * [selectRange]) rather than note by note. A copy keeps the notes' places relative to it.
+     */
+    private var selectionAnchor: Double? = null
+
     private var clipboard: List<Note> = emptyList()
+
+    /** The beat of the clipboard that [paste] puts at the hit line. */
+    private var clipboardAnchor: Double = 0.0
 
     /** True when [paste] has notes to paste. */
     val canPaste: Boolean get() = clipboard.isNotEmpty()
@@ -146,12 +163,14 @@ class ChartEditor(
         selectionList = emptyList()
         multiSelect = false
         selectedPoint = null
+        selectionAnchor = null
     }
 
     private fun select(note: Note) {
         if (note != selected) selectedPoint = null
         selectionList = listOf(note)
         multiSelect = false
+        selectionAnchor = null
     }
 
     private fun selectAll(notes: List<Note>) {
@@ -395,6 +414,7 @@ class ChartEditor(
                 val originals = if (g is Moving) g.originals else listOf((g as Reshaping).original)
                 if (result.isEmpty() || result == originals) return false
                 draft.replaceAll(originals, result)
+                moveAnchor(originals, result)
                 if (multiSelect) selectAll(result) else selectionList = result
                 return true
             }
@@ -468,8 +488,16 @@ class ChartEditor(
         val new = transform(old)
         if (new == old) return false
         draft.replaceAll(old, new)
+        moveAnchor(old, new)
         selectionList = new
         return true
+    }
+
+    /** A selected section that moved keeps its start the same distance before its notes. */
+    private fun moveAnchor(old: List<Note>, new: List<Note>) {
+        val anchor = selectionAnchor ?: return
+        if (old.isEmpty() || new.isEmpty()) return
+        selectionAnchor = anchor + new.minOf { it.startBeat } - old.minOf { it.startBeat }
     }
 
     /** Moves the selected notes by [steps] grid steps (later when positive) and [lanes] lanes. */
@@ -479,24 +507,93 @@ class ChartEditor(
     /** Flips the selected notes left to right. */
     fun mirror(): Boolean = changeSelection { notes -> notes.map { it.mirrored(laneCount) } }
 
-    /** Copies the selected notes. */
-    fun copy(): Boolean {
-        clipboard = selectionList.sortedBy { it.startBeat }
+    // --- sections ---
+
+    /** Selects the notes that start where [inSection] says, as a section starting at [from]. */
+    private fun selectSection(from: Double, inSection: (Double) -> Boolean) {
+        val notes = draft.notes.filter { inSection(it.startBeat) }
+        if (notes.isEmpty()) return clearSelection()
+        selectionList = notes.sortedWith(compareBy({ it.startBeat }, { it.lane }))
+        selectedPoint = null
+        multiSelect = true
+        selectionAnchor = from
+    }
+
+    /**
+     * Selects every note of the stage at the hit line, ready to [copy]. A stage ends on the note
+     * at its end marker, so it takes the notes after the previous stage end (or from the start of
+     * the song) up to and including its own end. The section starts at the previous stage end,
+     * so a stage pasted on a stage end line fills the next stage the same way. The chart does not
+     * change, so this returns false; the selection is empty if the stage has no notes.
+     */
+    fun selectStage(view: EditView): Boolean {
+        cancel()
+        rangeStart = null
+        val at = view.beatAt(0.0)
+        val ends = draft.toChart(songBeats).sections.sorted()
+        val from = ends.lastOrNull { it < at - SAME_BEAT }
+        val to = ends.firstOrNull { it >= at - SAME_BEAT } ?: Double.POSITIVE_INFINITY
+        selectSection(from ?: 0.0) { b ->
+            (if (from == null) b >= 0.0 else b > from + SAME_BEAT) && b <= to + SAME_BEAT
+        }
+        return false
+    }
+
+    /** Starts a range at the hit line (on the grid); scroll, then [selectRange] to select it. */
+    fun startRange(view: EditView) {
+        cancel()
+        clearSelection()
+        rangeStart = beat(view, 0.0)
+    }
+
+    fun cancelRange() {
+        rangeStart = null
+    }
+
+    /**
+     * Selects every note that starts between [rangeStart] and the hit line (on the grid). The
+     * later beat is not included, so a range from one bar line to another takes whole bars.
+     * The chart does not change, so this returns false; the selection is empty if the range is.
+     */
+    fun selectRange(view: EditView): Boolean {
+        val start = rangeStart ?: return false
+        rangeStart = null
+        val end = beat(view, 0.0)
+        val from = minOf(start, end)
+        val to = maxOf(start, end)
+        selectSection(from) { b -> b >= from - SAME_BEAT && b < to - SAME_BEAT }
         return false
     }
 
     /**
-     * Pastes the copied notes so the first one starts at the hit line (on the grid), and
-     * selects them. Notes they overlap are replaced.
+     * Copies the selected notes. A section ([selectStage], [selectRange]) is copied from its
+     * start, so it keeps its place on the grid (a rest at its start, its position in the bar).
+     */
+    fun copy(): Boolean {
+        val notes = selectionList.sortedWith(compareBy({ it.startBeat }, { it.lane }))
+        if (notes.isEmpty()) return false
+        clipboard = notes
+        val first = notes.first().startBeat
+        clipboardAnchor = selectionAnchor?.coerceAtMost(first) ?: first
+        return false
+    }
+
+    /**
+     * Pastes the copied notes at the hit line (on the grid), and selects them, in one undo
+     * step. The first note goes to the hit line, or, for a copied section, the section's start.
+     * Notes they overlap are replaced.
      */
     fun paste(view: EditView): Boolean {
         val notes = clipboard
         if (notes.isEmpty()) return false
+        cancel()
+        rangeStart = null
         val at = beat(view, 0.0)
-        val pasted = notes.shiftedGroup(at - notes.first().startBeat, 0, laneCount)
+        val pasted = notes.shiftedGroup(at - clipboardAnchor, 0, laneCount)
         draft.addAll(pasted)
         multiSelect = true
         selectAll(pasted)
+        selectionAnchor = at
         return true
     }
 
@@ -546,5 +643,7 @@ class ChartEditor(
 
         /** How close (in track units) a tap must be to a suggestion to accept it. */
         const val SUGGESTION_TOLERANCE = 0.05
+
+        private const val SAME_BEAT = 1e-6
     }
 }

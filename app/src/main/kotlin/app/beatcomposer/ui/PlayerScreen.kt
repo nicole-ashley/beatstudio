@@ -431,8 +431,9 @@ private fun RowScope.Segment(text: String, selected: Boolean = false, enabled: B
 
 /**
  * The manual editor's tools, then two rows for what the tool has in hand: the rail tool's
- * buttons, a new or selected marker, several selected notes, or one selected note's swipe,
- * size and actions. Every row fits the width; nothing scrolls sideways.
+ * buttons, a new or selected marker, several selected notes, one selected note's swipe,
+ * size and actions, or (nothing selected) section selection and paste. Every row fits the
+ * width; nothing scrolls sideways.
  */
 @Composable
 private fun EditorControls(vm: PlayerViewModel, enabled: Boolean) {
@@ -505,13 +506,25 @@ private fun EditorControls(vm: PlayerViewModel, enabled: Boolean) {
                 Segment("Delete", onClick = vm::deleteSelected)
             }
         }
-        vm.editTool == EditTool.Select && editor.canPaste -> Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        vm.editTool == EditTool.Select && editor.rangeStart != null -> Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                "Long press a note to select several",
+                "Scroll to the end of the section",
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.weight(2f).padding(start = 8.dp),
             )
-            Segment("Paste", onClick = vm::paste)
+            Segment("Cancel", onClick = vm::cancelRange)
+            Segment("Select", onClick = vm::selectRange)
+        }
+        // A section (a chorus, say): the stage at the hit line, or a range from the hit line.
+        vm.editTool == EditTool.Select -> Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Long press a note to select several",
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.weight(1.5f).padding(start = 8.dp),
+            )
+            Segment("Stage", onClick = vm::selectStage)
+            Segment("From here", onClick = vm::startRange)
+            Segment("Paste", enabled = editor.canPaste, onClick = vm::paste)
         }
     }
 }

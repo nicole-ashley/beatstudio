@@ -1030,8 +1030,25 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun editLongPress(laneX: Double, position: Double) = edit { it.longPress(laneX, position, editView) }
     fun nudge(steps: Int, lanes: Int) = edit { it.nudge(steps, lanes) }
     fun mirror() = edit { it.mirror() }
-    fun copySelection() = edit { it.copy() }
+    fun copySelection() {
+        val count = editor?.selection?.size ?: 0
+        edit { it.copy() }
+        if (count > 0) message = if (count == 1) "Copied 1 note" else "Copied $count notes"
+    }
+
     fun paste() = edit { it.paste(editView) }
+    fun selectStage() {
+        edit { it.selectStage(editView) }
+        if (editor?.selection.isNullOrEmpty()) message = "No notes in this stage"
+    }
+
+    fun startRange() = edit { it.startRange(editView); false }
+    fun cancelRange() = edit { it.cancelRange(); false }
+
+    fun selectRange() {
+        edit { it.selectRange(editView) }
+        if (editor?.selection.isNullOrEmpty()) message = "No notes in this range"
+    }
     fun createMarker(kind: MarkerKind) = edit { it.createMarker(kind) }
     fun cancelMarker() = edit { it.cancelMarker(); false }
     fun changeMultiplier(delta: Double) = edit { it.changeMultiplier(delta) }

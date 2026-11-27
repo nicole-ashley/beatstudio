@@ -419,6 +419,14 @@ fun PlayfieldCanvas(
             val y = yOf(b)
             drawLine(Color.White, Offset(0f, y), Offset(size.width, y), 3f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(18f, 12f)))
         }
+        // A range being marked: its start, and a band from there to the hit line.
+        editor?.rangeStart?.let { b ->
+            val y = yOf(b)
+            val top = minOf(y, hitY).coerceAtLeast(0f)
+            val bottom = maxOf(y, hitY).coerceAtMost(size.height)
+            if (bottom > top) drawRect(Palette.accent.copy(alpha = 0.12f), Offset(0f, top), Size(size.width, bottom - top))
+            drawLine(Palette.accent, Offset(0f, y), Offset(size.width, y), 4f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(18f, 12f)))
+        }
         for (note in visible.asReversed() + previewNotes + edited) {
             if (note in hidden) continue
             val index = session?.noteIndex(note) ?: -1
