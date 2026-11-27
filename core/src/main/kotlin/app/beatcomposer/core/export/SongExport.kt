@@ -64,6 +64,25 @@ object SongExport {
     }
 
     /**
+     * How to put an [offsetSeconds] into the audio instead of the notes, for audio we write
+     * ourselves: notes move by a whole number of beats (so they stay on the grid) and the music
+     * gets less than a beat of silence in front. Returns (beats to move the notes, seconds of
+     * silence). After that, beat 0 is the start of the audio and the offset is 0.
+     */
+    fun wholeBeatAlignment(bpm: Double, offsetSeconds: Double): Pair<Int, Double> {
+        val beat = 60.0 / bpm
+        val beats = kotlin.math.ceil(offsetSeconds / beat - 1e-9).toInt()
+        return beats to maxOf(0.0, beats * beat - offsetSeconds)
+    }
+
+    /** [pcm] (16-bit, [channels]) with [seconds] of silence in front. */
+    fun padPcm(pcm: ByteArray, channels: Int, sampleRate: Int, seconds: Double): ByteArray {
+        val frames = Math.round(seconds * sampleRate).toInt()
+        if (frames <= 0) return pcm
+        return ByteArray(frames * channels * 2) + pcm
+    }
+
+    /**
      * The chart with the converter's default speeds and perfect sizes for [difficulty]: one entry
      * per stage, stage 1 from the start, each later stage from the end of the one before.
      */
@@ -142,7 +161,11 @@ object SongExport {
         return maxOf(3, if (high % 2 == 0) high + 1 else high)
     }
 
-    fun infoJson(details: SongDetails, chart: BeatstarChart, bpm: Double): String {
+    /**
+     * info.json. [offsetSeconds], when not 0, is the offset the notes were moved by (see
+     * [alignToAudio]), written as `offset` so an editor can move them back; the game ignores it.
+     */
+    fun infoJson(details: SongDetails, chart: BeatstarChart, bpm: Double, offsetSeconds: Double = 0.0): String {
         val fields = listOf(
             "title" to json(details.title),
             "artist" to json(details.artist),
@@ -154,7 +177,7 @@ object SongExport {
             "numLanes" to laneCount(chart).toString(),
             "type" to json(details.type),
             "version" to "2",
-        )
+        ) + if (offsetSeconds != 0.0) listOf("offset" to number(Math.round(offsetSeconds * 1e6) / 1e6)) else emptyList()
         return fields.joinToString(",\n", "{\n", "\n}\n") { (k, v) -> "  \"$k\": $v" }
     }
 
@@ -164,6 +187,8 @@ object SongExport {
      * @param chart the chart, positioned at [bpm] with beat 0 at audio time [offsetSeconds]
      * @param audioBundle the audio.bundle (see [app.beatcomposer.core.audio.WwiseBank.writeBundle])
      * @param artworkBundle the artwork.bundle, already renamed for this song (see [ArtworkBundle]), or null
+     * @param audioAligned the audio was padded with [wholeBeatAlignment]'s silence: the notes move by
+     *   whole beats and no offset is left. Otherwise they move by the offset, which info.json keeps.
      */
     fun build(
         chart: BeatstarChart,
@@ -173,9 +198,11 @@ object SongExport {
         audioBundle: ByteArray,
         artworkBundle: ByteArray?,
         chartCabName: String = TextAssetBundleSpec.randomCabName(),
+        audioAligned: Boolean = false,
     ): SongFolder {
         require(bpm > 0) { "BPM must be positive" }
-        val aligned = alignToAudio(chart, bpm, offsetSeconds).copy(
+        val shiftSeconds = if (audioAligned) wholeBeatAlignment(bpm, offsetSeconds).first * 60.0 / bpm else offsetSeconds
+        val aligned = alignToAudio(chart, bpm, shiftSeconds).copy(
             id = BeatstarChart.CUSTOM_ID,
             interactionsId = BeatstarChart.CUSTOM_INTERACTIONS_ID,
         )
@@ -195,7 +222,7 @@ object SongExport {
             if (artworkBundle == null) add("No artwork.bundle: the song has no cover and may not load.")
         }
         val files = linkedMapOf(
-            "info.json" to infoJson(details, aligned, bpm).encodeToByteArray(),
+            "info.json" to infoJson(details, aligned, bpm, if (audioAligned) 0.0 else offsetSeconds).encodeToByteArray(),
             "chart.bundle" to ChartBundle.write(aligned, chartCabName),
             "audio.bundle" to audioBundle,
         )

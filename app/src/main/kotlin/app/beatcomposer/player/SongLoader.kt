@@ -14,6 +14,7 @@ import app.beatcomposer.core.moonscraper.ConversionOptions
 import app.beatcomposer.core.moonscraper.MoonscraperChart
 import app.beatcomposer.core.moonscraper.MoonscraperConverter
 import app.beatcomposer.core.moonscraper.RailMode
+import app.beatcomposer.core.play.TempoChange
 import org.json.JSONObject
 
 /** A chart ready to play, with what we know about its song. */
@@ -27,12 +28,32 @@ data class LoadedChart(
     val issues: List<ConversionIssue> = emptyList(),
     /** The song folder's audio.bundle, if any. Convert it with [SongLoader.prepareAudio]. */
     val audioBundle: Uri? = null,
-    /** Audio offset from a `.chart` file's `Offset`, in seconds. */
+    /**
+     * Audio offset in seconds: a `.chart` file's `Offset`, or 0 for a game song folder (its audio
+     * starts on beat 0). Null when the source does not say.
+     */
     val offsetSeconds: Double? = null,
-)
+    /** Tempo changes after beat 0 (from a `.chart`); the chart's beats follow them. */
+    val tempoChanges: List<TempoChange> = emptyList(),
+    /**
+     * A Beatstar chart.bundle: exports move every note by the audio offset instead of storing it,
+     * so the offset is found again from the music and the notes (see PlayerViewModel).
+     */
+    val offsetBakedIn: Boolean = false,
+) {
+    /** True when the tempo page must find the tempo or the offset first. */
+    val needsTempo: Boolean get() = bpm == null || offsetSeconds == null
+}
 
 /** Song details from a mod song folder's info.json. */
-data class SongInfo(val title: String?, val artist: String?, val bpm: Double?, val difficulty: Int?)
+data class SongInfo(
+    val title: String?,
+    val artist: String?,
+    val bpm: Double?,
+    val difficulty: Int?,
+    /** The offset our export moved the notes by (not written by other tools), in seconds. */
+    val offset: Double? = null,
+)
 
 class SongLoader(private val context: Context) {
     private val resolver get() = context.contentResolver
@@ -55,15 +76,16 @@ class SongLoader(private val context: Context) {
         val name = displayName(uri)
         val bytes = readBytes(uri)
         return when {
-            bytes.startsWith("UnityFS") -> LoadedChart(ChartBundle.readChart(bytes), name, bpm = null)
+            bytes.startsWith("UnityFS") -> LoadedChart(ChartBundle.readChart(bytes), name, bpm = null, offsetBakedIn = true)
             looksLikeMoonscraper(bytes) -> {
                 val text = bytes.decodeToString()
                 val parsed = MoonscraperChart.parse(text)
-                val result = MoonscraperConverter.convert(parsed, ConversionOptions(railMode = railMode))
+                val result = MoonscraperConverter.convert(parsed, ConversionOptions(railMode = railMode, keepTempoChanges = true))
                 LoadedChart(
                     chart = result.chart,
                     sourceName = name,
-                    bpm = result.bpm,
+                    bpm = result.bpm.takeIf { result.hasTempo },
+                    tempoChanges = result.tempoChanges,
                     title = parsed.song["Name"],
                     artist = parsed.song["Artist"],
                     issues = result.issues,
@@ -82,10 +104,28 @@ class SongLoader(private val context: Context) {
         val chartFile = dir.findFile("chart.bundle") ?: error("No chart.bundle in this folder")
         val info = dir.findFile("info.json")?.let { loadInfo(it.uri) }
         val loaded = loadChart(chartFile.uri)
+        val bpm = info?.bpm
+        val offset = info?.offset
+        if (bpm != null && offset != null) {
+            // Our export wrote the offset it moved the notes by: move them back.
+            val shift = offset * bpm / 60.0
+            return loaded.copy(
+                chart = loaded.chart.mapBeats { it - shift },
+                audioBundle = dir.findFile("audio.bundle")?.uri,
+                sourceName = dir.name ?: loaded.sourceName,
+                bpm = bpm,
+                offsetSeconds = offset,
+                title = info.title ?: loaded.title,
+                artist = info.artist ?: loaded.artist,
+                offsetBakedIn = false,
+            )
+        }
         return loaded.copy(
             audioBundle = dir.findFile("audio.bundle")?.uri,
             sourceName = dir.name ?: loaded.sourceName,
             bpm = info?.bpm ?: loaded.bpm,
+            // Game audio starts on beat 0, so a known BPM comes with a zero offset.
+            offsetSeconds = loaded.offsetSeconds ?: info?.bpm?.let { 0.0 },
             title = info?.title ?: loaded.title,
             artist = info?.artist ?: loaded.artist,
         )
@@ -132,6 +172,7 @@ class SongLoader(private val context: Context) {
             artist = o.optString("artist").ifBlank { null },
             bpm = o.optDouble("bpm").takeUnless { it.isNaN() },
             difficulty = if (o.has("difficulty")) o.optInt("difficulty") else null,
+            offset = o.optDouble("offset").takeUnless { it.isNaN() },
         )
     }
 

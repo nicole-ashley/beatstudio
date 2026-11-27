@@ -9,6 +9,7 @@ import app.beatcomposer.core.model.NotePoint
 import app.beatcomposer.core.model.NoteSize
 import app.beatcomposer.core.model.Swipe
 import app.beatcomposer.core.model.TimedMultiplier
+import app.beatcomposer.core.play.TempoChange
 
 /** How `h<a>><b>` rail events pick their hold. */
 enum class RailMode {
@@ -26,6 +27,11 @@ data class ConversionOptions(
     val trackName: String = MoonscraperChart.EXPERT_SINGLE,
     val id: Int = BeatstarChart.CUSTOM_ID,
     val interactionsId: String = BeatstarChart.CUSTOM_INTERACTIONS_ID,
+    /**
+     * Keep BPM changes: beats stay musical beats (tick / resolution) and the changes are returned in
+     * [ConversionResult.tempoChanges]. Off, they are flattened to the first BPM, as the game needs.
+     */
+    val keepTempoChanges: Boolean = false,
 )
 
 data class ConversionIssue(val tick: Long?, val message: String, val isError: Boolean)
@@ -35,6 +41,10 @@ data class ConversionResult(
     /** The song BPM for info.json (the first tempo marker). */
     val bpm: Double,
     val issues: List<ConversionIssue>,
+    /** BPM changes after beat 0, only with [ConversionOptions.keepTempoChanges]. */
+    val tempoChanges: List<TempoChange> = emptyList(),
+    /** False when the file has no BPM marker and [bpm] is only the default. */
+    val hasTempo: Boolean = true,
 ) {
     val errors: List<ConversionIssue> get() = issues.filter { it.isError }
     val warnings: List<ConversionIssue> get() = issues.filterNot { it.isError }
@@ -84,7 +94,9 @@ object MoonscraperConverter {
 
         val tempo = TempoMap(source.resolution, source.tempos)
         if (source.tempos.isEmpty()) warn(null, "No BPM marker found; using ${TempoMap.DEFAULT_BPM} BPM")
-        if (tempo.hasTempoChanges) warn(null, "BPM changes are flattened to the first BPM (${tempo.firstBpm})")
+        val keepTempo = options.keepTempoChanges
+        if (tempo.hasTempoChanges && !keepTempo) warn(null, "BPM changes are flattened to the first BPM (${tempo.firstBpm})")
+        fun beatOf(tick: Long): Double = if (keepTempo) tick.toDouble() / source.resolution else tempo.beatAt(tick)
 
         // Global events: sections and effects.
         val sectionTicks = mutableListOf<Long>()
@@ -181,15 +193,15 @@ object MoonscraperConverter {
 
         // Build Beatstar notes.
         val beatNotes = notes.map { n ->
-            val start = NotePoint(tempo.beatAt(n.tick), n.lane)
+            val start = NotePoint(beatOf(n.tick), n.lane)
             when {
                 n.railPoints.isNotEmpty() -> {
                     val pts = n.railPoints.sortedBy { it.first }.toMutableList()
                     if (pts.first().first != n.tick) pts.add(0, n.tick to n.lane)
                     if (pts.last().first != n.endTick) pts.add(n.endTick to pts.last().second)
-                    Note.Rail(pts.map { (t, l) -> NotePoint(tempo.beatAt(t), l) }, n.lane, n.swipe, n.size)
+                    Note.Rail(pts.map { (t, l) -> NotePoint(beatOf(t), l) }, n.lane, n.swipe, n.size)
                 }
-                n.isHold -> Note.Hold(start, NotePoint(tempo.beatAt(n.endTick), n.lane), n.lane, n.swipe, n.size)
+                n.isHold -> Note.Hold(start, NotePoint(beatOf(n.endTick), n.lane), n.lane, n.swipe, n.size)
                 else -> Note.Tap(start.beat, n.lane, n.swipe, n.size)
             }
         }.sortedBy { it.startBeat }
@@ -198,12 +210,12 @@ object MoonscraperConverter {
         if (maxLane > 3) warn(null, "Lanes above 3 are used; this app is built for 3 lanes")
         if (beatNotes.isEmpty()) error(null, "The chart has no notes")
 
-        val sectionBeats = sectionTicks.map { tempo.beatAt(it) }
+        val sectionBeats = sectionTicks.map { beatOf(it) }
         fun timeline(events: List<Timed>, defaults: List<Double>?): List<TimedMultiplier> {
             if (events.isNotEmpty()) {
                 val sorted = events.sortedBy { it.tick }
                 if (sorted.first().tick != 0L) warn(sorted.first().tick, "No speed / perfect event at tick 0: the game default applies until the first one")
-                return sorted.map { TimedMultiplier(if (it.tick == 0L) null else tempo.beatAt(it.tick), it.value) }
+                return sorted.map { TimedMultiplier(if (it.tick == 0L) null else beatOf(it.tick), it.value) }
             }
             if (defaults == null || sectionBeats.isEmpty()) return emptyList()
             // Stage 1 starts at 0; stage i + 1 starts at the end of stage i.
@@ -219,8 +231,11 @@ object MoonscraperConverter {
             sections = sectionBeats,
             perfectSizes = timeline(perfects, difficulty?.defaultPerfectSizes),
             speeds = timeline(speeds, difficulty?.defaultSpeeds),
-            effects = effectsByTick.toSortedMap().map { (tick, ids) -> EffectEvent(tempo.beatAt(tick), ids) },
+            effects = effectsByTick.toSortedMap().map { (tick, ids) -> EffectEvent(beatOf(tick), ids) },
         )
-        return ConversionResult(chart, tempo.firstBpm, issues)
+        val changes = if (!keepTempo) emptyList() else source.tempos.sortedBy { it.tick }
+            .filter { it.tick > 0 }
+            .map { TempoChange(it.tick.toDouble() / source.resolution, it.bpm) }
+        return ConversionResult(chart, tempo.firstBpm, issues, changes, hasTempo = source.tempos.isNotEmpty())
     }
 }

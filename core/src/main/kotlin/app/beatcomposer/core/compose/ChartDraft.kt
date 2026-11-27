@@ -4,7 +4,6 @@ import app.beatcomposer.core.model.BeatstarChart
 import app.beatcomposer.core.model.Difficulty
 import app.beatcomposer.core.model.EffectEvent
 import app.beatcomposer.core.model.Note
-import app.beatcomposer.core.model.NotePoint
 import app.beatcomposer.core.model.TimedMultiplier
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -161,20 +160,7 @@ class ChartDraft(
      * song time (they were placed against the music), not their beat number.
      */
     fun remapBeats(map: (Double) -> Double) {
-        fun point(p: NotePoint) = p.copy(beat = map(p.beat))
-        fun note(n: Note): Note = when (n) {
-            is Note.Tap -> n.copy(beat = map(n.beat))
-            is Note.Hold -> n.copy(start = point(n.start), end = point(n.end))
-            is Note.Rail -> n.copy(points = n.points.map(::point))
-        }
-        fun multipliers(l: List<TimedMultiplier>) = l.map { m -> m.copy(beat = m.beat?.let(map)) }
-        fun chart(c: BeatstarChart) = c.copy(
-            sections = c.sections.map(map),
-            speeds = multipliers(c.speeds),
-            perfectSizes = multipliers(c.perfectSizes),
-            effects = c.effects.map { it.copy(beat = map(it.beat)) },
-        )
-        fun snap(s: Snapshot) = Snapshot(s.notes.map(::note), chart(s.base))
+        fun snap(s: Snapshot) = Snapshot(s.notes.map { it.mapBeats(map) }, s.base.mapBeats(map))
         restore(snap(snapshot()))
         val undo = undoStack.map(::snap)
         undoStack.clear(); undoStack.addAll(undo)

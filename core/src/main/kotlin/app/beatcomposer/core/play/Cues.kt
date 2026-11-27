@@ -16,11 +16,13 @@ class Cues(chart: BeatstarChart, private val timing: SongTiming) {
         return floor(timing.beatAt(to)) > floor(timing.beatAt(from)) && timing.beatAt(to) >= 0
     }
 
-    /** True if the beat in (from, to] is the first of a bar of [beatsPerBar]. */
-    fun barIn(from: Double, to: Double, beatsPerBar: Int = 4): Boolean {
+    /**
+     * True if the beat in (from, to] is the first of a bar of [beatsPerBar], bars starting on
+     * beat [barStart] (and every [beatsPerBar] beats before and after it).
+     */
+    fun barIn(from: Double, to: Double, beatsPerBar: Int = 4, barStart: Int = 0): Boolean {
         if (!beatIn(from, to)) return false
-        val beat = floor(timing.beatAt(to)).toLong()
-        return beat % beatsPerBar == 0L
+        return isBarStart(floor(timing.beatAt(to)).toLong(), beatsPerBar, barStart)
     }
 
     /** Number of notes starting in (from, to]. Chords count once. */
@@ -35,6 +37,32 @@ class Cues(chart: BeatstarChart, private val timing: SongTiming) {
             i++
         }
         return count
+    }
+
+    /**
+     * Song times of the whole beats in (from, to] (none before beat 0), each with whether it
+     * starts a bar of [beatsPerBar] (see [barIn] for [barStart]). For scheduling metronome clicks
+     * ahead of time.
+     */
+    fun beatTimesIn(from: Double, to: Double, beatsPerBar: Int = 4, barStart: Int = 0): List<Pair<Double, Boolean>> {
+        if (to <= from) return emptyList()
+        val first = maxOf(0L, floor(timing.beatAt(from)).toLong() + 1)
+        val last = floor(timing.beatAt(to)).toLong()
+        if (last < first) return emptyList()
+        return (first..last).map { b -> timing.secondsAt(b.toDouble()) to isBarStart(b, beatsPerBar, barStart) }
+            .filter { it.first > from && it.first <= to }
+    }
+
+    /** Song times of the note starts in (from, to], chords once. For scheduling hit sounds. */
+    fun noteTimesIn(from: Double, to: Double): List<Double> {
+        if (to <= from) return emptyList()
+        val out = ArrayList<Double>()
+        var i = firstAfter(from)
+        while (i < noteStarts.size && noteStarts[i] <= to) {
+            if (out.lastOrNull() != noteStarts[i]) out += noteStarts[i]
+            i++
+        }
+        return out
     }
 
     private fun isPlayStep(from: Double, to: Double) = to > from && to - from < MAX_STEP_SECONDS
@@ -52,5 +80,15 @@ class Cues(chart: BeatstarChart, private val timing: SongTiming) {
     companion object {
         /** Larger steps are seeks, not playback. */
         const val MAX_STEP_SECONDS = 0.25
+
+        /** True if whole beat [beat] starts a bar of [beatsPerBar] when bars start on beat [barStart]. */
+        fun isBarStart(beat: Long, beatsPerBar: Int = 4, barStart: Int = 0): Boolean =
+            Math.floorMod(beat - barStart, beatsPerBar.toLong()) == 0L
+
+        /** Bar and beat (both from 1) of whole beat [beat]; beats before [barStart] are in bar 0 or less. */
+        fun barAndBeat(beat: Long, beatsPerBar: Int = 4, barStart: Int = 0): Pair<Long, Long> {
+            val rel = beat - barStart
+            return Math.floorDiv(rel, beatsPerBar.toLong()) + 1 to Math.floorMod(rel, beatsPerBar.toLong()) + 1
+        }
     }
 }

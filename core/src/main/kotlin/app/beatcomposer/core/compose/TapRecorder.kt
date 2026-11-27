@@ -83,7 +83,7 @@ class TapRecorder(
         }
         val error = beat - Math.round(beat)
         if (kotlin.math.abs(error) <= CALIBRATION_WINDOW_BEATS) {
-            beatErrors.addLast(error * 60.0 / timing.bpm)
+            beatErrors.addLast(error * 60.0 / timing.bpmAt(beat))
             if (beatErrors.size > CALIBRATION_MAX_TAPS) beatErrors.removeFirst()
         }
     }
@@ -200,7 +200,7 @@ class TapRecorder(
             val depart = maxOf(grid(move.departBeat), last.beat)
             var arrive = maxOf(grid(move.arriveBeat), depart)
             // A slide that took longer than a flick keeps at least one grid step, so it never becomes a step.
-            val slideSeconds = (move.arriveBeat - move.departBeat) * 60.0 / timing.bpm
+            val slideSeconds = timing.secondsAt(move.arriveBeat) - timing.secondsAt(move.departBeat)
             if (snapped && arrive == depart && slideSeconds > FLICK_SECONDS) arrive = depart + step
             // Stay in the old lane until the finger leaves it, then slide to the new lane.
             if (depart > last.beat) points += NotePoint(depart, last.lane)

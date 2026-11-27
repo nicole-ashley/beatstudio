@@ -28,6 +28,15 @@ data class BeatstarChart(
             }
         } ?: 0
 
+    /** The same chart with every beat (notes, stages, speeds, perfect sizes, effects) passed through [map]. */
+    fun mapBeats(map: (Double) -> Double): BeatstarChart = copy(
+        notes = notes.map { it.mapBeats(map) },
+        sections = sections.map(map),
+        speeds = speeds.map { m -> m.copy(beat = m.beat?.let(map)) },
+        perfectSizes = perfectSizes.map { m -> m.copy(beat = m.beat?.let(map)) },
+        effects = effects.map { it.copy(beat = map(it.beat)) },
+    )
+
     companion object {
         /** Template ids used by community-built custom charts. */
         const val CUSTOM_ID = 508
@@ -64,6 +73,13 @@ sealed interface Note {
     val size: NoteSize?
     val startBeat: Double
     val endBeat: Double
+
+    /** The same note with every beat passed through [map]. */
+    fun mapBeats(map: (Double) -> Double): Note = when (this) {
+        is Tap -> copy(beat = map(beat))
+        is Hold -> copy(start = start.copy(beat = map(start.beat)), end = end.copy(beat = map(end.beat)))
+        is Rail -> copy(points = points.map { it.copy(beat = map(it.beat)) })
+    }
 
     /** A single tap, or a swipe when [swipe] is set. */
     data class Tap(

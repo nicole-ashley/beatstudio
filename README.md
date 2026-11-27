@@ -43,24 +43,83 @@ those tests are skipped.
 
 ## Using the player
 
-1. **Chart**: open a Moonscraper `.chart`, a Beatstar `chart.bundle`, or a mod song folder
-   (`info.json` + `chart.bundle`). For `.chart` files you can switch between the current and the
-   legacy rail systems.
-2. **Tempo**: `.chart` files and song folders give the BPM. For a lone `chart.bundle`, type it or load `info.json`.
-3. **Music**: pick an audio file (MP3, OGG, FLAC...) or Beatstar audio: an `audio.bundle`, a game cache
-   `__data` file or a `.wem`. Wwise Vorbis audio is converted to Ogg Vorbis on the phone (a port of
-   ww2ogg, BSD licence, see `core/src/main/resources/app/beatcomposer/core/audio/WW2OGG-LICENSE.txt`).
-   A song folder's `audio.bundle` is loaded automatically.
-4. **Load** opens the player. **Edit** shows the chart and plays it by itself (see Editing below); **Record** records notes along the song.
+The first page asks one question: **Open a chart or chart.bundle**, **Open a song folder**, or
+**New empty chart**.
+
+1. **Chart**: a Moonscraper `.chart` or a Beatstar `chart.bundle`; a mod song folder (`info.json` +
+   `chart.bundle` + `audio.bundle`); or an empty chart. For `.chart` files you can switch between the
+   current and the legacy rail systems on the next page.
+2. **Music** (after a chart file or a new chart): pick an audio file (MP3, OGG, FLAC...) or Beatstar
+   audio: an `audio.bundle`, a game cache `__data` file or a `.wem`, or continue without music. Wwise
+   Vorbis audio is converted to Ogg Vorbis on the phone (a port of ww2ogg, BSD licence, see
+   `core/src/main/resources/app/beatcomposer/core/audio/WW2OGG-LICENSE.txt`). A song folder's
+   `audio.bundle` is loaded automatically.
+   A `chart.bundle` stores no audio offset: exports move every note by it instead, so the notes
+   match the music but the grid and metronome would not. Once the waveform is read, the app finds
+   the offset again (roughly from the music's hits, then to the millisecond as the offset that puts
+   the notes back on a 1/4, 1/3 or 1/6 beat grid) and moves the grid; notes keep their time, and
+   the export moves them back the same way. A folder exported by this app with an `offset` in its
+   `info.json` (see Exporting) is moved back by exactly that offset instead.
+3. **Tempo**, only when the chart has no tempo or no offset (a new chart, a lone `chart.bundle`, a
+   `.chart` without a BPM marker or `Offset`): a guided page, see Tempo below. `.chart` files and song
+   folders (BPM from `info.json`, offset 0 as in the game) go straight to the editor.
+4. The **editor**. **Edit** shows the chart and plays it by itself (see Editing below); **Test** plays it
+   as in the game; **Record** records notes along the song.
    In every mode, while the music is paused, drag one finger on the track to scroll.
    The position bar under the track shows the music's waveform, so loud and quiet parts are easy to find.
-   Settings: music speed (50 to 100%), metronome and hit sounds (useful without music), audio offset,
-   and scroll time. The metronome is on by default when no music is loaded.
+   Settings: the tempo (**Edit** opens the Tempo page), music speed (50 to 100%), metronome and hit sounds (useful without
+   music), and scroll time. The metronome is on by default when no music is loaded.
+
+## Tempo
+
+The tempo page opens after loading when the tempo is missing, and from the editor's settings
+(**Edit** next to the tempo). It shows the music's waveform with the position bar (tempo changes are orange
+lines), a close-up **beat view** of 3 seconds around now with the beat grid over the waveform (bars
+brighter: the lines should sit on the loud hits), play and pause, and the **metronome**.
+
+1. **Find the tempo in the music** (with music): the app looks for the song's steady beat in the
+   waveform (autocorrelation of the attacks, then the BPM whose grid fits all of them best, to 0.005
+   BPM) and sets the BPM and the offset. It runs by itself when the page opens for a chart without
+   tempo. Tap tempo is the fallback for songs without a clear beat.
+2. **Or tap the tempo**: press the big button on every beat (the music starts on the first tap; at least
+   4 taps; skipped beats are fine). It shows the BPM with its uncertainty and how far the grid would
+   drift from the music over 3 minutes: a small BPM error adds up over a song (0.15 BPM at 128 BPM is
+   about 200 ms after 3 minutes), and snapping then moves notes off the music. Keep tapping until the
+   drift is under about 30 ms (roughly 60 taps). Every tap sets the BPM live (rounded to a whole number
+   when close) and, for the first tempo, the audio offset so the grid lines up with your taps.
+   **Undo taps** puts the tempo back as it was before tapping.
+3. **Check and fine-tune**: with the metronome, each click should land on a beat. Nudge or type the BPM
+   if the clicks drift away over time, and move the **audio offset** if they are always early or late.
+   **Put the grid on the music's hits** finds the attacks in the waveform and moves the offset onto
+   them (by less than half a beat); tapping does the same when the hits are close to the taps, since
+   taps come a little late. The beat view is exact; if the metronome is still ahead of the music, the
+   phone plays the music late: raise the **music delay** (kept between sessions; more for Bluetooth).
+   The song clock follows it, so the track, the metronome, taps and recording match what you hear.
+   **First beat of the bar** ◀ ▶ moves the metronome's loud click and the thick grid lines by one
+   beat, for songs whose bars do not start on beat 0. It changes neither the tempo nor the notes, and
+   is not saved with the chart (Beatstar has no bars).
+   Clicks are mixed on one audio stream and scheduled ahead, each placed in the output so that it is
+   heard exactly on its beat (using the track's timestamps, as the music player does); **metronome
+   timing** is a fine correction, normally 0.
+   The typed BPM applies by itself once you stop typing.
+   **Read the BPM from an info.json** takes a game song's BPM (offset 0).
+4. **Tempo changes**: pause on the first beat of a new tempo and **Add a tempo change** there; it sits
+   on the nearest whole beat and starts with the same BPM. Then tap or type its BPM while it plays (the
+   tap result and the BPM field always apply to the tempo playing now). Each change can move by a beat
+   (◀ ▶) or be deleted. When an earlier tempo changes, later changes keep their place in the music.
+
+In the app, beats follow the tempo changes, so the grid stays on the beat. Saved `.chart` files keep
+them as BPM markers. Beatstar has one BPM per song, so the **export flattens** them to the first BPM:
+every note keeps its time in the song.
+
+When the chart has notes, choose what they do when the tempo changes: **stay on their beats** (a chart
+made for this song: the notes follow the grid) or **stay at their time** (notes recorded before the
+tempo was right keep their place in the music).
 
 ## Composing
 
-Open a chart, or press **New empty chart**, set the BPM and pick the music, then open the player
-and choose **Record**. In record mode, play only listens; the red **record** button next to
+Open a chart, or press **New empty chart**, pick the music and find its tempo, then choose
+**Record** in the editor. In record mode, play only listens; the red **record** button next to
 the Record chip plays and records (press it again, or pause, to stop).
 
 - **While the song plays**, touch the lanes along the music: a short touch makes a tap, a touch held
@@ -129,9 +188,13 @@ read the same folder. The folder holds:
   diagonal swipes or rails: the game stops with error 948377998 when a `Regular` chart has a rail),
   version 2. Export the same song again with the same id to update it.
 - `chart.bundle`: written from scratch (Unity 2019.4, Android, uncompressed). It is byte for byte what the
-  community converter site makes for the same chart. The audio offset is applied by moving every note,
-  stage, speed and effect, since the game starts the music at beat 0. Tempo changes from a `.chart` are
-  already flattened to the first BPM without moving notes in time.
+  community converter site makes for the same chart. The game starts the music at beat 0, so the
+  audio offset is applied by moving every note, stage, speed and effect. When the app writes the
+  audio itself (PCM `.wem`), it puts silence in front of the music instead, so the notes only move by
+  whole beats and stay on the grid. When Beatstar audio is reused as it is, the notes move by the
+  offset and `info.json` gets an extra `"offset"` field (seconds), which the app reads back to load
+  the folder with its real offset. Tempo changes are flattened to the first BPM without moving notes
+  in time.
   Optionally the speeds and perfect sizes are replaced by the chosen difficulty's default tables.
 - `audio.bundle`: a Wwise bank holding one `.wem`, also written from scratch (byte for byte like the
   site's). The audio comes from:
@@ -145,14 +208,6 @@ read the same folder. The folder holds:
   site's) from any picture, cropped to a square. Without a picture, the cover shows the title and artist.
 
 Wwise Vorbis cannot be encoded on the phone: Wwise's codebooks are fixed and no open encoder exists.
-
-**Tap tempo** (in Settings) finds the BPM: tap on the beat while the music plays (at least 4 taps;
-skipped beats are fine). It shows the BPM with its uncertainty and how far the grid would drift from
-the music over 3 minutes: a small BPM error adds up over a song (0.15 BPM at 128 BPM is about 200 ms
-after 3 minutes), and snapping then moves notes off the music. Keep tapping until the drift is under
-about 30 ms (roughly 60 taps). **Apply** sets the BPM (rounded to a whole number when close) and the
-audio offset so the grid lines up with your taps. Turn on the metronome to check. Notes already recorded keep their
-place in the song (they move to the new beat numbers), so you can fix the tempo after recording. A new empty chart starts at 120 BPM if none is typed.
 
 A new chart gets five equal stages over the song (on whole bars) with the Normal difficulty's default
 speeds and perfect sizes. Effects are not recorded yet; edit them in Moonscraper for now.

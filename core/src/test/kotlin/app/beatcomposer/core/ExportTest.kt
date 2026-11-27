@@ -168,5 +168,24 @@ class ExportTest {
         val vorbisLike = PcmWem.build(pcm, 2, 48000).also { it[20] = 0xff.toByte(); it[21] = 0xff.toByte() }
         assertEquals(null, PcmWem.toWav(vorbisLike))
     }
-}
 
+    @Test
+    fun `an offset goes into the audio as whole beats and silence`() {
+        // 120 BPM, beat 0 at 0.134 s: notes move by 1 beat, 0.366 s of silence in front.
+        val (beats, silence) = SongExport.wholeBeatAlignment(120.0, 0.134)
+        assertEquals(1, beats)
+        assertEquals(0.366, silence, 1e-9)
+        assertEquals(0 to 0.3, SongExport.wholeBeatAlignment(120.0, -0.3).let { it.first to Math.round(it.second * 1000) / 1000.0 })
+        assertEquals(100 * 2 * 2, SongExport.padPcm(ByteArray(0), 2, 1000, 0.1).size)
+
+        val c = chart(listOf(Note.Tap(2.0, 1)))
+        val audio = WwiseBank.writeBundle(PcmWem.build(ByteArray(8), 2, 44100))
+        val padded = SongExport.build(c, 120.0, 0.134, details, audio, null, audioAligned = true)
+        assertEquals(3.0, ChartBundle.readChart(padded.files.getValue("chart.bundle")).notes.single().startBeat, 1e-6)
+        assertFalse(padded.files.getValue("info.json").decodeToString().contains("offset"))
+
+        val moved = SongExport.build(c, 120.0, 0.134, details, audio, null)
+        assertEquals(2.268, ChartBundle.readChart(moved.files.getValue("chart.bundle")).notes.single().startBeat, 1e-5)
+        assertTrue(moved.files.getValue("info.json").decodeToString().contains("\"offset\": 0.134"))
+    }
+}

@@ -1,6 +1,7 @@
 package app.beatcomposer.player
 
 import android.app.Application
+import android.content.Context
 import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
@@ -24,11 +25,13 @@ import androidx.media3.extractor.mp3.Mp3Extractor
 import app.beatcomposer.core.compose.BeatSnap
 import app.beatcomposer.core.compose.ChartDraft
 import app.beatcomposer.core.compose.ChartEditor
+import app.beatcomposer.core.compose.ChartOffset
 import app.beatcomposer.core.compose.EditTool
 import app.beatcomposer.core.compose.EditView
 import app.beatcomposer.core.compose.MarkerKind
 import app.beatcomposer.core.compose.TapRecorder
 import app.beatcomposer.core.compose.TapTempo
+import app.beatcomposer.core.compose.TempoEdits
 import app.beatcomposer.core.compose.TempoEstimate
 import app.beatcomposer.core.model.Note
 import app.beatcomposer.core.model.NotePoint
@@ -38,11 +41,13 @@ import app.beatcomposer.core.moonscraper.MoonscraperWriter
 import app.beatcomposer.core.moonscraper.RailMode
 import app.beatcomposer.core.moonscraper.SongMeta
 import app.beatcomposer.core.play.Cues
+import app.beatcomposer.core.audio.BeatAlign
 import app.beatcomposer.core.audio.Waveform
 import app.beatcomposer.core.play.Judgement
 import app.beatcomposer.core.play.PlaySession
 import app.beatcomposer.core.play.Playfield
 import app.beatcomposer.core.play.SongTiming
+import app.beatcomposer.core.play.TempoChange
 import app.beatcomposer.export.ExportInput
 
 /** Edit: the manual editor, and playing there only listens. Test: judged play, as in the game. Record: live recording. */
@@ -57,12 +62,29 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** The music's loudness outline for the scrub bar, or null while it is read (or without music). */
     var waveform by mutableStateOf<Waveform?>(null); private set
     private var waveformJob: Job? = null
+    /** True while the music is converted or its waveform is read: the bars show a loading indicator. */
+    var waveformLoading by mutableStateOf(false); private set
     var audioName by mutableStateOf<String?>(null); private set
     /** The music file as picked, before any conversion for playback (used by the export). */
     var audioSourceUri by mutableStateOf<Uri?>(null); private set
     /** True while Beatstar audio is being converted. */
     var audioConverting by mutableStateOf(false); private set
+    /** The first BPM, as text. */
     var bpmText by mutableStateOf("")
+        private set
+    /** Tempo changes after beat 0; chart beats follow them (they are flattened for the game). */
+    var tempoChanges by mutableStateOf<List<TempoChange>>(emptyList()); private set
+    /** The whole beat (0 to 3) the bars start on: the metronome's accent and the bar lines. */
+    var barStartBeat by mutableIntStateOf(0); private set
+    /**
+     * True when the chart came without a tempo or an offset (a new chart, a chart.bundle alone):
+     * the tempo page opens first, and [bpmText] is only a placeholder until it is set.
+     */
+    var needsTempo by mutableStateOf(false); private set
+    /** On the tempo page: tempo edits move notes with their song time instead of their beat. */
+    var notesKeepTime by mutableStateOf(false)
+    /** The tempo page is open: playing in edit mode does not jump back on pause. */
+    private var onTempoPage = false
     var railMode by mutableStateOf(RailMode.StartLane)
     var error by mutableStateOf<String?>(null)
 
@@ -76,6 +98,19 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     var scrollScale by mutableDoubleStateOf(2.4)
     var rate by mutableDoubleStateOf(1.0); private set
     var metronome by mutableStateOf(true)
+    private val prefs = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    /**
+     * How long the music takes to come out of the speaker after the player reports it, in ms
+     * (more with Bluetooth). The song clock runs this much behind the player, so the track, the
+     * metronome, taps and recording all follow what is heard. Raise it if the metronome is ahead
+     * of the music. Only applies with music.
+     */
+    var musicDelayMs by mutableIntStateOf(prefs.getInt(PREF_MUSIC_DELAY, 0)); private set
+    /**
+     * A fine correction of the metronome and hit sounds, in ms earlier. Clicks are already timed
+     * to come out of the speaker on the beat; this is for phones that report their delay wrongly.
+     */
+    var clickLeadMs by mutableIntStateOf(prefs.getInt(PREF_CLICK_LEAD, 0)); private set
     var hitSounds by mutableStateOf(false)
 
     // Composer state
@@ -134,29 +169,54 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     val bpm: Double? get() = bpmText.replace(',', '.').toDoubleOrNull()?.takeIf { it > 0 }
     val canStart: Boolean get() = loaded != null && bpm != null && !audioConverting
 
-    fun openChart(uri: Uri) = guard {
+    /** The tempo map: first BPM, offset and tempo changes (null without a BPM). */
+    val timing: SongTiming? get() = bpm?.let { SongTiming(it, audioOffsetMs / 1000.0, tempoChanges) }
+
+    /** Opens a chart file; true when it loaded. */
+    fun openChart(uri: Uri): Boolean = guard {
         lastChartUri = uri
+        clearAudio()
         applyLoaded(loader.loadChart(uri, railMode))
     }
 
-    fun openSongFolder(uri: Uri) = guard {
+    /** Opens a mod song folder and starts converting its audio.bundle; true when the chart loaded. */
+    fun openSongFolder(uri: Uri): Boolean = guard {
         val song = loader.loadSongFolder(uri)
+        clearAudio()
         applyLoaded(song)
         song.audioBundle?.let { openAudio(it, name = "audio.bundle") }
     }
 
+    /** Reads the BPM (and title, artist) from a song's info.json. Game audio starts on beat 0. */
     fun openInfo(uri: Uri) = guard {
         val info = loader.loadInfo(uri)
-        info.bpm?.let { bpmText = formatBpm(it) }
         loaded = loaded?.copy(title = info.title ?: loaded?.title, artist = info.artist ?: loaded?.artist)
+        info.bpm?.let {
+            setTiming(SongTiming(it, 0.0), notesKeepTime = false)
+            bakedOffsetChecked = false
+            recoverBakedOffset()
+        }
     }
 
-    /** Starts a new, empty chart. Set the BPM and the music, then record. */
+    /** Starts a new, empty chart. The tempo page comes next. */
     fun newChart() {
         lastChartUri = null
+        clearAudio()
         applyLoaded(LoadedChart(ChartDraft.empty(), "New chart", bpm = null, title = "New chart"))
-        // A placeholder so the player opens; find the real tempo with tap tempo.
-        if (bpm == null) bpmText = "120"
+    }
+
+    private fun clearAudio() {
+        waveformJob?.cancel()
+        waveformLoading = false
+        waveform = null
+        audioUri = null
+        audioName = null
+        audioSourceUri = null
+    }
+
+    /** The music question was answered with "no music": the metronome is the guide. */
+    fun skipAudio() {
+        clearAudio()
     }
 
     fun openAudio(uri: Uri, name: String = loader.displayName(uri)) {
@@ -184,36 +244,53 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** Reads the waveform in the background. Without one, the scrub bar is a plain slider. */
     private fun readWaveform(uri: Uri) {
         waveformJob?.cancel()
-        waveformJob = viewModelScope.launch {
-            waveform = try {
-                withContext(Dispatchers.Default) { WaveformReader.read(getApplication<Application>(), uri) }
+        waveformLoading = true
+        val job = viewModelScope.launch {
+            try {
+                waveform = withContext(Dispatchers.Default) { WaveformReader.read(getApplication<Application>(), uri) }
+                if (loaded?.offsetBakedIn == true && !needsTempo) recoverBakedOffset()
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                null
+                waveform = null
+            } finally {
+                if (waveformJob === coroutineContext[Job]) waveformLoading = false
             }
         }
+        waveformJob = job
     }
 
     fun changeRailMode(newMode: RailMode) {
         railMode = newMode
-        lastChartUri?.let { uri -> if (loaded?.sourceName?.endsWith(".chart") == true) openChart(uri) }
+        // Reload a .chart with the new rail reading; the music already picked stays.
+        lastChartUri?.let { uri -> if (loaded?.sourceName?.endsWith(".chart") == true) guard { applyLoaded(loader.loadChart(uri, newMode)) } }
     }
 
     private fun applyLoaded(chart: LoadedChart) {
         loaded = chart
-        chart.bpm?.let { bpmText = formatBpm(it) }
-        chart.offsetSeconds?.let { audioOffsetMs = (it * 1000).toInt() }
+        needsTempo = chart.needsTempo
+        // Without a tempo, a placeholder lets the player (and the tempo page) open.
+        bpmText = formatBpm(chart.bpm ?: PLACEHOLDER_BPM)
+        audioOffsetMs = Math.round((chart.offsetSeconds ?: 0.0) * 1000).toInt()
+        tempoChanges = chart.tempoChanges
+        barStartBeat = 0
+        notesKeepTime = false
+        resetTempoTaps()
+        autoDetected = false
+        detectedTempo = null
+        bakedOffsetChecked = false
         error = null
     }
 
     private fun formatBpm(v: Double) = if (v % 1.0 == 0.0) v.toLong().toString() else v.toString()
 
-    private inline fun guard(block: () -> Unit) {
-        try {
+    private inline fun guard(block: () -> Unit): Boolean {
+        return try {
             block()
+            true
         } catch (e: Exception) {
             error = e.message ?: e.toString()
+            false
         }
     }
 
@@ -221,9 +298,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun startPlayer() {
         val chart = loaded?.chart ?: return
-        val bpm = bpm ?: return
+        val timing = timing ?: return
         stopPlayer()
-        val timing = SongTiming(bpm, audioOffsetMs / 1000.0)
         draft = ChartDraft(chart)
         recorder = TapRecorder(timing, snap, tapLatencyMs / 1000.0)
         audioDurationSeconds = null
@@ -248,7 +324,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         val p = player
-        clock = PlaybackClock(p?.let { exo -> { exo.currentPosition } })
+        clock = PlaybackClock(p?.let { exo -> { exo.currentPosition - musicDelayMs } })
         clock.rate = rate
         p?.playbackParameters = PlaybackParameters(rate.toFloat())
         clock.seek(0.0)
@@ -317,7 +393,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         if (pendingSeek) seekTo(songSeconds)
         editor?.cancel()
         // In edit mode, playing is listening from here: pause comes back.
-        if (mode == PlayMode.Edit) previewStart = songSeconds
+        if (mode == PlayMode.Edit && !onTempoPage) previewStart = songSeconds
         player?.play()
         clock.start()
         isPlaying = true
@@ -387,21 +463,39 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         playfield?.approachSecondsPerUnit = value
     }
 
+    /** Moves beat 0 against the music. Notes move with the grid (they keep their beats). */
     fun changeAudioOffset(ms: Int) {
-        val pf = playfield ?: run { audioOffsetMs = ms; return }
-        retime(pf.timing.bpm, ms)
+        val t = timing ?: run { audioOffsetMs = ms; return }
+        setTiming(t.copy(offsetSeconds = ms / 1000.0), notesKeepTime = false)
     }
 
-    /** Changes the tempo and offset of the open chart. Notes keep their beats. */
-    private fun retime(bpm: Double, offsetMs: Int) {
-        audioOffsetMs = offsetMs
-        bpmText = formatBpm(bpm)
+    /**
+     * Sets the tempo map of the open chart. With [notesKeepTime], notes (and stages, markers)
+     * keep their song time, for notes placed against the music before the tempo was right;
+     * otherwise they keep their beats and move with the grid.
+     */
+    private fun setTiming(new: SongTiming, notesKeepTime: Boolean) {
+        val old = playfield?.timing ?: timing
+        bpmText = formatBpm(new.bpm)
+        audioOffsetMs = Math.round(new.offsetSeconds * 1000).toInt()
+        tempoChanges = new.changes
+        if (notesKeepTime && old != null) {
+            val map = { beat: Double -> new.beatAt(old.secondsAt(beat)) }
+            val d = draft
+            if (d != null) {
+                d.remapBeats(map)
+            } else {
+                loaded = loaded?.let { it.copy(chart = it.chart.mapBeats(map)) }
+            }
+        }
         val pf = playfield ?: return
-        val timing = SongTiming(bpm, offsetMs / 1000.0)
-        recorder?.timing = timing
-        playfield = Playfield(pf.chart, timing, scrollScale)
-        session = PlaySession(pf.chart, timing)
-        cues = Cues(pf.chart, timing)
+        recorder?.timing = new
+        editor?.clearSelection()
+        playfield = Playfield(pf.chart, new, viewScale)
+        rebuildChart() // the chart from the draft, with stages from the song length at the new tempo
+        val chart = playfield!!.chart
+        session = PlaySession(chart, new)
+        cues = Cues(chart, new)
         lastEventCount = 0
     }
 
@@ -419,25 +513,70 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         // Judge only while the music plays: scrolling a paused track must not count misses.
         if (isPlaying) session?.update(t)
         if (isPlaying) playCues(lastFrameSeconds, t)
+        scheduleCues(t)
         lastFrameSeconds = t
         val pf = playfield
         pf?.approachSecondsPerUnit = viewScale
-        if (isPlaying && pf != null && player == null && mode != PlayMode.Record && t > pf.lengthSeconds + 2) pause()
+        if (isPlaying && pf != null && player == null && mode != PlayMode.Record && !onTempoPage && t > pf.lengthSeconds + 2) pause()
         frame++
     }
 
     fun now(): Double = clock.now()
 
-    private fun playCues(from: Double, to: Double) {
+    /** Song time up to which clicks are scheduled (NaN: nothing scheduled). */
+    private var scheduledUntil = Double.NaN
+    /** What the scheduled clicks were made for; a change schedules them again. */
+    private var scheduledFor: List<Any?> = emptyList()
+
+    /** Drops the clicks scheduled ahead, e.g. after a tempo change; the next frame schedules again. */
+    private fun resetCueSchedule() {
+        clicks?.cancelScheduled()
+        scheduledUntil = Double.NaN
+    }
+
+    /**
+     * Schedules the metronome (and, outside Test, note hit sounds) for the next [CUE_LOOKAHEAD]
+     * seconds, each at the exact time it must be heard: the click player places it in its output
+     * so that the phone's audio delay does not make it late.
+     */
+    private fun scheduleCues(now: Double) {
         val c = clicks ?: return
         val cueFinder = cues ?: return
-        if (metronome && cueFinder.beatIn(from, to)) {
-            c.play(if (cueFinder.barIn(from, to)) ClickPlayer.Sound.Accent else ClickPlayer.Sound.Tick)
+        val notes = hitSounds && !isLiveRecording && mode != PlayMode.Test
+        val key = listOf(isPlaying, metronome, notes, cueFinder, rate, clickLeadMs, barStartBeat)
+        if (!isPlaying) {
+            if (!scheduledUntil.isNaN()) resetCueSchedule()
+            scheduledFor = key
+            return
         }
+        // A seek, or a change of what to play: start again from now.
+        val until = scheduledUntil
+        if (key != scheduledFor || until.isNaN() || now > until + 0.1 || now < until - CUE_LOOKAHEAD * rate - 0.1) {
+            resetCueSchedule()
+            scheduledFor = key
+        }
+        val from = if (scheduledUntil.isNaN()) now else scheduledUntil
+        val horizon = now + CUE_LOOKAHEAD * rate
+        if (horizon <= from) return
+        // The player's own position is exact to the millisecond; the smoothed clock can lag it a little.
+        val monoNow = System.nanoTime()
+        val exact = player?.let { it.currentPosition / 1000.0 - musicDelayMs / 1000.0 } ?: now
+        val lead = clickLeadMs * 1_000_000L
+        fun at(t: Double) = monoNow + ((t - exact) / rate * 1e9).toLong() - lead
+        if (metronome) {
+            for ((t, bar) in cueFinder.beatTimesIn(from, horizon, barStart = barStartBeat)) {
+                c.schedule(at(t), if (bar) ClickPlayer.Sound.Accent else ClickPlayer.Sound.Tick)
+            }
+        }
+        if (notes) for (t in cueFinder.noteTimesIn(from, horizon)) c.schedule(at(t), ClickPlayer.Sound.Hit)
+        scheduledUntil = horizon
+    }
+
+    /** Sounds that cannot be scheduled ahead: hits judged in Test. */
+    private fun playCues(from: Double, to: Double) {
+        val c = clicks ?: return
         if (!hitSounds || isLiveRecording) return // recording clicks on each touch instead
-        if (mode != PlayMode.Test) {
-            if (cueFinder.noteStartsIn(from, to) > 0) c.play(ClickPlayer.Sound.Hit)
-        } else {
+        if (mode == PlayMode.Test) {
             // In play mode, sound only the notes the player actually hit.
             val events = session?.events ?: return
             val fresh = events.subList(lastEventCount.coerceAtMost(events.size), events.size)
@@ -470,37 +609,213 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             tapTempo.reset()
             play()
         }
+        if (tapTempo.tapCount == 0 || tapsBeforeTiming == null) tapsBeforeTiming = playfield?.timing
         tempoEstimate = tapTempo.tap(now() - tapLatencyMs / 1000.0)
         tempoTapCount = tapTempo.tapCount
+        // The grid follows the taps live.
+        tempoEstimate?.let { applyTempoEstimate(it) }
+    }
+
+    /** The tempo before the taps, for [undoTempoTaps]. */
+    private var tapsBeforeTiming: SongTiming? = null
+
+    /** Forgets the taps and puts the tempo back as it was before them. */
+    fun undoTempoTaps() {
+        tapsBeforeTiming?.let { setTiming(it, notesKeepTime) }
+        resetTempoTaps()
+        message = "Taps undone"
     }
 
     fun resetTempoTaps() {
         tapTempo.reset()
         tempoEstimate = null
         tempoTapCount = 0
+        tapsBeforeTiming = null
+    }
+
+    /** The tempo segment playing now (0 is the first tempo, from beat 0). */
+    val tempoSegmentIndex: Int
+        get() = (playfield?.timing ?: timing)?.segmentIndexAt(songSeconds) ?: 0
+
+    /**
+     * Uses the tap tempo result for the tempo playing now. For the first tempo it sets the BPM
+     * and the audio offset (the tap phase for the rounded BPM, so the grid lines up where the
+     * taps were made). After a tempo change it sets that part's BPM; it starts at the change.
+     * Done on every tap, so the grid moves while tapping.
+     */
+    private fun applyTempoEstimate(e: TempoEstimate) {
+        val t = playfield?.timing ?: return
+        val bpm = TapTempo.roundBpm(e.bpm)
+        val index = tempoSegmentIndex
+        val new = if (index == 0) {
+            // Taps come a little late (touch and audio delays): when the music's hits are close to
+            // the taps, the grid goes on the hits instead.
+            val tapped = tapTempo.offsetFor(bpm)
+            val heard = waveform?.let { BeatAlign.offsetNear(it, bpm, tapped, toSeconds = firstChangeSeconds(t)) }
+            val offset = if (heard != null && kotlin.math.abs(heard - tapped) <= 60.0 / bpm / 4) heard else tapped
+            TempoEdits.setBpm(t, 0, bpm, offsetSeconds = Math.round(offset * 1000) / 1000.0)
+        } else {
+            TempoEdits.setBpm(t, index, bpm)
+        }
+        setTiming(new, notesKeepTime)
+    }
+
+    private fun firstChangeSeconds(t: SongTiming): Double =
+        if (t.hasChanges) t.segmentStartSeconds(1) else Double.MAX_VALUE
+
+    /** The baked-in offset of a chart.bundle was already looked for. */
+    private var bakedOffsetChecked = false
+
+    /**
+     * A chart.bundle stores no offset: the export moved every note by it, so the notes match the
+     * music but the grid and the metronome do not. This finds it again: roughly from the music's
+     * hits, then exactly as the offset that puts the notes back on the grid. The notes keep their
+     * time in the song (the export moves them back the same way). Runs once per chart.
+     */
+    private fun recoverBakedOffset() {
+        if (bakedOffsetChecked || loaded?.offsetBakedIn != true || audioOffsetMs != 0) return
+        val w = waveform ?: return
+        val t = timing ?: return
+        bakedOffsetChecked = true
+        val rough = BeatAlign.offsetNear(w, t.bpm, 0.0, toSeconds = minOf(w.seconds, firstChangeSeconds(t))) ?: return
+        val chart = draft?.toChart(songBeats()) ?: loaded?.chart ?: return
+        val offset = ChartOffset.refine(chart, t.bpm, rough) ?: rough
+        val ms = Math.round(offset * 1000).toInt()
+        if (kotlin.math.abs(ms) < 3) return
+        setTiming(t.copy(offsetSeconds = ms / 1000.0), notesKeepTime = true)
+        message = "Offset found in the music and the notes: $ms ms"
+    }
+
+    /** True while [detectTempo] listens to the waveform. */
+    var detectingTempo by mutableStateOf(false); private set
+    /** What the last detection found, for the tempo page. */
+    var detectedTempo by mutableStateOf<String?>(null); private set
+    /** Detection already ran by itself for this chart. */
+    private var autoDetected = false
+
+    /** Finds the tempo by itself once, when the tempo page opens for a chart without tempo. */
+    fun autoDetectTempo() {
+        if (autoDetected || !needsTempo || !onTempoPage || waveform == null) return
+        autoDetected = true
+        detectTempo()
     }
 
     /**
-     * Uses the tap tempo result as the chart's BPM and audio offset. The offset is the tap phase
-     * for the rounded BPM, so the grid lines up with the music where the taps were made.
+     * Finds the BPM and the beat phase in the waveform (see [BeatAlign.detectTempo]) and uses them
+     * for the first tempo: the BPM rounded like tap tempo, the offset on the music's hits.
      */
-    fun applyTempoEstimate() {
-        val e = tempoEstimate ?: return
-        val bpm = TapTempo.roundBpm(e.bpm)
-        val offsetMs = Math.round(tapTempo.offsetFor(bpm) * 1000).toInt()
-        // Notes already recorded were placed against the music: keep their song time.
-        val old = playfield?.timing
-        val d = draft
-        if (old != null && d != null) {
-            val new = SongTiming(bpm, offsetMs / 1000.0)
-            d.remapBeats { beat -> new.beatAt(old.secondsAt(beat)) }
-            playfield = Playfield(d.toChart(songBeats()), old, scrollScale)
-            editVersion++
+    fun detectTempo() {
+        val w = waveform ?: return
+        if (detectingTempo) return
+        detectingTempo = true
+        viewModelScope.launch {
+            try {
+                val found = withContext(Dispatchers.Default) { BeatAlign.detectTempo(w) }
+                val t = playfield?.timing
+                if (found == null || t == null) {
+                    detectedTempo = "No steady beat found: tap the tempo instead."
+                    return@launch
+                }
+                val bpm = TapTempo.roundBpm(found.bpm)
+                if (loaded?.offsetBakedIn == true && audioOffsetMs == 0) {
+                    // A chart.bundle's notes are on the beats of its BPM from 0: keep them there,
+                    // then find the offset the export moved them by.
+                    setTiming(SongTiming(bpm, 0.0, t.changes), notesKeepTime = false)
+                    bakedOffsetChecked = false
+                    recoverBakedOffset()
+                    detectedTempo = "Found ${formatBpm(bpm)} BPM, offset $audioOffsetMs ms"
+                    return@launch
+                }
+                val offset = BeatAlign.offsetNear(w, bpm, found.offsetSeconds, toSeconds = minOf(w.seconds, firstChangeSeconds(t)))
+                    ?: found.offsetSeconds
+                setTiming(TempoEdits.setBpm(t, 0, bpm, offsetSeconds = Math.round(offset * 1000) / 1000.0), notesKeepTime)
+                detectedTempo = "Found ${formatBpm(bpm)} BPM, offset $audioOffsetMs ms" +
+                    if (found.strength < 0.3) " (the beat is not very clear: check it)" else ""
+            } finally {
+                detectingTempo = false
+            }
         }
-        editor?.clearSelection()
-        retime(bpm, offsetMs)
+    }
+
+    /**
+     * Moves beat 0 (the audio offset) so the grid sits on the music's hits, found in the waveform
+     * (before the first tempo change). Moves less than half a beat; notes move with the grid.
+     */
+    fun alignGridToMusic() {
+        val w = waveform ?: return
+        val t = playfield?.timing ?: return
+        val offset = BeatAlign.offsetNear(w, t.bpm, t.offsetSeconds, toSeconds = minOf(w.seconds, firstChangeSeconds(t)))
+        if (offset == null) {
+            message = "No steady beat found in the music"
+            return
+        }
+        setTiming(TempoEdits.setBpm(t, 0, t.bpm, offsetSeconds = Math.round(offset * 1000) / 1000.0), notesKeepTime = false)
+        message = "Grid on the music's hits (offset $audioOffsetMs ms)"
+    }
+
+    /** Moves the first beat of the bars by [beats] (the accented click and the bar lines). */
+    fun shiftBarStart(beats: Int) {
+        barStartBeat = Math.floorMod(barStartBeat + beats, BEATS_PER_BAR)
+    }
+
+    fun changeClickLead(ms: Int) {
+        clickLeadMs = ms.coerceIn(-150, 150)
+        prefs.edit().putInt(PREF_CLICK_LEAD, clickLeadMs).apply()
+    }
+
+    fun changeMusicDelay(ms: Int) {
+        musicDelayMs = ms.coerceIn(-200, 500)
+        prefs.edit().putInt(PREF_MUSIC_DELAY, musicDelayMs).apply()
+    }
+
+    /** Sets the BPM of the tempo playing now, typed or nudged. */
+    fun setSegmentBpm(index: Int, bpm: Double) {
+        val t = playfield?.timing ?: return
+        if (bpm !in 10.0..1000.0 || index !in t.segments.indices) return
+        setTiming(TempoEdits.setBpm(t, index, Math.round(bpm * 1000) / 1000.0), notesKeepTime)
+    }
+
+    /** Adds a tempo change on the beat nearest to the current position. */
+    fun addTempoChange() {
+        val t = playfield?.timing ?: return
+        val new = TempoEdits.addChange(t, songSeconds)
+        if (new == t) {
+            message = "There is already a tempo change on this beat"
+            return
+        }
+        // The new part starts with the same tempo, so nothing moves yet.
+        setTiming(new, notesKeepTime = false)
+        message = "Tempo change added. Tap or type its BPM"
+    }
+
+    fun removeTempoChange(index: Int) {
+        val t = playfield?.timing ?: return
+        if (index !in 1 until t.segments.size) return
+        setTiming(TempoEdits.removeChange(t, index), notesKeepTime)
+    }
+
+    fun moveTempoChange(index: Int, beats: Int) {
+        val t = playfield?.timing ?: return
+        if (index !in 1 until t.segments.size) return
+        val new = TempoEdits.moveChange(t, index, beats)
+        if (new != t) setTiming(new, notesKeepTime)
+    }
+
+    /** Called when the tempo page opens (from the load flow or the settings) and closes. */
+    fun enterTempoPage() {
+        if (isPlaying) pause()
+        selectMode(PlayMode.Edit)
+        editor?.cancel()
+        onTempoPage = true
         resetTempoTaps()
-        message = "BPM set to $bpmText"
+    }
+
+    /** [confirmed]: the tempo page was finished (Continue / Done), not left with Back. */
+    fun leaveTempoPage(confirmed: Boolean) {
+        if (isPlaying) pause()
+        onTempoPage = false
+        if (confirmed) needsTempo = false
+        resetTempoTaps()
     }
 
     fun changeSnap(value: BeatSnap) {
@@ -639,12 +954,13 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** Writes the current chart as a Moonscraper .chart file. */
     fun saveChart(uri: Uri) {
         val d = draft ?: return
-        val bpm = playfield?.timing?.bpm ?: return
+        val timing = playfield?.timing ?: return
         val chart = d.toChart(songBeats())
         val text = MoonscraperWriter.write(
             chart,
-            bpm,
-            SongMeta(name = loaded?.title, artist = loaded?.artist, offsetSeconds = audioOffsetMs / 1000.0),
+            timing.bpm,
+            SongMeta(name = loaded?.title, artist = loaded?.artist, offsetSeconds = timing.offsetSeconds),
+            tempoChanges = timing.changes,
         )
         viewModelScope.launch {
             try {
@@ -663,11 +979,26 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** What the Beatstar export needs, or null without a chart or BPM. Call after [stopPlayer]. */
+    /**
+     * What the Beatstar export needs, or null without a chart or BPM. Call after [stopPlayer].
+     * The game has one BPM per song, so tempo changes are flattened to the first BPM here.
+     */
     fun exportInput(): ExportInput? {
         val l = loaded ?: return null
-        val b = bpm ?: return null
-        return ExportInput(l.chart, b, audioOffsetMs / 1000.0, l.title, l.artist, audioSourceUri, audioName)
+        val t = timing ?: return null
+        return ExportInput(t.flatten(l.chart), t.bpm, t.offsetSeconds, l.title, l.artist, audioSourceUri, audioName)
+    }
+
+    companion object {
+        const val BEATS_PER_BAR = 4
+
+        /** Used until the tempo page sets the real tempo. */
+        const val PLACEHOLDER_BPM = 120.0
+        private const val PREF_MUSIC_DELAY = "musicDelayMs"
+        // A new key: the old setting compensated a delay that the click player now handles itself.
+        private const val PREF_CLICK_LEAD = "clickTrimMs"
+        /** Clicks are scheduled this far ahead (song seconds at normal speed); more than any audio delay. */
+        private const val CUE_LOOKAHEAD = 0.6
     }
 
     override fun onCleared() {

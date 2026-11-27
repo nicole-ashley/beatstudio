@@ -40,6 +40,7 @@ import app.beatcomposer.core.model.Effects
 import app.beatcomposer.core.model.Note
 import app.beatcomposer.core.model.NotePoint
 import app.beatcomposer.core.model.Swipe
+import app.beatcomposer.core.play.Cues
 import app.beatcomposer.core.play.Judgement
 import app.beatcomposer.core.play.PlaySession
 import app.beatcomposer.core.play.Playfield
@@ -114,6 +115,8 @@ fun PlayfieldCanvas(
     modifier: Modifier = Modifier,
     composeInput: ComposeInput? = null,
     grid: BeatSnap? = null,
+    /** The whole beat the bars start on (thicker grid lines). */
+    barStart: Int = 0,
     pressedLanes: Set<Int> = emptySet(),
     reversed: Boolean = false,
     /** Notes still being recorded (finger down), drawn on top. */
@@ -341,7 +344,7 @@ fun PlayfieldCanvas(
                 if (beat < 0) continue
                 val y = yOf(beat)
                 val whole = kotlin.math.abs(beat - Math.round(beat)) < 1e-6
-                val bar = whole && Math.round(beat) % 4 == 0L
+                val bar = whole && Cues.isBarStart(Math.round(beat), barStart = barStart)
                 val (alpha, width) = when {
                     bar -> 0.55f to 3f
                     whole -> 0.35f to 2f

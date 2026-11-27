@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -19,8 +20,13 @@ import app.beatcomposer.player.PlayerViewModel
 import app.beatcomposer.ui.BeatComposerTheme
 import app.beatcomposer.ui.ExportScreen
 import app.beatcomposer.ui.LoadScreen
+import app.beatcomposer.ui.LoadStep
 import app.beatcomposer.ui.Palette
 import app.beatcomposer.ui.PlayerScreen
+import app.beatcomposer.ui.TempoScreen
+
+/** The app's pages, in the order of the guided flow. */
+private enum class Page { Choose, Music, Preparing, Tempo, Editor, Export }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -32,29 +38,97 @@ class MainActivity : ComponentActivity() {
                     Box(Modifier.safeDrawingPadding()) {
                         val vm: PlayerViewModel = viewModel()
                         val exportVm: ExportViewModel = viewModel()
-                        var playing by rememberSaveable { mutableStateOf(false) }
-                        var exporting by rememberSaveable { mutableStateOf(false) }
+                        var page by rememberSaveable { mutableStateOf(Page.Choose) }
+                        // The tempo page was opened from the editor's settings (not the load flow).
+                        var tempoFromSettings by rememberSaveable { mutableStateOf(false) }
+                        // Where Back on the tempo page goes in the load flow.
+                        var tempoBackTo by rememberSaveable { mutableStateOf(Page.Choose) }
+
+                        /** After the load questions: the tempo page if the tempo is missing, else the editor. */
+                        fun openChart(backTo: Page) {
+                            vm.startPlayer()
+                            if (vm.playfield == null) return
+                            if (vm.needsTempo) {
+                                vm.enterTempoPage()
+                                tempoFromSettings = false
+                                tempoBackTo = backTo
+                                page = Page.Tempo
+                            } else {
+                                page = Page.Editor
+                            }
+                        }
+
                         val openExport = {
                             vm.stopPlayer() // keeps the edits in the loaded chart
-                            playing = false
                             val input = vm.exportInput()
                             if (input != null) {
                                 exportVm.start(input)
-                                exporting = true
+                                page = Page.Export
+                            } else {
+                                page = Page.Choose
                             }
                         }
-                        if (exporting && exportVm.input != null) {
-                            ExportScreen(exportVm, onBack = { exporting = false })
-                        } else if (playing && vm.playfield != null) {
-                            PlayerScreen(vm, onBack = {
-                                vm.stopPlayer()
-                                playing = false
-                            }, onExport = openExport)
-                        } else {
-                            LoadScreen(vm, onStart = {
-                                vm.startPlayer()
-                                playing = true
-                            }, onExport = openExport)
+
+                        // A song folder moves on by itself once its music is ready.
+                        LaunchedEffect(page, vm.audioConverting) {
+                            if (page == Page.Preparing && !vm.audioConverting && vm.error == null && vm.canStart) {
+                                openChart(backTo = Page.Choose)
+                            }
+                        }
+
+                        // After the app was killed, the view model is empty: start again.
+                        val current = when {
+                            page == Page.Export && exportVm.input == null -> Page.Choose
+                            (page == Page.Editor || page == Page.Tempo) && vm.playfield == null -> Page.Choose
+                            (page == Page.Music || page == Page.Preparing) && vm.loaded == null -> Page.Choose
+                            else -> page
+                        }
+
+                        when (current) {
+                            Page.Choose, Page.Music, Page.Preparing -> LoadScreen(
+                                vm,
+                                step = when (current) {
+                                    Page.Music -> LoadStep.Music
+                                    Page.Preparing -> LoadStep.Preparing
+                                    else -> LoadStep.Choose
+                                },
+                                onAskMusic = { page = Page.Music },
+                                onFolderOpened = { page = Page.Preparing },
+                                onContinue = { openChart(backTo = if (current == Page.Music) Page.Music else Page.Choose) },
+                                onBack = { page = Page.Choose },
+                            )
+                            Page.Tempo -> TempoScreen(
+                                vm,
+                                fromSettings = tempoFromSettings,
+                                onDone = {
+                                    vm.leaveTempoPage(confirmed = true)
+                                    page = Page.Editor
+                                },
+                                onBack = {
+                                    if (tempoFromSettings) {
+                                        vm.leaveTempoPage(confirmed = true)
+                                        page = Page.Editor
+                                    } else {
+                                        vm.leaveTempoPage(confirmed = false)
+                                        vm.stopPlayer()
+                                        page = tempoBackTo
+                                    }
+                                },
+                            )
+                            Page.Editor -> PlayerScreen(
+                                vm,
+                                onBack = {
+                                    vm.stopPlayer()
+                                    page = Page.Choose
+                                },
+                                onExport = openExport,
+                                onOpenTempo = {
+                                    vm.enterTempoPage()
+                                    tempoFromSettings = true
+                                    page = Page.Tempo
+                                },
+                            )
+                            Page.Export -> ExportScreen(exportVm, onBack = { openChart(backTo = Page.Choose) })
                         }
                     }
                 }

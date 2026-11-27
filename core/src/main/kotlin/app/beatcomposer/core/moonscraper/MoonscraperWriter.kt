@@ -3,6 +3,7 @@ package app.beatcomposer.core.moonscraper
 import app.beatcomposer.core.model.BeatstarChart
 import app.beatcomposer.core.model.Effects
 import app.beatcomposer.core.model.Note
+import app.beatcomposer.core.play.TempoChange
 import kotlin.math.roundToLong
 
 /** What goes into the `[Song]` block. */
@@ -17,7 +18,8 @@ data class SongMeta(
  * Writes a Beatstar chart as a Moonscraper `.chart`, using the same conventions that
  * [MoonscraperConverter] reads (with [RailMode.StartLane]), so a chart survives a round trip.
  *
- * Beats become ticks at [resolution] ticks per beat, rounded to the nearest tick.
+ * Beats become ticks at [resolution] ticks per beat, rounded to the nearest tick. [tempoChanges]
+ * become BPM markers after the first one (the chart's beats must follow them, as in the app).
  */
 object MoonscraperWriter {
     fun write(
@@ -25,6 +27,7 @@ object MoonscraperWriter {
         bpm: Double,
         meta: SongMeta = SongMeta(),
         resolution: Int = MoonscraperChart.DEFAULT_RESOLUTION,
+        tempoChanges: List<TempoChange> = emptyList(),
     ): String {
         fun tick(beat: Double): Long = (beat * resolution).roundToLong()
         fun quote(s: String) = "\"" + s.replace("\"", "'") + "\""
@@ -43,7 +46,13 @@ object MoonscraperWriter {
             add("Resolution = $resolution")
         }
         block("Song", song)
-        block("SyncTrack", listOf("0 = TS 4", "0 = B ${(bpm * 1000).roundToLong()}"))
+        fun milli(v: Double) = (v * 1000).roundToLong()
+        val sync = arrayListOf("0 = TS 4", "0 = B ${milli(bpm)}")
+        for (c in tempoChanges.sortedBy { it.beat }) {
+            val t = tick(c.beat)
+            if (t > 0) sync += "$t = B ${milli(c.bpm)}"
+        }
+        block("SyncTrack", sync)
 
         // Global events: sections, then effects (sorted by tick, keeping that order on ties).
         val global = ArrayList<Pair<Long, String>>()
