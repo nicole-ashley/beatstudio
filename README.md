@@ -50,6 +50,17 @@ Every `.bundle` there must decode and re-encode byte for byte. Without the varia
 
 Hit windows and the scroll scale are approximations for testing, not the game's exact values.
 
+## Tools
+
+`tools/inspect_bundles.py` (Python 3, no dependencies) lists what is inside Unity bundles: the
+game's cache files (all named `__data`, under `UnityCache/Shared/<bundle name>/<hash>/`) or
+`.bundle` files. It prints size, bundle name, asset paths and a guess of the kind (chart, Wwise
+bank, image...).
+
+```sh
+python3 tools/inspect_bundles.py /path/to/UnityCache
+```
+
 ## Chart format in brief
 
 - A chart is a ChartProto protobuf message stored as the `m_Script` of a TextAsset in `chart.bundle`.
