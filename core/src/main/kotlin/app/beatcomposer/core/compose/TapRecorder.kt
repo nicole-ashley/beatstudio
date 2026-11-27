@@ -13,10 +13,10 @@ import kotlin.math.roundToInt
  * - A press held for at least [minHoldBeats] makes a hold that ends where the finger lifts.
  * - A flick followed by lifting the finger makes a swipe: a swipe tap after a short press,
  *   or an end swipe on a hold or rail.
- * - Moving the finger into another lane during a press makes a rail. A slow slide becomes a
- *   slide that takes one grid step, starting on the grid step where the finger crossed into
- *   the new lane. A quick flick sideways without lifting the finger becomes a step: an
- *   instant lane change.
+ * - Moving the finger into another lane during a press makes a rail that follows the finger:
+ *   the slide starts when the finger leaves where it rested and ends when it reaches the
+ *   centre of the new lane (both snapped). A quick flick sideways without lifting the
+ *   finger is a step: an instant lane change.
  *
  * Times are song seconds (the same clock the player uses). [latencySeconds] is subtracted
  * from every touch, to make up for the delay between hearing a beat and the touch arriving.
@@ -30,11 +30,18 @@ class TapRecorder(
     private val laneCount: Int = 3,
     private val minHoldBeats: Double = 0.5,
 ) {
-    private class Move(val rawBeat: Double, val lane: Int, var isStep: Boolean = false)
+    /** A lane change: the finger left the old lane's centre at [departBeat], reached [lane] at [arriveBeat]. */
+    private class Move(val departBeat: Double, val arriveBeat: Double, val lane: Int)
 
     private class Press(val lane: Int, val rawStartBeat: Double) {
         val moves = ArrayList<Move>()
         var currentLane = lane
+        /** When the finger left the centre of [currentLane], or null while it is on it. */
+        var departBeat: Double? = null
+        var lastX = lane.toDouble()
+        /** Where the finger rests in [currentLane]: where it touched down, then where it arrived. */
+        var restX = lane.toDouble()
+        var lastBeat = rawStartBeat
         /** The last flick: direction and song time. It is a swipe only if the finger lifts soon after. */
         var flick: Pair<Swipe, Double>? = null
     }
@@ -70,7 +77,10 @@ class TapRecorder(
     fun down(pointer: Long, x: Double, t: Double) {
         val lane = x.roundToInt().coerceIn(1, laneCount)
         val beat = beatAt(t)
-        presses[pointer] = Press(lane, beat)
+        presses[pointer] = Press(lane, beat).apply {
+            restX = x.coerceIn(1.0, laneCount.toDouble())
+            lastX = restX
+        }
         val error = beat - Math.round(beat)
         if (kotlin.math.abs(error) <= CALIBRATION_WINDOW_BEATS) {
             beatErrors.addLast(error * 60.0 / timing.bpm)
@@ -78,24 +88,44 @@ class TapRecorder(
         }
     }
 
-    /** The finger moved to lane position [x]. Entering another lane adds a rail point. */
+    /** The finger moved to lane position [x]. Reaching the centre of another lane adds a rail slide. */
     fun move(pointer: Long, x: Double, t: Double) {
         val press = presses[pointer] ?: return
-        val lane = x.roundToInt().coerceIn(1, laneCount)
-        if (lane == press.currentLane) return
-        press.moves += Move(beatAt(t), lane)
-        press.currentLane = lane
+        val pos = x.coerceIn(1.0, laneCount.toDouble())
+        val beat = beatAt(t)
+        press.lastX = pos
+        press.lastBeat = beat
+        val lane = pos.roundToInt()
+        val fromRest = kotlin.math.abs(pos - press.restX)
+        when {
+            lane != press.currentLane && kotlin.math.abs(pos - lane) <= ARRIVE_LANES -> {
+                press.moves += Move(press.departBeat ?: beat, beat, lane)
+                press.currentLane = lane
+                press.restX = pos
+                press.departBeat = null
+            }
+            press.departBeat == null && fromRest > LEAVE_LANES -> press.departBeat = beat
+            press.departBeat != null && fromRest <= LEAVE_LANES -> press.departBeat = null // came back
+        }
     }
 
     /**
      * A quick flick in [direction]. It becomes a swipe if the finger lifts within
-     * [LIFT_SECONDS]; otherwise the lane changes it made are steps of a rail.
+     * [LIFT_SECONDS]; otherwise the finger's moves stay part of the rail (a quick one is a step).
      */
     fun flick(pointer: Long, direction: Swipe, t: Double) {
         val press = presses[pointer] ?: return
         press.flick = direction to t
-        val flickStart = beatAt(t - FLICK_SECONDS)
-        press.moves.forEach { if (it.rawBeat >= flickStart) it.isStep = true }
+    }
+
+    /** A lane the finger crossed into without reaching its centre yet counts as reached. */
+    private fun finishPendingMove(press: Press) {
+        val lane = press.lastX.roundToInt()
+        if (lane != press.currentLane) {
+            press.moves += Move(press.departBeat ?: press.lastBeat, press.lastBeat, lane)
+            press.currentLane = lane
+            press.departBeat = null
+        }
     }
 
     /** The finger lifted: returns the finished note, or null if this pointer was not pressing. */
@@ -107,7 +137,9 @@ class TapRecorder(
             swipe = flick.first
             // Lane changes during the swipe gesture were part of it, not of a rail.
             val flickStart = beatAt(flick.second - FLICK_SECONDS)
-            press.moves.removeAll { it.rawBeat >= flickStart }
+            press.moves.removeAll { it.arriveBeat >= flickStart }
+        } else {
+            finishPendingMove(press)
         }
         return build(press, beatAt(t), swipe)
     }
@@ -120,7 +152,7 @@ class TapRecorder(
         val start = snap.snap(press.rawStartBeat)
         val end = beatAt(t)
         when {
-            press.moves.isNotEmpty() -> buildRail(press, start, end, null, snapEnd = false)
+            press.moves.isNotEmpty() -> buildRail(press, start, end, null, snapped = false)
             end - press.rawStartBeat < minHoldBeats -> Note.Tap(start, press.lane)
             else -> Note.Hold(NotePoint(start, press.lane), NotePoint(maxOf(end, start), press.lane), press.lane)
         }
@@ -143,6 +175,12 @@ class TapRecorder(
         /** How long a swipe gesture lasts at most, for telling it apart from a rail slide. */
         const val FLICK_SECONDS = 0.15
 
+        /** The finger has left its resting place once it is this far from it (in lanes). */
+        const val LEAVE_LANES = 0.15
+
+        /** The finger has reached a new lane once it is this close to its centre (in lanes). */
+        const val ARRIVE_LANES = 0.2
+
         /** A flick is a swipe only if the finger lifts within this time after it. */
         const val LIFT_SECONDS = 0.25
 
@@ -151,19 +189,25 @@ class TapRecorder(
         const val CALIBRATION_MAX_TAPS = 32
     }
 
-    private fun buildRail(press: Press, start: Double, rawEndBeat: Double, swipe: Swipe?, snapEnd: Boolean = true): Note {
+    /** [snapped] false keeps the raw beats, so a preview follows the finger exactly. */
+    private fun buildRail(press: Press, start: Double, rawEndBeat: Double, swipe: Swipe?, snapped: Boolean = true): Note {
         val step = snap.stepBeats
+        fun grid(beat: Double) = if (snapped) snap.snap(beat) else beat
         val points = arrayListOf(NotePoint(start, press.lane))
         for (move in press.moves) {
             val last = points.last()
             if (move.lane == last.lane) continue
-            val at = maxOf(snap.snap(move.rawBeat), last.beat)
-            // Stay in the old lane until the crossing, then step (instantly) or slide (one grid step).
-            if (at > last.beat) points += NotePoint(at, last.lane)
-            points += NotePoint(if (move.isStep) at else at + step, move.lane)
+            val depart = maxOf(grid(move.departBeat), last.beat)
+            var arrive = maxOf(grid(move.arriveBeat), depart)
+            // A slide that took longer than a flick keeps at least one grid step, so it never becomes a step.
+            val slideSeconds = (move.arriveBeat - move.departBeat) * 60.0 / timing.bpm
+            if (snapped && arrive == depart && slideSeconds > FLICK_SECONDS) arrive = depart + step
+            // Stay in the old lane until the finger leaves it, then slide to the new lane.
+            if (depart > last.beat) points += NotePoint(depart, last.lane)
+            points += NotePoint(arrive, move.lane)
         }
         val last = points.last()
-        val end = if (snapEnd) snap.snap(rawEndBeat) else rawEndBeat
+        val end = grid(rawEndBeat)
         if (end > last.beat) points += NotePoint(end, last.lane)
         if (points.size < 2) points += NotePoint(start + step, press.lane)
         return Note.Rail(points, press.lane, swipe)

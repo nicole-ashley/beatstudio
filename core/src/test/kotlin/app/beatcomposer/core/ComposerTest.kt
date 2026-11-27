@@ -60,10 +60,10 @@ class ComposerTest {
         r.down(1, 1.0, t = 1.0) // beat 2
         assertEquals(listOf(Note.Tap(2.0, 1)), r.preview(1.1))
         assertEquals(listOf(Note.Hold(NotePoint(2.0, 1), NotePoint(3.2, 1))), r.preview(1.6))
-        r.move(1, 2.0, t = 2.0) // beat 4
+        r.move(1, 1.5, t = 1.8) // leaves lane 1 at beat 3.6
+        r.move(1, 2.0, t = 2.0) // reaches lane 2 at beat 4
         val rail = r.preview(2.25).single() as Note.Rail // beat 4.5
-        assertEquals(NotePoint(4.5, 2), rail.points.last())
-        assertEquals(1, r.preview(2.25).size)
+        assertEquals(listOf(NotePoint(2.0, 1), NotePoint(3.6, 1), NotePoint(4.0, 2), NotePoint(4.5, 2)), rail.points)
     }
 
     @Test
@@ -80,19 +80,23 @@ class ComposerTest {
     }
 
     @Test
-    fun `sliding into other lanes makes a rail`() {
+    fun `a slow slide follows the finger`() {
         val r = TapRecorder(timing, BeatSnap.Quarter)
         r.down(1, 1.0, t = 1.0) // beat 2, lane 1
-        r.move(1, 1.3, t = 1.2) // still lane 1
-        r.move(1, 1.6, t = 1.5) // into lane 2 at beat 3
+        r.move(1, 1.1, t = 1.2) // still resting
+        r.move(1, 1.3, t = 1.5) // leaves at beat 3
+        r.move(1, 1.6, t = 1.75) // crossing, not at the centre yet
+        assertEquals(setOf(1), r.pressedLanes)
+        r.move(1, 1.95, t = 2.0) // reaches lane 2 at beat 4
         assertEquals(setOf(2), r.pressedLanes)
-        r.move(1, 2.7, t = 2.0) // into lane 3 at beat 4
-        val rail = r.up(1, t = 2.5) // beat 5
+        r.move(1, 2.3, t = 2.25) // leaves lane 2 at beat 4.5
+        r.move(1, 3.0, t = 3.0) // reaches lane 3 at beat 6
+        val rail = r.up(1, t = 3.5) // beat 7
         assertEquals(
             Note.Rail(
                 listOf(
-                    NotePoint(2.0, 1), NotePoint(3.0, 1), NotePoint(3.25, 2),
-                    NotePoint(4.0, 2), NotePoint(4.25, 3), NotePoint(5.0, 3),
+                    NotePoint(2.0, 1), NotePoint(3.0, 1), NotePoint(4.0, 2),
+                    NotePoint(4.5, 2), NotePoint(6.0, 3), NotePoint(7.0, 3),
                 ),
             ),
             rail,
@@ -100,12 +104,25 @@ class ComposerTest {
     }
 
     @Test
-    fun `a quick slide right after the touch slides from the start`() {
+    fun `a wobble that comes back is not a slide`() {
+        val r = TapRecorder(timing, BeatSnap.Quarter)
+        r.down(1, 2.0, t = 0.0)
+        r.move(1, 2.3, t = 0.2)
+        r.move(1, 2.05, t = 0.4)
+        r.move(1, 2.4, t = 1.0) // leaves again at beat 2
+        r.move(1, 3.0, t = 1.5) // reaches lane 3 at beat 3
+        val rail = r.up(1, t = 2.0) as Note.Rail
+        assertEquals(listOf(NotePoint(0.0, 2), NotePoint(2.0, 2), NotePoint(3.0, 3), NotePoint(4.0, 3)), rail.points)
+    }
+
+    @Test
+    fun `a slide that snaps to one grid step keeps one step`() {
         val r = TapRecorder(timing, BeatSnap.Quarter)
         r.down(1, 3.0, t = 1.0) // beat 2, lane 3
-        r.move(1, 2.0, t = 1.02)
-        val rail = r.up(1, t = 1.06)
-        assertEquals(Note.Rail(listOf(NotePoint(2.0, 3), NotePoint(2.25, 2))), rail)
+        r.move(1, 2.8, t = 1.0) // leaves at once
+        r.move(1, 2.0, t = 1.2) // reaches lane 2 0.2 s later, beat 2.4 snaps to 2.5
+        val rail = r.up(1, t = 1.25)
+        assertEquals(Note.Rail(listOf(NotePoint(2.0, 3), NotePoint(2.5, 2))), rail)
     }
 
     @Test
@@ -121,7 +138,8 @@ class ComposerTest {
     fun `a sideways flick without lifting is a rail step`() {
         val r = TapRecorder(timing, BeatSnap.Quarter)
         r.down(1, 1.0, t = 1.0) // beat 2, lane 1
-        r.move(1, 1.6, t = 1.48) // into lane 2 near beat 3, quickly
+        r.move(1, 1.3, t = 1.44) // leaves lane 1
+        r.move(1, 1.9, t = 1.48) // reaches lane 2 near beat 3, quickly
         r.flick(1, Swipe.Right, t = 1.5)
         val rail = r.up(1, t = 2.5) // still holding a second later: beat 5
         assertEquals(Note.Rail(listOf(NotePoint(2.0, 1), NotePoint(3.0, 1), NotePoint(3.0, 2), NotePoint(5.0, 2))), rail)
@@ -131,11 +149,12 @@ class ComposerTest {
     fun `a rail can end with a swipe`() {
         val r = TapRecorder(timing, BeatSnap.Half)
         r.down(1, 1.0, t = 0.0)
-        r.move(1, 2.0, t = 0.5) // beat 1
+        r.move(1, 1.5, t = 0.25) // leaves at beat 0.5
+        r.move(1, 2.0, t = 0.5) // reaches lane 2 at beat 1
         r.flick(1, Swipe.Up, t = 1.4)
         val rail = r.up(1, t = 1.5) // beat 3
         assertEquals(
-            Note.Rail(listOf(NotePoint(0.0, 1), NotePoint(1.0, 1), NotePoint(1.5, 2), NotePoint(3.0, 2)), swipe = Swipe.Up),
+            Note.Rail(listOf(NotePoint(0.0, 1), NotePoint(0.5, 1), NotePoint(1.0, 2), NotePoint(3.0, 2)), swipe = Swipe.Up),
             rail,
         )
     }
