@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.documentfile.provider.DocumentFile
+import app.beatcomposer.core.audio.PcmWem
 import app.beatcomposer.core.audio.SoundBank
 import app.beatcomposer.core.audio.WwiseVorbis
 import app.beatcomposer.core.bundle.ChartBundle
@@ -100,16 +101,25 @@ class SongLoader(private val context: Context) {
         val tag = String(head, Charsets.US_ASCII)
         if (tag != "Unit" && tag != "RIFF") return uri
         val bytes = readBytes(uri)
-        val wem = when {
-            bytes.startsWith("UnityFS") -> SoundBank.extractWem(bytes)
-            bytes.size > 22 && (bytes[20].toInt() and 0xff) == 0xff && (bytes[21].toInt() and 0xff) == 0xff -> bytes // Wwise Vorbis .wem
-            else -> return uri // an ordinary WAV
+        val fromBundle = bytes.startsWith("UnityFS")
+        val wem = if (fromBundle) SoundBank.extractWem(bytes) else bytes
+        val isVorbis = wem.size > 22 && (wem[20].toInt() and 0xff) == 0xff && (wem[21].toInt() and 0xff) == 0xff
+        val isExtensible = wem.size > 22 && (wem[20].toInt() and 0xff) == 0xfe && (wem[21].toInt() and 0xff) == 0xff
+        // A PCM .wem (as our export writes) uses Wwise's extensible fmt chunk, which Android does not
+        // play: rewrite it as a plain WAV. An ordinary WAV file is played as it is.
+        val (ext, convert) = when {
+            isVorbis -> "ogg" to { WwiseVorbis(wem).toOgg() }
+            fromBundle || isExtensible -> {
+                val wav = PcmWem.toWav(wem) ?: throw IllegalArgumentException("Unsupported .wem codec (only Wwise Vorbis and 16-bit PCM)")
+                "wav" to { wav }
+            }
+            else -> return uri
         }
         val dir = java.io.File(context.cacheDir, "audio").apply { mkdirs() }
-        val out = java.io.File(dir, "%08x.ogg".format(wem.contentHashCode()))
+        val out = java.io.File(dir, "%08x.%s".format(wem.contentHashCode(), ext))
         if (!out.exists()) {
             val tmp = java.io.File(dir, out.name + ".tmp")
-            tmp.writeBytes(WwiseVorbis(wem).toOgg())
+            tmp.writeBytes(convert())
             tmp.renameTo(out)
         }
         return Uri.fromFile(out)

@@ -44,4 +44,51 @@ object PcmWem {
         val mask = if (channels == 2) 0x3 else 0x4
         return channels or (1 shl 8) or (mask shl 12)
     }
+
+    /**
+     * Turns a PCM .wem (format 1 or Wwise's extensible 0xFFFE, any extra chunks) into a plain 16-bit
+     * WAV that Android can play, or returns null when the .wem is not 16-bit PCM (Vorbis, ADPCM...).
+     */
+    fun toWav(wem: ByteArray): ByteArray? {
+        if (wem.size < 12 || String(wem, 0, 4, Charsets.US_ASCII) != "RIFF" || String(wem, 8, 4, Charsets.US_ASCII) != "WAVE") return null
+        var channels = 0
+        var sampleRate = 0
+        var bits = 0
+        var format = -1
+        var data: Pair<Int, Int>? = null
+        var p = 12
+        while (p + 8 <= wem.size) {
+            val tag = String(wem, p, 4, Charsets.US_ASCII)
+            val len = le32(wem, p + 4)
+            val body = p + 8
+            if (len < 0) break
+            when (tag) {
+                "fmt " -> if (len >= 16 && body + 16 <= wem.size) {
+                    format = le16(wem, body)
+                    channels = le16(wem, body + 2)
+                    sampleRate = le32(wem, body + 4)
+                    bits = le16(wem, body + 14)
+                }
+                "data" -> data = body to minOf(len, wem.size - body)
+            }
+            p = body + len + (len and 1)
+        }
+        val (start, size) = data ?: return null
+        if (format != 0x0001 && format != 0xFFFE) return null
+        if (bits != 16 || channels !in 1..8 || sampleRate <= 0) return null
+        val blockAlign = channels * 2
+        val dataSize = size / blockAlign * blockAlign
+        val out = java.io.ByteArrayOutputStream(44 + dataSize)
+        fun tag(t: String) = out.write(t.toByteArray(Charsets.US_ASCII))
+        fun u16(v: Int) { out.write(v and 0xff); out.write((v ushr 8) and 0xff) }
+        fun u32(v: Int) { u16(v and 0xffff); u16(v ushr 16) }
+        tag("RIFF"); u32(36 + dataSize); tag("WAVE")
+        tag("fmt "); u32(16); u16(1); u16(channels); u32(sampleRate); u32(sampleRate * blockAlign); u16(blockAlign); u16(16)
+        tag("data"); u32(dataSize)
+        out.write(wem, start, dataSize)
+        return out.toByteArray()
+    }
+
+    private fun le16(b: ByteArray, p: Int) = (b[p].toInt() and 0xff) or ((b[p + 1].toInt() and 0xff) shl 8)
+    private fun le32(b: ByteArray, p: Int) = le16(b, p) or (le16(b, p + 2) shl 16)
 }

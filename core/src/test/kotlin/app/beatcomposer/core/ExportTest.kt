@@ -154,4 +154,19 @@ class ExportTest {
         val deluxe = SongExport.build(c, 120.0, 0.0, details.copy(type = SongDetails.TYPE_DELUXE), audio, null)
         assertTrue(deluxe.warnings.none { it.contains("Deluxe") })
     }
+
+    @Test
+    fun `a PCM wem from an exported audio bundle turns back into a plain WAV`() {
+        val pcm = ByteArray(400) { it.toByte() }
+        val bundle = WwiseBank.writeBundle(PcmWem.build(pcm, 2, 48000))
+        val wav = PcmWem.toWav(SoundBank.extractWem(bundle))!!
+        assertEquals(44 + 400, wav.size)
+        assertEquals("RIFF", String(wav, 0, 4, Charsets.US_ASCII))
+        assertEquals(1, wav[20].toInt()) // plain PCM, not extensible
+        assertEquals(2, wav[22].toInt())
+        assertArrayEquals(pcm, wav.copyOfRange(44, wav.size))
+        val vorbisLike = PcmWem.build(pcm, 2, 48000).also { it[20] = 0xff.toByte(); it[21] = 0xff.toByte() }
+        assertEquals(null, PcmWem.toWav(vorbisLike))
+    }
 }
+
