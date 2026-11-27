@@ -8,6 +8,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.exoplayer.ExoPlayer
@@ -26,6 +30,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     var loaded by mutableStateOf<LoadedChart?>(null); private set
     var audioUri by mutableStateOf<Uri?>(null); private set
     var audioName by mutableStateOf<String?>(null); private set
+    /** True while Beatstar audio is being converted. */
+    var audioConverting by mutableStateOf(false); private set
     var bpmText by mutableStateOf("")
     var railMode by mutableStateOf(RailMode.StartLane)
     var error by mutableStateOf<String?>(null)
@@ -54,14 +60,18 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private var lastChartUri: Uri? = null
 
     val bpm: Double? get() = bpmText.replace(',', '.').toDoubleOrNull()?.takeIf { it > 0 }
-    val canStart: Boolean get() = loaded != null && bpm != null
+    val canStart: Boolean get() = loaded != null && bpm != null && !audioConverting
 
     fun openChart(uri: Uri) = guard {
         lastChartUri = uri
         setLoaded(loader.loadChart(uri, railMode))
     }
 
-    fun openSongFolder(uri: Uri) = guard { setLoaded(loader.loadSongFolder(uri)) }
+    fun openSongFolder(uri: Uri) = guard {
+        val song = loader.loadSongFolder(uri)
+        setLoaded(song)
+        song.audioBundle?.let { openAudio(it, name = "audio.bundle") }
+    }
 
     fun openInfo(uri: Uri) = guard {
         val info = loader.loadInfo(uri)
@@ -69,9 +79,20 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         loaded = loaded?.copy(title = info.title ?: loaded?.title, artist = info.artist ?: loaded?.artist)
     }
 
-    fun openAudio(uri: Uri) {
-        audioUri = uri
-        audioName = loader.displayName(uri)
+    fun openAudio(uri: Uri, name: String = loader.displayName(uri)) {
+        audioUri = null
+        audioName = name
+        audioConverting = true
+        viewModelScope.launch {
+            try {
+                audioUri = withContext(Dispatchers.IO) { loader.prepareAudio(uri) }
+            } catch (e: Exception) {
+                audioName = null
+                error = "Could not read the audio: ${e.message ?: e}"
+            } finally {
+                audioConverting = false
+            }
+        }
     }
 
     fun changeRailMode(newMode: RailMode) {

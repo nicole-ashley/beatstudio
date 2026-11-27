@@ -24,6 +24,8 @@ class SampleBundlesTest {
         assumeTrue(files.isNotEmpty(), "No .bundle files in $dir")
         for (file in files) {
             val original = ChartBundle.extractChartBytes(file.readBytes())
+            val magic = String(original, 0, minOf(4, original.size), Charsets.US_ASCII)
+            if (magic == "BKHD" || magic == "RIFF") continue // audio bundle, see SampleAudioTest
             val chart = ChartProto.decode(original)
             val matches = ProtoLayout.entries.any { ChartProto.encode(chart, it).contentEquals(original) }
             assertTrue(matches, "${file.name} (${chart.notes.size} notes) did not re-encode identically")

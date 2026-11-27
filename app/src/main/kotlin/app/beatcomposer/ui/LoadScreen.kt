@@ -31,7 +31,7 @@ fun LoadScreen(vm: PlayerViewModel, onStart: () -> Unit) {
     val pickChart = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::openChart) }
     val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let(vm::openSongFolder) }
     val pickInfo = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::openInfo) }
-    val pickAudio = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::openAudio) }
+    val pickAudio = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.openAudio(it) } }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
@@ -90,9 +90,18 @@ fun LoadScreen(vm: PlayerViewModel, onStart: () -> Unit) {
         }
 
         Text("3. Music (optional)", style = MaterialTheme.typography.titleMedium)
-        OutlinedButton(onClick = { pickAudio.launch(arrayOf("audio/*")) }) { Text(vm.audioName ?: "Choose an audio file") }
+        OutlinedButton(onClick = { pickAudio.launch(arrayOf("*/*")) }) {
+            Text(
+                when {
+                    vm.audioConverting -> "Converting ${vm.audioName ?: "audio"}..."
+                    vm.audioName != null -> vm.audioName!!
+                    else -> "Choose an audio file"
+                },
+            )
+        }
         Text(
-            "Use your own audio file (MP3, OGG, FLAC...). Without one, the chart plays silently.",
+            "MP3, OGG, FLAC..., or Beatstar audio: an audio.bundle, a game cache __data file or a .wem " +
+                "(converted on the phone). Without audio, the metronome helps you follow the beat.",
             style = MaterialTheme.typography.bodySmall,
         )
 

@@ -4,6 +4,8 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.documentfile.provider.DocumentFile
+import app.beatcomposer.core.audio.SoundBank
+import app.beatcomposer.core.audio.WwiseVorbis
 import app.beatcomposer.core.bundle.ChartBundle
 import app.beatcomposer.core.model.BeatstarChart
 import app.beatcomposer.core.moonscraper.ConversionIssue
@@ -22,6 +24,8 @@ data class LoadedChart(
     val title: String? = null,
     val artist: String? = null,
     val issues: List<ConversionIssue> = emptyList(),
+    /** The song folder's audio.bundle, if any. Convert it with [SongLoader.prepareAudio]. */
+    val audioBundle: Uri? = null,
 )
 
 /** Song details from a mod song folder's info.json. */
@@ -75,11 +79,37 @@ class SongLoader(private val context: Context) {
         val info = dir.findFile("info.json")?.let { loadInfo(it.uri) }
         val loaded = loadChart(chartFile.uri)
         return loaded.copy(
+            audioBundle = dir.findFile("audio.bundle")?.uri,
             sourceName = dir.name ?: loaded.sourceName,
             bpm = info?.bpm ?: loaded.bpm,
             title = info?.title ?: loaded.title,
             artist = info?.artist ?: loaded.artist,
         )
+    }
+
+    /**
+     * Returns a Uri the player can play. Beatstar audio (an audio bundle, a game cache
+     * `__data` file or a raw Wwise .wem) is converted to Ogg Vorbis in the app's cache;
+     * anything else is played as it is. Slow for big files: call off the main thread.
+     */
+    fun prepareAudio(uri: Uri): Uri {
+        val head = resolver.openInputStream(uri)?.use { s -> ByteArray(4).also { s.read(it) } } ?: return uri
+        val tag = String(head, Charsets.US_ASCII)
+        if (tag != "Unit" && tag != "RIFF") return uri
+        val bytes = readBytes(uri)
+        val wem = when {
+            bytes.startsWith("UnityFS") -> SoundBank.extractWem(bytes)
+            bytes.size > 22 && (bytes[20].toInt() and 0xff) == 0xff && (bytes[21].toInt() and 0xff) == 0xff -> bytes // Wwise Vorbis .wem
+            else -> return uri // an ordinary WAV
+        }
+        val dir = java.io.File(context.cacheDir, "audio").apply { mkdirs() }
+        val out = java.io.File(dir, "%08x.ogg".format(wem.contentHashCode()))
+        if (!out.exists()) {
+            val tmp = java.io.File(dir, out.name + ".tmp")
+            tmp.writeBytes(WwiseVorbis(wem).toOgg())
+            tmp.renameTo(out)
+        }
+        return Uri.fromFile(out)
     }
 
     private fun parseInfo(json: String): SongInfo {

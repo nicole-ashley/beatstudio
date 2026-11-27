@@ -35,7 +35,9 @@ bundles you own, keep them outside the repository and run:
 BEAT_COMPOSER_SAMPLES=/path/to/bundles ./gradlew :core:test
 ```
 
-Every `.bundle` there must decode and re-encode byte for byte. Without the variable, that test is skipped.
+Every chart bundle there must decode and re-encode byte for byte, and every audio bundle must convert
+to Ogg Vorbis (written to `core/build/sample-ogg/` so you can listen to them). Without the variable,
+those tests are skipped.
 
 ## Using the player
 
@@ -43,7 +45,10 @@ Every `.bundle` there must decode and re-encode byte for byte. Without the varia
    (`info.json` + `chart.bundle`). For `.chart` files you can switch between the current and the
    legacy rail systems.
 2. **Tempo**: `.chart` files and song folders give the BPM. For a lone `chart.bundle`, type it or load `info.json`.
-3. **Music**: pick your own audio file (MP3, OGG, FLAC...). The Wwise audio inside `audio.bundle` is not played yet.
+3. **Music**: pick an audio file (MP3, OGG, FLAC...) or Beatstar audio: an `audio.bundle`, a game cache
+   `__data` file or a `.wem`. Wwise Vorbis audio is converted to Ogg Vorbis on the phone (a port of
+   ww2ogg, BSD licence, see `core/src/main/resources/app/beatcomposer/core/audio/WW2OGG-LICENSE.txt`).
+   A song folder's `audio.bundle` is loaded automatically.
 4. **Watch** plays the chart by itself. **Play** lets you tap, hold, follow rails and swipe, and judges each note.
    Settings: music speed (50 to 100%), metronome and hit sounds (useful without music), audio offset,
    and scroll time. The metronome is on by default when no music is loaded.
@@ -90,3 +95,6 @@ Tokens can be combined with commas in one event. BPM changes are flattened to th
 The format knowledge comes from the open projects of ExternalAddress4401 (Beatstar-Site,
 Protobuf-Parser-V2, Beatstar-Script-Android) and the Beatstar mods help site. Those projects have
 no licence, so no code was copied: this is a new implementation of the documented behaviour.
+
+The Wwise Vorbis converter is a Kotlin port of [ww2ogg](https://github.com/hcs64/ww2ogg) by Adam
+Gashlin, with its packed codebooks, under its BSD licence (copyright Xiph.org Foundation and Adam Gashlin).
