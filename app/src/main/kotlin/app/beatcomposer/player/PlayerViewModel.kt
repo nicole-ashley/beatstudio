@@ -40,6 +40,7 @@ import app.beatcomposer.core.play.Cues
 import app.beatcomposer.core.play.PlaySession
 import app.beatcomposer.core.play.Playfield
 import app.beatcomposer.core.play.SongTiming
+import app.beatcomposer.export.ExportInput
 
 /** Edit: the manual editor, and playing there only listens. Record: live recording. */
 enum class PlayMode { Edit, Record }
@@ -50,6 +51,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     var loaded by mutableStateOf<LoadedChart?>(null); private set
     var audioUri by mutableStateOf<Uri?>(null); private set
     var audioName by mutableStateOf<String?>(null); private set
+    /** The music file as picked, before any conversion for playback (used by the export). */
+    var audioSourceUri by mutableStateOf<Uri?>(null); private set
     /** True while Beatstar audio is being converted. */
     var audioConverting by mutableStateOf(false); private set
     var bpmText by mutableStateOf("")
@@ -150,12 +153,14 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun openAudio(uri: Uri, name: String = loader.displayName(uri)) {
         audioUri = null
         audioName = name
+        audioSourceUri = uri
         audioConverting = true
         viewModelScope.launch {
             try {
                 audioUri = withContext(Dispatchers.IO) { loader.prepareAudio(uri) }
             } catch (e: Exception) {
                 audioName = null
+                audioSourceUri = null
                 error = "Could not read the audio: ${e.message ?: e}"
             } finally {
                 audioConverting = false
@@ -603,6 +608,13 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 message = "Could not save: ${e.message ?: e}"
             }
         }
+    }
+
+    /** What the Beatstar export needs, or null without a chart or BPM. Call after [stopPlayer]. */
+    fun exportInput(): ExportInput? {
+        val l = loaded ?: return null
+        val b = bpm ?: return null
+        return ExportInput(l.chart, b, audioOffsetMs / 1000.0, l.title, l.artist, audioSourceUri, audioName)
     }
 
     override fun onCleared() {

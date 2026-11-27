@@ -27,7 +27,7 @@ import app.beatcomposer.core.moonscraper.RailMode
 import app.beatcomposer.player.PlayerViewModel
 
 @Composable
-fun LoadScreen(vm: PlayerViewModel, onStart: () -> Unit) {
+fun LoadScreen(vm: PlayerViewModel, onStart: () -> Unit, onExport: () -> Unit) {
     val pickChart = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::openChart) }
     val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let(vm::openSongFolder) }
     val pickInfo = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::openInfo) }
@@ -109,5 +109,6 @@ fun LoadScreen(vm: PlayerViewModel, onStart: () -> Unit) {
         vm.error?.let { Text(it, color = Palette.miss) }
 
         Button(onClick = onStart, enabled = vm.canStart, modifier = Modifier.fillMaxWidth()) { Text("Load") }
+        OutlinedButton(onClick = onExport, enabled = vm.canStart, modifier = Modifier.fillMaxWidth()) { Text("Export to Beatstar") }
     }
 }

@@ -1,0 +1,228 @@
+package app.beatcomposer.core.export
+
+import app.beatcomposer.core.bundle.ChartBundle
+import app.beatcomposer.core.bundle.TextAssetBundleSpec
+import app.beatcomposer.core.model.BeatstarChart
+import app.beatcomposer.core.model.Difficulty
+import app.beatcomposer.core.model.Note
+import app.beatcomposer.core.model.NotePoint
+import app.beatcomposer.core.model.TimedMultiplier
+import kotlin.math.floor
+import kotlin.random.Random
+
+/** Song details written to info.json. */
+data class SongDetails(
+    val title: String,
+    val artist: String,
+    /** The song id in the game. Each custom song needs its own; the converter picks 2000 to 9999. */
+    val id: Int,
+    val difficulty: Difficulty,
+    /** `Regular`, or `Promode` for a Deluxe chart (the converter's Deluxe box writes that). */
+    val type: String = TYPE_REGULAR,
+) {
+    val isDeluxe: Boolean get() = type == TYPE_DELUXE
+
+    companion object {
+        const val TYPE_REGULAR = "Regular"
+        const val TYPE_DELUXE = "Promode"
+
+        fun randomId(random: Random = Random.Default): Int = random.nextInt(2000, 10000)
+    }
+}
+
+/** The files of a mod song folder, by file name. */
+class SongFolder(val files: Map<String, ByteArray>, val warnings: List<String>)
+
+class ExportException(message: String) : RuntimeException(message)
+
+/**
+ * Builds a mod song folder (`/sdcard/beatstar/songs/<folder>/`): info.json, chart.bundle,
+ * audio.bundle and artwork.bundle. The Beatstar and Beatclone mod builds read the same folder.
+ */
+object SongExport {
+    /**
+     * Beatstar starts the music at beat 0. Our charts can have an audio offset (the audio time of
+     * beat 0), so every position moves by that offset, in beats, to keep each note on its music.
+     */
+    fun alignToAudio(chart: BeatstarChart, bpm: Double, offsetSeconds: Double): BeatstarChart {
+        if (offsetSeconds == 0.0) return chart
+        val shift = offsetSeconds * bpm / 60.0
+        fun p(point: NotePoint) = point.copy(beat = point.beat + shift)
+        return chart.copy(
+            notes = chart.notes.map { n ->
+                when (n) {
+                    is Note.Tap -> n.copy(beat = n.beat + shift)
+                    is Note.Hold -> n.copy(start = p(n.start), end = p(n.end))
+                    is Note.Rail -> n.copy(points = n.points.map(::p))
+                }
+            },
+            sections = chart.sections.map { it + shift },
+            speeds = chart.speeds.map { m -> m.copy(beat = m.beat?.plus(shift)) },
+            perfectSizes = chart.perfectSizes.map { m -> m.copy(beat = m.beat?.plus(shift)) },
+            effects = chart.effects.map { it.copy(beat = it.beat + shift) },
+        )
+    }
+
+    /**
+     * The chart with the converter's default speeds and perfect sizes for [difficulty]: one entry
+     * per stage, stage 1 from the start, each later stage from the end of the one before.
+     */
+    fun withDefaultTimelines(chart: BeatstarChart, difficulty: Difficulty): BeatstarChart {
+        fun table(values: List<Double>) = chart.sections.indices.map { i ->
+            TimedMultiplier(if (i == 0) null else chart.sections[i - 1], values[i.coerceAtMost(values.lastIndex)])
+        }
+        return chart.copy(speeds = table(difficulty.defaultSpeeds), perfectSizes = table(difficulty.defaultPerfectSizes))
+    }
+
+    /** The difficulty whose default tables the chart uses, or null if its speeds or perfect sizes were set by hand. */
+    fun defaultTimelinesOf(chart: BeatstarChart): Difficulty? = Difficulty.entries.firstOrNull { d ->
+        val defaults = withDefaultTimelines(chart, d)
+        close(defaults.speeds, chart.speeds) && close(defaults.perfectSizes, chart.perfectSizes)
+    }
+
+    private fun close(a: List<TimedMultiplier>, b: List<TimedMultiplier>) = a.size == b.size && a.zip(b).all { (x, y) ->
+        kotlin.math.abs(x.multiplier - y.multiplier) < 1e-4 &&
+            ((x.beat == null && y.beat == null) || (x.beat != null && y.beat != null && kotlin.math.abs(x.beat - y.beat) < 1e-3))
+    }
+
+    /**
+     * Whether the chart only plays as a Deluxe (`Promode`) chart: it has diagonal swipes or rails.
+     * The game refuses to start a `Regular` chart that holds a rail (error 948377998 in game 36).
+     */
+    fun needsDeluxe(chart: BeatstarChart): Boolean =
+        chart.notes.any { it is Note.Rail || it.swipe?.isDiagonal == true }
+
+    /** Problems that stop the export. */
+    fun errors(chart: BeatstarChart): List<String> = buildList {
+        if (chart.notes.isEmpty()) add("The chart has no notes.")
+        if (chart.sections.isEmpty()) add("The chart has no stages (sections).")
+        if (chart.sections.size > 5) add("The chart has ${chart.sections.size} stages; Beatstar allows at most 5.")
+        val first = chart.notes.minOfOrNull { it.startBeat }
+        if (first != null && first < 0) add("Some notes start before the music (the audio offset is negative). Move them later or change the offset.")
+    }
+
+    /**
+     * Highest score, for the star thresholds: a value per note that grows with the note count (the
+     * steps depend on the difficulty), plus 50 per beat line a hold or rail crosses. A hold that ends
+     * with a swipe counts as one more note. Holds with an end swipe, and rails, lose one crossed beat.
+     * This follows the community converter's rule.
+     */
+    fun maxScore(chart: BeatstarChart, difficulty: Difficulty): Int {
+        val holdSwipes = chart.notes.count { it !is Note.Tap && it.swipe != null }
+        val count = chart.notes.size + holdSwipes
+        fun valueOf(index: Int): Int = when {
+            index <= 10 -> 250
+            index <= 25 -> 500
+            else -> when (difficulty) {
+                Difficulty.Normal -> 750
+                Difficulty.Hard -> if (index <= 50) 750 else 1000
+                Difficulty.Extreme -> when {
+                    index <= 50 -> 750
+                    index <= 100 -> 1000
+                    else -> 1250
+                }
+            }
+        }
+        var score = (1..count).sumOf { valueOf(it) }
+        for (n in chart.notes) {
+            if (n is Note.Tap) continue
+            var crossed = (floor(n.endBeat + EPS) - floor(n.startBeat + EPS)).toInt()
+            if (crossed > 0 && (n is Note.Rail || n.swipe != null)) crossed--
+            score += crossed * 50
+        }
+        return score
+    }
+
+    /**
+     * Lanes the game shows: the highest lane a note starts in, made odd so the track stays centred
+     * (at least 3). Rail points outside the track (gimmick `h1>4`) do not add lanes, as in the converter.
+     */
+    fun laneCount(chart: BeatstarChart): Int {
+        val high = chart.notes.maxOfOrNull { it.lane } ?: 0
+        return maxOf(3, if (high % 2 == 0) high + 1 else high)
+    }
+
+    fun infoJson(details: SongDetails, chart: BeatstarChart, bpm: Double): String {
+        val fields = listOf(
+            "title" to json(details.title),
+            "artist" to json(details.artist),
+            "id" to details.id.toString(),
+            "difficulty" to details.difficulty.id.toString(),
+            "bpm" to number(bpm),
+            "sections" to chart.sections.size.toString(),
+            "maxScore" to maxScore(chart, details.difficulty).toString(),
+            "numLanes" to laneCount(chart).toString(),
+            "type" to json(details.type),
+            "version" to "2",
+        )
+        return fields.joinToString(",\n", "{\n", "\n}\n") { (k, v) -> "  \"$k\": $v" }
+    }
+
+    /**
+     * Builds the song folder.
+     *
+     * @param chart the chart, positioned at [bpm] with beat 0 at audio time [offsetSeconds]
+     * @param audioBundle the audio.bundle (see [app.beatcomposer.core.audio.WwiseBank.writeBundle])
+     * @param artworkBundle the artwork.bundle, already renamed for this song (see [ArtworkBundle]), or null
+     */
+    fun build(
+        chart: BeatstarChart,
+        bpm: Double,
+        offsetSeconds: Double,
+        details: SongDetails,
+        audioBundle: ByteArray,
+        artworkBundle: ByteArray?,
+        chartCabName: String = TextAssetBundleSpec.randomCabName(),
+    ): SongFolder {
+        require(bpm > 0) { "BPM must be positive" }
+        val aligned = alignToAudio(chart, bpm, offsetSeconds).copy(
+            id = BeatstarChart.CUSTOM_ID,
+            interactionsId = BeatstarChart.CUSTOM_INTERACTIONS_ID,
+        )
+        val errors = errors(aligned)
+        if (errors.isNotEmpty()) throw ExportException(errors.joinToString(" "))
+        val warnings = buildList {
+            if (aligned.speeds.isEmpty()) add("No speed changes: the game's default speed applies.")
+            if (aligned.perfectSizes.isEmpty()) add("No perfect-size changes: the game's default applies.")
+            val lanes = aligned.notes.flatMap { n -> if (n is Note.Rail) n.points.map { it.lane } + n.lane else listOf(n.lane) }
+            if (lanes.any { it !in 1..3 }) add("Lanes outside 1 to 3 are used (gimmick lanes); the game shows ${laneCount(aligned)} lanes.")
+            if (!details.isDeluxe && aligned.notes.any { it.swipe?.isDiagonal == true }) {
+                add("The chart has diagonal swipes, which only Deluxe charts have: tick Deluxe.")
+            }
+            if (!details.isDeluxe && aligned.notes.any { it is Note.Rail }) {
+                add("The chart has rails, which the game only plays in Deluxe charts (it stops with an error otherwise): tick Deluxe.")
+            }
+            if (artworkBundle == null) add("No artwork.bundle: the song has no cover and may not load.")
+        }
+        val files = linkedMapOf(
+            "info.json" to infoJson(details, aligned, bpm).encodeToByteArray(),
+            "chart.bundle" to ChartBundle.write(aligned, chartCabName),
+            "audio.bundle" to audioBundle,
+        )
+        artworkBundle?.let { files["artwork.bundle"] = it }
+        return SongFolder(files, warnings)
+    }
+
+    /** A folder name for the song: letters, digits, `-` and `_` only (the mod turns spaces into `_`). */
+    fun folderName(details: SongDetails): String {
+        val base = "${details.artist} - ${details.title}".replace(Regex("[^A-Za-z0-9._-]+"), "_").trim('_')
+        return base.ifEmpty { "song" } + "_" + details.id
+    }
+
+    private const val EPS = 1e-6
+
+    private fun number(v: Double): String = if (v % 1.0 == 0.0) v.toLong().toString() else v.toString()
+
+    private fun json(s: String): String = buildString {
+        append('"')
+        for (c in s) when (c) {
+            '"' -> append("\\\"")
+            '\\' -> append("\\\\")
+            '\n' -> append("\\n")
+            '\r' -> append("\\r")
+            '\t' -> append("\\t")
+            else -> if (c < ' ') append("\\u%04x".format(c.code)) else append(c)
+        }
+        append('"')
+    }
+}

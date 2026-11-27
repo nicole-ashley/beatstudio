@@ -1,5 +1,6 @@
 package app.beatcomposer.core
 
+import app.beatcomposer.core.bundle.BundleFormatException
 import app.beatcomposer.core.bundle.ChartBundle
 import app.beatcomposer.core.moonscraper.ConversionOptions
 import app.beatcomposer.core.moonscraper.MoonscraperConverter
@@ -27,7 +28,7 @@ class SampleBundlesTest {
         val files = dir!!.listFiles { f -> f.name.endsWith(".bundle") }.orEmpty().sortedBy { it.name }
         assumeTrue(files.isNotEmpty(), "No .bundle files in $dir")
         for (file in files) {
-            val original = ChartBundle.extractChartBytes(file.readBytes())
+            val original = chartBytesOrNull(file) ?: continue
             val magic = String(original, 0, minOf(4, original.size), Charsets.US_ASCII)
             if (magic == "BKHD" || magic == "RIFF") continue // audio bundle, see SampleAudioTest
             val chart = ChartProto.decode(original)
@@ -43,7 +44,7 @@ class SampleBundlesTest {
         assumeTrue(dir != null && dir.isDirectory, "BEAT_COMPOSER_SAMPLES not set")
         val files = dir!!.listFiles { f -> f.name.endsWith(".bundle") }.orEmpty().sortedBy { it.name }
         for (file in files) {
-            val bytes = ChartBundle.extractChartBytes(file.readBytes())
+            val bytes = chartBytesOrNull(file) ?: continue
             val magic = String(bytes, 0, minOf(4, bytes.size), Charsets.US_ASCII)
             if (magic == "BKHD" || magic == "RIFF") continue
             val chart = ChartProto.decode(bytes)
@@ -62,5 +63,13 @@ class SampleBundlesTest {
             assertEquals(chart.sections.size, back.sections.size, "${file.name}: sections")
             println("${file.name}: .chart round trip OK")
         }
+    }
+
+    /** The TextAsset bytes, or null for bundles without one (artwork). */
+    private fun chartBytesOrNull(file: File): ByteArray? = try {
+        ChartBundle.extractChartBytes(file.readBytes())
+    } catch (e: BundleFormatException) {
+        println("${file.name}: skipped (${e.message})")
+        null
     }
 }
