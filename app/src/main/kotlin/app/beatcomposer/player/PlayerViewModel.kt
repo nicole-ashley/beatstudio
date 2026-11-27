@@ -1016,9 +1016,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Writes the current chart as a Moonscraper .chart file. */
     fun saveChart(uri: Uri) {
-        val d = draft ?: return
-        val timing = playfield?.timing ?: return
-        val chart = d.toChart(songBeats())
+        // From the editor (the draft) or from the export page (the player is closed there).
+        val d = draft
+        val timing = playfield?.timing ?: timing ?: return
+        val chart = d?.toChart(songBeats()) ?: loaded?.chart ?: return
         val text = MoonscraperWriter.write(
             chart,
             timing.bpm,
@@ -1033,7 +1034,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                         it.write(text.toByteArray())
                     }
                 }
-                d.markSaved()
+                d?.markSaved()
                 editVersion++
                 message = "Saved ${chart.notes.size} notes"
             } catch (e: Exception) {
@@ -1078,7 +1079,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     var songId: Int? = null; private set
     var useDefaultTimelines: Boolean? = null; private set
     /** The cover picture: the project's copy, or a picture picked on the export page. */
-    var artworkUri: Uri? = null; private set
+    var artworkUri by mutableStateOf<Uri?>(null); private set
 
     /** The files in the project folder and the picks they were copied from. */
     private var projectMusic: ProjectFile? = null
@@ -1229,17 +1230,56 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** The project's name (the song title), artist and cover, from the Project details dialog. */
-    fun updateSongDetails(title: String, artist: String, picture: Uri?) {
+    /** Typed in Project settings; the autosave writes it. */
+    fun changeSongDetails(title: String, artist: String) {
         loaded = loaded?.copy(title = title.trim().ifBlank { loaded?.title }, artist = artist.trim().ifBlank { null })
-        if (picture != artworkUri) {
-            artworkUri = picture
-            artworkName = picture?.let(projects::displayName)
-        }
+    }
+
+    /** The cover picture (copied into the project on the next save), or null for none. */
+    fun changeCover(picture: Uri?) {
+        artworkUri = picture
+        artworkName = picture?.let(projects::displayName)
         saveProject()
     }
 
-    /** The cover's file name, for the dialog. */
+    /**
+     * Renames the project folder after the song title, when the project is in the projects folder
+     * and the title changed (called when Project settings closes).
+     */
+    fun renameProjectFolder() {
+        val uri = projectUri ?: return
+        val title = loaded?.title?.takeUnless { it == "New chart" } ?: return
+        saveProject(force = true)
+        viewModelScope.launch {
+            try {
+                val renamed = saveLock.withLock { withContext(Dispatchers.IO) { projects.rename(uri, title) } } ?: return@launch
+                if (projectUri == uri) {
+                    projectUri = renamed
+                    projectName = projects.folderName(renamed)
+                    // The files moved with the folder: find them again under the new folder.
+                    val oldMusic = projectMusicSource
+                    val newMusic = withContext(Dispatchers.IO) { projects.fileUri(renamed, projectMusic) }
+                    if (audioSourceUri == oldMusic) audioSourceUri = newMusic
+                    if (audioUri == oldMusic) audioUri = newMusic
+                    projectMusicSource = newMusic
+                    val oldArt = projectArtworkSource
+                    val newArt = withContext(Dispatchers.IO) { projects.fileUri(renamed, projectArtwork) }
+                    if (artworkUri == oldArt) artworkUri = newArt
+                    projectArtworkSource = newArt
+                    refreshProjects()
+                }
+            } catch (e: Exception) {
+                message = "Could not rename the project folder: ${e.message ?: e}"
+            }
+        }
+    }
+
+    /** Every song is a project: makes one for the open chart if it has none and a projects folder is chosen. */
+    fun ensureProject() {
+        if (projectUri == null && hasProjectsFolder) saveAsProject()
+    }
+
+    /** The cover's file name, for Project settings. */
     var artworkName by mutableStateOf<String?>(null); private set
 
     /** Called when the export page closes: its song details go into the project. */

@@ -67,22 +67,23 @@ The first page asks one question: **Open a chart or chart.bundle**, **Open a son
    as in the game; **Record** records notes along the song.
    In every mode, while the music is paused, drag one finger on the track to scroll.
    The position bar under the track shows the music's waveform, so loud and quiet parts are easy to find.
-   Settings: the tempo (**Edit** opens the Tempo page), music speed (50 to 100%), metronome and hit sounds (useful without
+   **Project** (Project settings): the song title, artist and cover, the tempo (**Edit** opens the Tempo page), music speed (50 to 100%), metronome and hit sounds (useful without
    music), and scroll time. The metronome is on by default when no music is loaded.
 
 ## Song projects
 
-A project is a folder that holds everything about one song, so it can be worked on over many
-sessions. The first page lists the projects (the last one first) under **Continue a project**; tap
-one to open it where you left it. Choose a **projects folder** once (any folder on the phone; each
-project is a folder inside it). **Open a project folder** opens a project kept somewhere else.
+Every song is a project: a folder that holds everything about it, so it can be worked on over many
+sessions. The first time, the app asks for a **projects folder** (any folder on the phone; each project
+is a folder inside it). The first page lists the projects (the last one first) under **Continue a
+project**; tap one to open it where you left it. **Open a project folder** opens a project kept
+somewhere else. **Start a new project** opens a chart, a song folder or an empty chart as before; the
+project is made as soon as the tempo page or the editor opens, with a copy of the music.
 
-In the editor, **Save > Save as project** asks for the song title (the project's name), the artist and
-a cover picture, then makes a project of the open chart: a new folder named after the title, with
-copies of the music and the cover. **Save > Project details** changes them later (the folder keeps
-its first name; the list shows the title). The export page uses them too. From then on it saves by itself every few seconds and when you
-leave the app (the bar under the transport says "saved"). **Save > Save as .chart file** still writes a
-Moonscraper chart for other tools.
+Projects save by themselves every few seconds and when you leave the app (the bar under the
+transport says "saved"). In the editor, **Project** opens **Project settings**: the song title (the
+project's name; the folder is renamed after it when the panel closes), the artist and the cover
+picture, then the difficulty, tempo and the other settings. The export page uses the title, artist
+and cover, and **Export > Save the chart only (.chart)** writes a Moonscraper chart for other tools.
 
 A project folder holds:
 
@@ -158,7 +159,7 @@ the Record chip plays and records (press it again, or pause, to stop).
 - In record mode the track runs the other way: new notes appear at the hit line and move up, so you see
   what you just recorded. Edit scrolls as in the game.
 - **Undo / Redo** under the transport (they also undo stage, speed, perfect and effect changes). **Edit** plays back what you recorded at any time.
-- Settings: **snap** (1/1 to 1/8 of a beat, or off) and **tap delay**, subtracted from each touch if your
+- Project settings: **snap** (1/1 to 1/8 of a beat, or off) and **tap delay**, subtracted from each touch if your
   notes land late. While you record, the app measures how far your touches are from the nearest beat
   (median of the last touches near a beat); when they are 20 ms or more off, **Correct** adds that to
   the tap delay. Late touches matter: with a 1/4 snap, a touch 70 ms late at 120 BPM snaps one step late. Lower music speed makes fast parts easier to record.
@@ -182,9 +183,9 @@ The score follows the game, as worked out from play-throughs (`GameScore` in `co
   x5 after 100 (x4 seen on a Normal song; x5 at 100 is a guess). A Great drops it to the start of the previous step and
   is scored there; a Miss drops it to x1.
 - The song difficulty comes from info.json, or from the chart's speed and perfect tables. Change it
-  under Settings; Export uses the same choice (it is no longer set on the export screen).
+  under Project settings; Export uses the same choice (it is no longer set on the export screen).
 
-**Song difficulty and Deluxe** (Settings) also change the editor: new speed and perfect-size markers
+**Song difficulty and Deluxe** (Project settings) also change the editor: new speed and perfect-size markers
 start with the difficulty's default for their stage, and when the chart still uses the old
 difficulty's default tables, they switch to the new ones (one undo step). Without **Deluxe**, the Rail
 tool and diagonal swipes are hidden, and recording makes no rails or diagonal swipes. In Edit, the

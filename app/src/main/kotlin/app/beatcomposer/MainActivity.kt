@@ -50,6 +50,8 @@ class MainActivity : ComponentActivity() {
                         fun openChart(backTo: Page) {
                             vm.startPlayer()
                             if (vm.playfield == null) return
+                            // Every song is a project, from the tempo page on.
+                            vm.ensureProject()
                             if (vm.needsTempo) {
                                 vm.enterTempoPage()
                                 tempoFromSettings = false
@@ -133,7 +135,7 @@ class MainActivity : ComponentActivity() {
                                     page = Page.Tempo
                                 },
                             )
-                            Page.Export -> ExportScreen(exportVm, onBack = {
+                            Page.Export -> ExportScreen(exportVm, chartFileName = vm.saveName, onSaveChart = vm::saveChart, chartNotice = vm.message, onBack = {
                                 // The song details typed there (title, artist, id, cover) go into the project.
                                 vm.updateFromExport(exportVm.title, exportVm.artist, exportVm.id, exportVm.picture, exportVm.useDefaultTimelines)
                                 openChart(backTo = Page.Choose)

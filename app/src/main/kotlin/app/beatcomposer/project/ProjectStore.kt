@@ -110,6 +110,22 @@ class ProjectStore(private val context: Context) {
     fun copyArtwork(uri: Uri, source: Uri?): ProjectFile? =
         source?.let { copyIn(dir(uri), it, SongProject.artworkFileName(displayName(it)), displayName(it)) }
 
+    /**
+     * Renames a project folder that is in the projects folder after [title]; returns its new uri,
+     * or null when nothing changed (same name already, or a project kept elsewhere).
+     */
+    fun rename(uri: Uri, title: String): Uri? {
+        val root = projectsFolder?.let { DocumentFile.fromTreeUri(context, it) } ?: return null
+        val children = root.listFiles()
+        val dir = children.firstOrNull { it.uri == uri && it.isDirectory } ?: return null
+        val current = dir.name ?: return null
+        val wanted = SongProject.folderName(title, children.mapNotNull { it.name }.filter { it != current }.toSet())
+        if (wanted == current) return null
+        if (!dir.renameTo(wanted)) error("Cannot rename the folder to $wanted")
+        prefs.edit().putString(KEY_LAST, dir.uri.toString()).apply()
+        return dir.uri
+    }
+
     /** The uri of [file] in the project folder, or null when it is missing. */
     fun fileUri(uri: Uri, file: ProjectFile?): Uri? = file?.let { dir(uri).findFile(it.file)?.uri }
 

@@ -33,12 +33,22 @@ import app.beatcomposer.export.AudioSource
 import app.beatcomposer.export.ExportViewModel
 
 @Composable
-fun ExportScreen(vm: ExportViewModel, onBack: () -> Unit) {
+fun ExportScreen(
+    vm: ExportViewModel,
+    /** Suggested name for [onSaveChart]. */
+    chartFileName: String,
+    /** Writes the chart alone as a Moonscraper .chart file (with its tempo changes). */
+    onSaveChart: (android.net.Uri) -> Unit,
+    /** The result of the last .chart save, if any. */
+    chartNotice: String?,
+    onBack: () -> Unit,
+) {
     val input = vm.input ?: return
     BackHandler { onBack() }
     val pickAudio = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::pickAudioFile) }
     val pickPicture = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::pickPicture) }
     val pickSongs = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let(vm::pickSongsFolder) }
+    val saveChart = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri -> uri?.let(onSaveChart) }
     val saveWem = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri -> uri?.let(vm::saveWem) }
 
     Column(Modifier.fillMaxSize()) {
@@ -132,6 +142,16 @@ fun ExportScreen(vm: ExportViewModel, onBack: () -> Unit) {
             Button(onClick = vm::export, enabled = vm.canExport, modifier = Modifier.fillMaxWidth()) {
                 Text(if (vm.busy) "Exporting..." else "Export")
             }
+
+            Text("Other tools", style = MaterialTheme.typography.titleMedium)
+            OutlinedButton(onClick = { saveChart.launch(chartFileName) }, modifier = Modifier.fillMaxWidth()) {
+                Text("Save the chart only (.chart)")
+            }
+            chartNotice?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Palette.perfectPlus) }
+            Text(
+                "A Moonscraper .chart file with the tempo, for Moonscraper and other chart tools. The project keeps saving by itself either way.",
+                style = MaterialTheme.typography.bodySmall,
+            )
         }
     }
 }

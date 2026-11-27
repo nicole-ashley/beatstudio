@@ -25,7 +25,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -84,8 +87,21 @@ private fun ChooseStep(vm: PlayerViewModel, onAskMusic: () -> Unit, onFolderOpen
     val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null && vm.openSongFolder(uri)) onFolderOpened()
     }
+    // Every song is a project: starting one without a projects folder asks for the folder first.
+    var pendingStart by remember { mutableStateOf<(() -> Unit)?>(null) }
     val pickProjectsFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        uri?.let(vm::chooseProjectsFolder)
+        val start = pendingStart
+        pendingStart = null
+        if (uri != null) {
+            vm.chooseProjectsFolder(uri)
+            start?.invoke()
+        }
+    }
+    fun withProjectsFolder(action: () -> Unit) {
+        if (vm.hasProjectsFolder) action() else {
+            pendingStart = action
+            pickProjectsFolder.launch(null)
+        }
     }
     val pickProject = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null && vm.openProject(uri, direct = true)) onFolderOpened()
@@ -99,15 +115,16 @@ private fun ChooseStep(vm: PlayerViewModel, onAskMusic: () -> Unit, onFolderOpen
         if (!vm.hasProjectsFolder) {
             Choice(
                 title = "Choose a projects folder",
-                detail = "A project keeps a song's chart, music, cover and settings together in one folder, and saves " +
-                    "by itself, so you can stop and come back later. Pick (or create) a folder for all your projects.",
+                detail = "Each song is a project: its chart, music, cover and settings in one folder, saved by itself, " +
+                    "so you can stop and come back later. Pick (or create) a folder for all your projects.",
+                primary = true,
             ) { pickProjectsFolder.launch(null) }
         } else {
             val list = vm.projectList
             val last = vm.lastProject
             if (list.isEmpty()) {
                 Text(
-                    if (vm.projectListLoading) "Reading the projects..." else "No projects yet in ${vm.projectsFolderName}. Open a chart below, then Save as project in the editor.",
+                    if (vm.projectListLoading) "Reading the projects..." else "No projects yet in ${vm.projectsFolderName}. Start one below.",
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
@@ -123,23 +140,25 @@ private fun ChooseStep(vm: PlayerViewModel, onAskMusic: () -> Unit, onFolderOpen
             }
         }
 
-        Text("Or start from a chart", style = MaterialTheme.typography.titleLarge)
+        Text("Start a new project", style = MaterialTheme.typography.titleLarge)
 
         Choice(
             title = "Open a chart or chart.bundle",
             detail = "A Moonscraper .chart file or a Beatstar chart.bundle. You pick the music next.",
-            primary = vm.projectList.isEmpty(),
-        ) { pickChart.launch(arrayOf("*/*")) }
+            primary = vm.hasProjectsFolder && vm.projectList.isEmpty(),
+        ) { withProjectsFolder { pickChart.launch(arrayOf("*/*")) } }
         Choice(
             title = "Open a song folder",
             detail = "A mod song folder with chart.bundle, info.json and audio.bundle: everything comes from the folder.",
-        ) { pickFolder.launch(null) }
+        ) { withProjectsFolder { pickFolder.launch(null) } }
         Choice(
             title = "New empty chart",
             detail = "Start from nothing. You pick the music next, then find its tempo.",
         ) {
-            vm.newChart()
-            onAskMusic()
+            withProjectsFolder {
+                vm.newChart()
+                onAskMusic()
+            }
         }
 
         vm.error?.let { Text(it, color = Palette.miss) }
