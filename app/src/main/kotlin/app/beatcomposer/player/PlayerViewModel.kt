@@ -1164,6 +1164,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         projectArtwork = s.artwork?.takeIf { p.artworkUri != null }
         projectArtworkSource = p.artworkUri
         artworkUri = p.artworkUri
+        artworkName = s.artwork?.originalName ?: p.artworkUri?.let(projects::displayName)
         projectMusic = s.music?.takeIf { p.musicUri != null }
         projectMusicSource = p.musicUri
         pendingEditorState = s.editor
@@ -1191,6 +1192,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         projectArtwork = null
         projectArtworkSource = null
         artworkUri = null
+        artworkName = null
         songId = null
         useDefaultTimelines = null
         pendingEditorState = null
@@ -1227,11 +1229,27 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** The project's name (the song title), artist and cover, from the Project details dialog. */
+    fun updateSongDetails(title: String, artist: String, picture: Uri?) {
+        loaded = loaded?.copy(title = title.trim().ifBlank { loaded?.title }, artist = artist.trim().ifBlank { null })
+        if (picture != artworkUri) {
+            artworkUri = picture
+            artworkName = picture?.let(projects::displayName)
+        }
+        saveProject()
+    }
+
+    /** The cover's file name, for the dialog. */
+    var artworkName by mutableStateOf<String?>(null); private set
+
     /** Called when the export page closes: its song details go into the project. */
     fun updateFromExport(title: String, artist: String, id: Int?, picture: Uri?, defaultTimelines: Boolean) {
         loaded = loaded?.copy(title = title.ifBlank { loaded?.title }, artist = artist.ifBlank { null })
         if (id != null) songId = id
-        artworkUri = picture
+        if (picture != artworkUri) {
+            artworkUri = picture
+            artworkName = picture?.let(projects::displayName)
+        }
         useDefaultTimelines = defaultTimelines
         saveProject()
     }

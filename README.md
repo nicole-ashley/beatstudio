@@ -77,8 +77,10 @@ sessions. The first page lists the projects (the last one first) under **Continu
 one to open it where you left it. Choose a **projects folder** once (any folder on the phone; each
 project is a folder inside it). **Open a project folder** opens a project kept somewhere else.
 
-In the editor, **Save > Save as project** makes a project of the open chart: a new folder named after
-the song, with a copy of the music. From then on it saves by itself every few seconds and when you
+In the editor, **Save > Save as project** asks for the song title (the project's name), the artist and
+a cover picture, then makes a project of the open chart: a new folder named after the title, with
+copies of the music and the cover. **Save > Project details** changes them later (the folder keeps
+its first name; the list shows the title). The export page uses them too. From then on it saves by itself every few seconds and when you
 leave the app (the bar under the transport says "saved"). **Save > Save as .chart file** still writes a
 Moonscraper chart for other tools.
 

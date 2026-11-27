@@ -33,6 +33,13 @@ import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
@@ -92,6 +99,22 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
         }
     }
     var showSaveMenu by remember { mutableStateOf(false) }
+    // The Project details dialog; creating = it makes the project when confirmed.
+    var detailsDialog by remember { mutableStateOf<Boolean?>(null) }
+    detailsDialog?.let { creating ->
+        ProjectDetailsDialog(
+            vm,
+            creating = creating,
+            onDismiss = { detailsDialog = null },
+            onConfirm = { title, artist, picture ->
+                detailsDialog = null
+                vm.updateSongDetails(title, artist, picture)
+                if (creating) {
+                    if (vm.hasProjectsFolder) vm.saveAsProject() else pickProjectsFolder.launch(null)
+                }
+            },
+        )
+    }
     val composeInput = remember(vm) {
         object : ComposeInput {
             override fun down(pointer: Long, laneX: Double, position: Double) = vm.recordDown(pointer, laneX)
@@ -206,12 +229,19 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
                                         vm.saveProject(force = true)
                                     },
                                 )
+                                DropdownMenuItem(
+                                    text = { Text("Project details (name, cover)") },
+                                    onClick = {
+                                        showSaveMenu = false
+                                        detailsDialog = false
+                                    },
+                                )
                             } else {
                                 DropdownMenuItem(
                                     text = { Text("Save as project") },
                                     onClick = {
                                         showSaveMenu = false
-                                        if (vm.hasProjectsFolder) vm.saveAsProject() else pickProjectsFolder.launch(null)
+                                        detailsDialog = true
                                     },
                                 )
                             }
@@ -691,3 +721,56 @@ internal fun BoxScope.WaveformLoading(vm: PlayerViewModel) {
 }
 
 private val RECORD_RED = Color(0xFFE53935)
+
+/**
+ * The song's name (which names the project and its folder), artist and cover. [creating]: shown
+ * by Save as project, which makes the project when confirmed.
+ */
+@Composable
+private fun ProjectDetailsDialog(
+    vm: PlayerViewModel,
+    creating: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: (title: String, artist: String, picture: Uri?) -> Unit,
+) {
+    val loaded = vm.loaded
+    var title by remember { mutableStateOf(loaded?.title?.takeUnless { it == "New chart" }.orEmpty()) }
+    var artist by remember { mutableStateOf(loaded?.artist.orEmpty()) }
+    var picture by remember { mutableStateOf(vm.artworkUri) }
+    var pictureName by remember { mutableStateOf(vm.artworkName) }
+    val context = LocalContext.current
+    val pickPicture = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            picture = uri
+            pictureName = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: "picture"
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (creating) "New project" else "Project details") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(title, { title = it }, label = { Text("Song title (the project's name)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(artist, { artist = it }, label = { Text("Artist") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(onClick = { pickPicture.launch(arrayOf("image/*")) }, modifier = Modifier.weight(1f)) {
+                        Text(pictureName?.let { "Cover: $it" } ?: "Choose a cover picture", maxLines = 1)
+                    }
+                    if (picture != null) TextButton(onClick = { picture = null; pictureName = null }) { Text("None") }
+                }
+                Text(
+                    if (creating) "The project folder is named after the title. The music and the cover are copied into it."
+                    else "The cover is copied into the project and used by the export.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        },
+        confirmButton = {
+            Button(onClick = { onConfirm(title, artist, picture) }, enabled = title.isNotBlank()) {
+                Text(if (creating) "Make project" else "Save")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
