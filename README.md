@@ -227,7 +227,8 @@ screen width.
 
 **Export to Beatstar** (on the first screen, or **Export** in the player) writes a mod song folder into
 `beatstar/songs` (pick that folder once; the app remembers it). The Beatstar and Beatclone mod builds
-read the same folder. The folder holds:
+read the same folder. The title, artist, song id, cover, difficulty and Deluxe come from the
+project (set them in **Project settings**); the export page only shows them. The folder holds:
 
 - `info.json`: title, artist, song id, difficulty, BPM, stage count, max score (the converter's rule),
   lane count, type (`Regular`, or `Promode` for a **Deluxe** chart; ticked by itself when the chart has
@@ -251,7 +252,7 @@ read the same folder. The folder holds:
   - a `.wem` made with Wwise (Vorbis Quality High), as for the converter site;
   - the `audio.bundle` of another song folder.
 - `artwork.bundle`: written from scratch (a Sprite and a 512 x 512 ETC1 Texture2D, byte for byte like the
-  site's) from any picture, cropped to a square. Without a picture, the cover shows the title and artist.
+  site's) from the project's cover, cropped to a square. Without a cover, the cover shows the title and artist.
 
 Wwise Vorbis cannot be encoded on the phone: Wwise's codebooks are fixed and no open encoder exists.
 

@@ -136,8 +136,8 @@ class MainActivity : ComponentActivity() {
                                 },
                             )
                             Page.Export -> ExportScreen(exportVm, chartFileName = vm.saveName, onSaveChart = vm::saveChart, chartNotice = vm.message, onBack = {
-                                // The song details typed there (title, artist, id, cover) go into the project.
-                                vm.updateFromExport(exportVm.title, exportVm.artist, exportVm.id, exportVm.picture, exportVm.useDefaultTimelines)
+                                // The export's default-tables choice goes into the project.
+                                vm.updateFromExport(exportVm.useDefaultTimelines)
                                 openChart(backTo = Page.Choose)
                             })
                         }

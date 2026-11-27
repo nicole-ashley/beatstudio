@@ -1294,14 +1294,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** The cover's file name, for Project settings. */
     var artworkName by mutableStateOf<String?>(null); private set
 
-    /** Called when the export page closes: its song details go into the project. */
-    fun updateFromExport(title: String, artist: String, id: Int?, picture: Uri?, defaultTimelines: Boolean) {
-        loaded = loaded?.copy(title = title.ifBlank { loaded?.title }, artist = artist.ifBlank { null })
-        if (id != null) songId = id
-        if (picture != artworkUri) {
-            artworkUri = picture
-            artworkName = picture?.let(projects::displayName)
-        }
+    /** Called when the export page closes: its default-tables choice goes into the project. */
+    fun updateFromExport(defaultTimelines: Boolean) {
         useDefaultTimelines = defaultTimelines
         saveProject()
     }
