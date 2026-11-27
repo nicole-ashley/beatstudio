@@ -14,6 +14,7 @@ import app.beatcomposer.core.moonscraper.ConversionOptions
 import app.beatcomposer.core.moonscraper.MoonscraperChart
 import app.beatcomposer.core.moonscraper.MoonscraperConverter
 import app.beatcomposer.core.moonscraper.RailMode
+import app.beatcomposer.core.play.TempoChange
 import org.json.JSONObject
 
 /** A chart ready to play, with what we know about its song. */
@@ -27,9 +28,17 @@ data class LoadedChart(
     val issues: List<ConversionIssue> = emptyList(),
     /** The song folder's audio.bundle, if any. Convert it with [SongLoader.prepareAudio]. */
     val audioBundle: Uri? = null,
-    /** Audio offset from a `.chart` file's `Offset`, in seconds. */
+    /**
+     * Audio offset in seconds: a `.chart` file's `Offset`, or 0 for a game song folder (its audio
+     * starts on beat 0). Null when the source does not say.
+     */
     val offsetSeconds: Double? = null,
-)
+    /** Tempo changes after beat 0 (from a `.chart`); the chart's beats follow them. */
+    val tempoChanges: List<TempoChange> = emptyList(),
+) {
+    /** True when the tempo page must find the tempo or the offset first. */
+    val needsTempo: Boolean get() = bpm == null || offsetSeconds == null
+}
 
 /** Song details from a mod song folder's info.json. */
 data class SongInfo(val title: String?, val artist: String?, val bpm: Double?, val difficulty: Int?)
@@ -59,11 +68,12 @@ class SongLoader(private val context: Context) {
             looksLikeMoonscraper(bytes) -> {
                 val text = bytes.decodeToString()
                 val parsed = MoonscraperChart.parse(text)
-                val result = MoonscraperConverter.convert(parsed, ConversionOptions(railMode = railMode))
+                val result = MoonscraperConverter.convert(parsed, ConversionOptions(railMode = railMode, keepTempoChanges = true))
                 LoadedChart(
                     chart = result.chart,
                     sourceName = name,
-                    bpm = result.bpm,
+                    bpm = result.bpm.takeIf { result.hasTempo },
+                    tempoChanges = result.tempoChanges,
                     title = parsed.song["Name"],
                     artist = parsed.song["Artist"],
                     issues = result.issues,
@@ -86,6 +96,8 @@ class SongLoader(private val context: Context) {
             audioBundle = dir.findFile("audio.bundle")?.uri,
             sourceName = dir.name ?: loaded.sourceName,
             bpm = info?.bpm ?: loaded.bpm,
+            // Game audio starts on beat 0, so a known BPM comes with a zero offset.
+            offsetSeconds = loaded.offsetSeconds ?: info?.bpm?.let { 0.0 },
             title = info?.title ?: loaded.title,
             artist = info?.artist ?: loaded.artist,
         )

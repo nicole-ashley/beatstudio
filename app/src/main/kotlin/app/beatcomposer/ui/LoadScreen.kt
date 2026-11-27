@@ -1,7 +1,10 @@
 package app.beatcomposer.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,106 +12,227 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import app.beatcomposer.core.model.Note
 import app.beatcomposer.core.moonscraper.RailMode
+import app.beatcomposer.player.LoadedChart
 import app.beatcomposer.player.PlayerViewModel
 
-@Composable
-fun LoadScreen(vm: PlayerViewModel, onStart: () -> Unit, onExport: () -> Unit) {
-    val pickChart = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::openChart) }
-    val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let(vm::openSongFolder) }
-    val pickInfo = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::openInfo) }
-    val pickAudio = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.openAudio(it) } }
+/** The guided load flow: what to open, then (for a chart file or a new chart) the music. */
+enum class LoadStep {
+    /** "What do you want to open?" */
+    Choose,
 
+    /** "Do you have the song's music?" after a chart file or a new chart. */
+    Music,
+
+    /** A song folder: waiting for its audio.bundle to be converted. */
+    Preparing,
+}
+
+@Composable
+fun LoadScreen(
+    vm: PlayerViewModel,
+    step: LoadStep,
+    /** A chart file opened or a new chart started: ask about the music. */
+    onAskMusic: () -> Unit,
+    /** A song folder opened: wait for its music, then continue. */
+    onFolderOpened: () -> Unit,
+    /** Go on to the tempo page (if the tempo is missing) or the editor. */
+    onContinue: () -> Unit,
+    /** Back to the first question. */
+    onBack: () -> Unit,
+) {
+    when (step) {
+        LoadStep.Choose -> ChooseStep(vm, onAskMusic, onFolderOpened, onContinue)
+        LoadStep.Music -> MusicStep(vm, onContinue, onBack)
+        LoadStep.Preparing -> PreparingStep(vm, onContinue, onBack)
+    }
+}
+
+@Composable
+private fun StepColumn(content: @Composable () -> Unit) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
+    ) { content() }
+}
+
+@Composable
+private fun ChooseStep(vm: PlayerViewModel, onAskMusic: () -> Unit, onFolderOpened: () -> Unit, onContinue: () -> Unit) {
+    val pickChart = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null && vm.openChart(uri)) onAskMusic()
+    }
+    val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null && vm.openSongFolder(uri)) onFolderOpened()
+    }
+
+    StepColumn {
         Text("Beat Composer", style = MaterialTheme.typography.headlineMedium)
-        Text("Load a chart (or start an empty one) and your song, then play it to test or record notes.", style = MaterialTheme.typography.bodyMedium)
+        Text("What do you want to open?", style = MaterialTheme.typography.titleLarge)
 
-        Text("1. Chart", style = MaterialTheme.typography.titleMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { pickChart.launch(arrayOf("*/*")) }) { Text("Open .chart or chart.bundle") }
-        }
-        OutlinedButton(onClick = { pickFolder.launch(null) }) { Text("Open a mod song folder") }
-        OutlinedButton(onClick = vm::newChart) { Text("New empty chart") }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Rails:", Modifier.padding(top = 6.dp))
-            FilterChip(selected = vm.railMode == RailMode.StartLane, onClick = { vm.changeRailMode(RailMode.StartLane) }, label = { Text("Current") })
-            FilterChip(selected = vm.railMode == RailMode.Legacy, onClick = { vm.changeRailMode(RailMode.Legacy) }, label = { Text("Legacy") })
+        Choice(
+            title = "Open a chart or chart.bundle",
+            detail = "A Moonscraper .chart file or a Beatstar chart.bundle. You pick the music next.",
+            primary = true,
+        ) { pickChart.launch(arrayOf("*/*")) }
+        Choice(
+            title = "Open a song folder",
+            detail = "A mod song folder with chart.bundle, info.json and audio.bundle: everything comes from the folder.",
+        ) { pickFolder.launch(null) }
+        Choice(
+            title = "New empty chart",
+            detail = "Start from nothing. You pick the music next, then find its tempo.",
+        ) {
+            vm.newChart()
+            onAskMusic()
         }
 
+        vm.error?.let { Text(it, color = Palette.miss) }
+
+        // After the editor's back button: the open chart is still here.
         vm.loaded?.let { loaded ->
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    val c = loaded.chart
-                    Text(loaded.title ?: loaded.sourceName, style = MaterialTheme.typography.titleMedium)
-                    loaded.artist?.let { Text(it) }
-                    Text(
-                        "${c.notes.size} notes: ${c.notes.count { it is Note.Tap }} taps, " +
-                            "${c.notes.count { it is Note.Hold }} holds, ${c.notes.count { it is Note.Rail }} rails, " +
-                            "${c.notes.count { it.swipe != null }} swipes",
-                    )
-                    Text("${c.sections.size} stages, ${c.speeds.size} speed and ${c.perfectSizes.size} perfect-size changes, ${c.effects.size} effects")
-                    loaded.issues.forEach { issue ->
-                        Text(
-                            (if (issue.isError) "Error" else "Warning") + (issue.tick?.let { " at tick $it" } ?: "") + ": " + issue.message,
-                            color = if (issue.isError) Palette.miss else Palette.great,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                }
+            TextButton(onClick = onContinue, enabled = vm.canStart) {
+                Text("Back to ${loaded.title ?: loaded.sourceName}")
             }
         }
+    }
+}
 
-        Text("2. Tempo", style = MaterialTheme.typography.titleMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(
-                value = vm.bpmText,
-                onValueChange = { vm.bpmText = it },
-                label = { Text("BPM") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                modifier = Modifier.weight(1f),
-            )
-            OutlinedButton(onClick = { pickInfo.launch(arrayOf("application/json", "*/*")) }, modifier = Modifier.padding(top = 8.dp)) {
-                Text("From info.json")
-            }
-        }
+/** One answer to the first question: a big tappable card. */
+@Composable
+private fun Choice(title: String, detail: String, primary: Boolean = false, onClick: () -> Unit) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(if (primary) Palette.accent.copy(alpha = 0.18f) else Palette.surface, RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(title, style = MaterialTheme.typography.titleMedium, color = if (primary) Palette.accent else Color.Unspecified)
+        Text(detail, style = MaterialTheme.typography.bodySmall)
+    }
+}
 
-        Text("3. Music (optional)", style = MaterialTheme.typography.titleMedium)
-        OutlinedButton(onClick = { pickAudio.launch(arrayOf("*/*")) }) {
+@Composable
+private fun MusicStep(vm: PlayerViewModel, onContinue: () -> Unit, onBack: () -> Unit) {
+    val pickAudio = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.openAudio(it) } }
+    BackHandler { onBack() }
+
+    StepColumn {
+        vm.loaded?.let { ChartSummary(vm, it) }
+
+        Text("Do you have the song's music?", style = MaterialTheme.typography.titleLarge)
+        Text(
+            "MP3, OGG, FLAC..., or Beatstar audio: an audio.bundle, a game cache __data file or a .wem " +
+                "(converted on the phone).",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Button(onClick = { pickAudio.launch(arrayOf("*/*")) }, enabled = !vm.audioConverting, modifier = Modifier.fillMaxWidth()) {
             Text(
                 when {
                     vm.audioConverting -> "Converting ${vm.audioName ?: "audio"}..."
-                    vm.audioName != null -> vm.audioName!!
+                    vm.audioName != null -> "Music: ${vm.audioName} (change)"
                     else -> "Choose an audio file"
                 },
             )
         }
-        Text(
-            "MP3, OGG, FLAC..., or Beatstar audio: an audio.bundle, a game cache __data file or a .wem " +
-                "(converted on the phone). Without audio, the metronome helps you follow the beat.",
-            style = MaterialTheme.typography.bodySmall,
-        )
-
         vm.error?.let { Text(it, color = Palette.miss) }
 
-        Button(onClick = onStart, enabled = vm.canStart, modifier = Modifier.fillMaxWidth()) { Text("Load") }
-        OutlinedButton(onClick = onExport, enabled = vm.canStart, modifier = Modifier.fillMaxWidth()) { Text("Export to Beatstar") }
+        Text(
+            if (vm.needsTempo) "Next: find the song's tempo, so the beat grid lines up with the music."
+            else "Next: the editor.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Button(onClick = onContinue, enabled = vm.canStart && vm.audioName != null, modifier = Modifier.fillMaxWidth()) {
+            Text("Continue")
+        }
+        OutlinedButton(
+            onClick = {
+                vm.skipAudio()
+                onContinue()
+            },
+            enabled = vm.canStart,
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("Continue without music") }
+        Text("Without music, the metronome helps you follow the beat.", style = MaterialTheme.typography.bodySmall)
+        TextButton(onClick = onBack) { Text("Back") }
+    }
+}
+
+@Composable
+private fun PreparingStep(vm: PlayerViewModel, onContinue: () -> Unit, onBack: () -> Unit) {
+    BackHandler { onBack() }
+    StepColumn {
+        vm.loaded?.let { ChartSummary(vm, it) }
+        if (vm.audioConverting) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                CircularProgressIndicator()
+                Text("Preparing the music...")
+            }
+        } else {
+            // Only shown when the folder's audio could not be read (otherwise this step moves on by itself).
+            vm.error?.let { Text(it, color = Palette.miss) }
+            Button(onClick = onContinue, enabled = vm.canStart, modifier = Modifier.fillMaxWidth()) { Text("Continue") }
+        }
+        TextButton(onClick = onBack) { Text("Back") }
+    }
+}
+
+/** What was opened: counts, conversion warnings, and the rail reading for .chart files. */
+@Composable
+private fun ChartSummary(vm: PlayerViewModel, loaded: LoadedChart) {
+    val c = loaded.chart
+    if (c.notes.isEmpty() && loaded.issues.isEmpty()) return
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(loaded.title ?: loaded.sourceName, style = MaterialTheme.typography.titleMedium)
+            loaded.artist?.let { Text(it) }
+            Text(
+                "${c.notes.size} notes: ${c.notes.count { it is Note.Tap }} taps, " +
+                    "${c.notes.count { it is Note.Hold }} holds, ${c.notes.count { it is Note.Rail }} rails, " +
+                    "${c.notes.count { it.swipe != null }} swipes",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Text(
+                "${c.sections.size} stages, ${c.speeds.size} speed and ${c.perfectSizes.size} perfect-size changes, ${c.effects.size} effects",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            if (loaded.bpm != null) {
+                Text(
+                    "Tempo: ${vm.bpmText} BPM" + if (loaded.tempoChanges.isNotEmpty()) " + ${loaded.tempoChanges.size} tempo changes" else "",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            loaded.issues.forEach { issue ->
+                Text(
+                    (if (issue.isError) "Error" else "Warning") + (issue.tick?.let { " at tick $it" } ?: "") + ": " + issue.message,
+                    color = if (issue.isError) Palette.miss else Palette.great,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            if (loaded.sourceName.endsWith(".chart")) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Rails:", style = MaterialTheme.typography.bodySmall)
+                    FilterChip(selected = vm.railMode == RailMode.StartLane, onClick = { vm.changeRailMode(RailMode.StartLane) }, label = { Text("Current") })
+                    FilterChip(selected = vm.railMode == RailMode.Legacy, onClick = { vm.changeRailMode(RailMode.Legacy) }, label = { Text("Legacy") })
+                }
+            }
+        }
     }
 }

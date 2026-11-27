@@ -29,6 +29,7 @@ import app.beatcomposer.core.compose.EditView
 import app.beatcomposer.core.compose.MarkerKind
 import app.beatcomposer.core.compose.TapRecorder
 import app.beatcomposer.core.compose.TapTempo
+import app.beatcomposer.core.compose.TempoEdits
 import app.beatcomposer.core.compose.TempoEstimate
 import app.beatcomposer.core.model.Note
 import app.beatcomposer.core.model.NotePoint
@@ -43,6 +44,7 @@ import app.beatcomposer.core.play.Judgement
 import app.beatcomposer.core.play.PlaySession
 import app.beatcomposer.core.play.Playfield
 import app.beatcomposer.core.play.SongTiming
+import app.beatcomposer.core.play.TempoChange
 import app.beatcomposer.export.ExportInput
 
 /** Edit: the manual editor, and playing there only listens. Test: judged play, as in the game. Record: live recording. */
@@ -62,7 +64,20 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     var audioSourceUri by mutableStateOf<Uri?>(null); private set
     /** True while Beatstar audio is being converted. */
     var audioConverting by mutableStateOf(false); private set
+    /** The first BPM, as text. */
     var bpmText by mutableStateOf("")
+        private set
+    /** Tempo changes after beat 0; chart beats follow them (they are flattened for the game). */
+    var tempoChanges by mutableStateOf<List<TempoChange>>(emptyList()); private set
+    /**
+     * True when the chart came without a tempo or an offset (a new chart, a chart.bundle alone):
+     * the tempo page opens first, and [bpmText] is only a placeholder until it is set.
+     */
+    var needsTempo by mutableStateOf(false); private set
+    /** On the tempo page: tempo edits move notes with their song time instead of their beat. */
+    var notesKeepTime by mutableStateOf(false)
+    /** The tempo page is open: playing in edit mode does not jump back on pause. */
+    private var onTempoPage = false
     var railMode by mutableStateOf(RailMode.StartLane)
     var error by mutableStateOf<String?>(null)
 
@@ -134,29 +149,49 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     val bpm: Double? get() = bpmText.replace(',', '.').toDoubleOrNull()?.takeIf { it > 0 }
     val canStart: Boolean get() = loaded != null && bpm != null && !audioConverting
 
-    fun openChart(uri: Uri) = guard {
+    /** The tempo map: first BPM, offset and tempo changes (null without a BPM). */
+    val timing: SongTiming? get() = bpm?.let { SongTiming(it, audioOffsetMs / 1000.0, tempoChanges) }
+
+    /** Opens a chart file; true when it loaded. */
+    fun openChart(uri: Uri): Boolean = guard {
         lastChartUri = uri
+        clearAudio()
         applyLoaded(loader.loadChart(uri, railMode))
     }
 
-    fun openSongFolder(uri: Uri) = guard {
+    /** Opens a mod song folder and starts converting its audio.bundle; true when the chart loaded. */
+    fun openSongFolder(uri: Uri): Boolean = guard {
         val song = loader.loadSongFolder(uri)
+        clearAudio()
         applyLoaded(song)
         song.audioBundle?.let { openAudio(it, name = "audio.bundle") }
     }
 
+    /** Reads the BPM (and title, artist) from a song's info.json. Game audio starts on beat 0. */
     fun openInfo(uri: Uri) = guard {
         val info = loader.loadInfo(uri)
-        info.bpm?.let { bpmText = formatBpm(it) }
         loaded = loaded?.copy(title = info.title ?: loaded?.title, artist = info.artist ?: loaded?.artist)
+        info.bpm?.let { setTiming(SongTiming(it, 0.0), notesKeepTime = false) }
     }
 
-    /** Starts a new, empty chart. Set the BPM and the music, then record. */
+    /** Starts a new, empty chart. The tempo page comes next. */
     fun newChart() {
         lastChartUri = null
+        clearAudio()
         applyLoaded(LoadedChart(ChartDraft.empty(), "New chart", bpm = null, title = "New chart"))
-        // A placeholder so the player opens; find the real tempo with tap tempo.
-        if (bpm == null) bpmText = "120"
+    }
+
+    private fun clearAudio() {
+        waveformJob?.cancel()
+        waveform = null
+        audioUri = null
+        audioName = null
+        audioSourceUri = null
+    }
+
+    /** The music question was answered with "no music": the metronome is the guide. */
+    fun skipAudio() {
+        clearAudio()
     }
 
     fun openAudio(uri: Uri, name: String = loader.displayName(uri)) {
@@ -197,23 +232,31 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun changeRailMode(newMode: RailMode) {
         railMode = newMode
-        lastChartUri?.let { uri -> if (loaded?.sourceName?.endsWith(".chart") == true) openChart(uri) }
+        // Reload a .chart with the new rail reading; the music already picked stays.
+        lastChartUri?.let { uri -> if (loaded?.sourceName?.endsWith(".chart") == true) guard { applyLoaded(loader.loadChart(uri, newMode)) } }
     }
 
     private fun applyLoaded(chart: LoadedChart) {
         loaded = chart
-        chart.bpm?.let { bpmText = formatBpm(it) }
-        chart.offsetSeconds?.let { audioOffsetMs = (it * 1000).toInt() }
+        needsTempo = chart.needsTempo
+        // Without a tempo, a placeholder lets the player (and the tempo page) open.
+        bpmText = formatBpm(chart.bpm ?: PLACEHOLDER_BPM)
+        audioOffsetMs = Math.round((chart.offsetSeconds ?: 0.0) * 1000).toInt()
+        tempoChanges = chart.tempoChanges
+        notesKeepTime = false
+        resetTempoTaps()
         error = null
     }
 
     private fun formatBpm(v: Double) = if (v % 1.0 == 0.0) v.toLong().toString() else v.toString()
 
-    private inline fun guard(block: () -> Unit) {
-        try {
+    private inline fun guard(block: () -> Unit): Boolean {
+        return try {
             block()
+            true
         } catch (e: Exception) {
             error = e.message ?: e.toString()
+            false
         }
     }
 
@@ -221,9 +264,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun startPlayer() {
         val chart = loaded?.chart ?: return
-        val bpm = bpm ?: return
+        val timing = timing ?: return
         stopPlayer()
-        val timing = SongTiming(bpm, audioOffsetMs / 1000.0)
         draft = ChartDraft(chart)
         recorder = TapRecorder(timing, snap, tapLatencyMs / 1000.0)
         audioDurationSeconds = null
@@ -317,7 +359,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         if (pendingSeek) seekTo(songSeconds)
         editor?.cancel()
         // In edit mode, playing is listening from here: pause comes back.
-        if (mode == PlayMode.Edit) previewStart = songSeconds
+        if (mode == PlayMode.Edit && !onTempoPage) previewStart = songSeconds
         player?.play()
         clock.start()
         isPlaying = true
@@ -387,21 +429,39 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         playfield?.approachSecondsPerUnit = value
     }
 
+    /** Moves beat 0 against the music. Notes move with the grid (they keep their beats). */
     fun changeAudioOffset(ms: Int) {
-        val pf = playfield ?: run { audioOffsetMs = ms; return }
-        retime(pf.timing.bpm, ms)
+        val t = timing ?: run { audioOffsetMs = ms; return }
+        setTiming(t.copy(offsetSeconds = ms / 1000.0), notesKeepTime = false)
     }
 
-    /** Changes the tempo and offset of the open chart. Notes keep their beats. */
-    private fun retime(bpm: Double, offsetMs: Int) {
-        audioOffsetMs = offsetMs
-        bpmText = formatBpm(bpm)
+    /**
+     * Sets the tempo map of the open chart. With [notesKeepTime], notes (and stages, markers)
+     * keep their song time, for notes placed against the music before the tempo was right;
+     * otherwise they keep their beats and move with the grid.
+     */
+    private fun setTiming(new: SongTiming, notesKeepTime: Boolean) {
+        val old = playfield?.timing ?: timing
+        bpmText = formatBpm(new.bpm)
+        audioOffsetMs = Math.round(new.offsetSeconds * 1000).toInt()
+        tempoChanges = new.changes
+        if (notesKeepTime && old != null) {
+            val map = { beat: Double -> new.beatAt(old.secondsAt(beat)) }
+            val d = draft
+            if (d != null) {
+                d.remapBeats(map)
+            } else {
+                loaded = loaded?.let { it.copy(chart = it.chart.mapBeats(map)) }
+            }
+        }
         val pf = playfield ?: return
-        val timing = SongTiming(bpm, offsetMs / 1000.0)
-        recorder?.timing = timing
-        playfield = Playfield(pf.chart, timing, scrollScale)
-        session = PlaySession(pf.chart, timing)
-        cues = Cues(pf.chart, timing)
+        recorder?.timing = new
+        editor?.clearSelection()
+        playfield = Playfield(pf.chart, new, viewScale)
+        rebuildChart() // the chart from the draft, with stages from the song length at the new tempo
+        val chart = playfield!!.chart
+        session = PlaySession(chart, new)
+        cues = Cues(chart, new)
         lastEventCount = 0
     }
 
@@ -422,7 +482,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         lastFrameSeconds = t
         val pf = playfield
         pf?.approachSecondsPerUnit = viewScale
-        if (isPlaying && pf != null && player == null && mode != PlayMode.Record && t > pf.lengthSeconds + 2) pause()
+        if (isPlaying && pf != null && player == null && mode != PlayMode.Record && !onTempoPage && t > pf.lengthSeconds + 2) pause()
         frame++
     }
 
@@ -480,27 +540,78 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         tempoTapCount = 0
     }
 
+    /** The tempo segment playing now (0 is the first tempo, from beat 0). */
+    val tempoSegmentIndex: Int
+        get() = (playfield?.timing ?: timing)?.segmentIndexAt(songSeconds) ?: 0
+
     /**
-     * Uses the tap tempo result as the chart's BPM and audio offset. The offset is the tap phase
-     * for the rounded BPM, so the grid lines up with the music where the taps were made.
+     * Uses the tap tempo result for the tempo playing now. For the first tempo it sets the BPM
+     * and the audio offset (the tap phase for the rounded BPM, so the grid lines up where the
+     * taps were made). After a tempo change it sets that part's BPM; it starts at the change.
      */
     fun applyTempoEstimate() {
         val e = tempoEstimate ?: return
+        val t = playfield?.timing ?: return
         val bpm = TapTempo.roundBpm(e.bpm)
-        val offsetMs = Math.round(tapTempo.offsetFor(bpm) * 1000).toInt()
-        // Notes already recorded were placed against the music: keep their song time.
-        val old = playfield?.timing
-        val d = draft
-        if (old != null && d != null) {
-            val new = SongTiming(bpm, offsetMs / 1000.0)
-            d.remapBeats { beat -> new.beatAt(old.secondsAt(beat)) }
-            playfield = Playfield(d.toChart(songBeats()), old, scrollScale)
-            editVersion++
+        val index = tempoSegmentIndex
+        val new = if (index == 0) {
+            TempoEdits.setBpm(t, 0, bpm, offsetSeconds = Math.round(tapTempo.offsetFor(bpm) * 1000) / 1000.0)
+        } else {
+            TempoEdits.setBpm(t, index, bpm)
         }
-        editor?.clearSelection()
-        retime(bpm, offsetMs)
+        setTiming(new, notesKeepTime)
         resetTempoTaps()
-        message = "BPM set to $bpmText"
+        message = "BPM set to ${formatBpm(bpm)}"
+    }
+
+    /** Sets the BPM of the tempo playing now, typed or nudged. */
+    fun setSegmentBpm(index: Int, bpm: Double) {
+        val t = playfield?.timing ?: return
+        if (bpm !in 10.0..1000.0 || index !in t.segments.indices) return
+        setTiming(TempoEdits.setBpm(t, index, Math.round(bpm * 1000) / 1000.0), notesKeepTime)
+    }
+
+    /** Adds a tempo change on the beat nearest to the current position. */
+    fun addTempoChange() {
+        val t = playfield?.timing ?: return
+        val new = TempoEdits.addChange(t, songSeconds)
+        if (new == t) {
+            message = "There is already a tempo change on this beat"
+            return
+        }
+        // The new part starts with the same tempo, so nothing moves yet.
+        setTiming(new, notesKeepTime = false)
+        message = "Tempo change added. Tap or type its BPM"
+    }
+
+    fun removeTempoChange(index: Int) {
+        val t = playfield?.timing ?: return
+        if (index !in 1 until t.segments.size) return
+        setTiming(TempoEdits.removeChange(t, index), notesKeepTime)
+    }
+
+    fun moveTempoChange(index: Int, beats: Int) {
+        val t = playfield?.timing ?: return
+        if (index !in 1 until t.segments.size) return
+        val new = TempoEdits.moveChange(t, index, beats)
+        if (new != t) setTiming(new, notesKeepTime)
+    }
+
+    /** Called when the tempo page opens (from the load flow or the settings) and closes. */
+    fun enterTempoPage() {
+        if (isPlaying) pause()
+        selectMode(PlayMode.Edit)
+        editor?.cancel()
+        onTempoPage = true
+        resetTempoTaps()
+    }
+
+    /** [confirmed]: the tempo page was finished (Continue / Done), not left with Back. */
+    fun leaveTempoPage(confirmed: Boolean) {
+        if (isPlaying) pause()
+        onTempoPage = false
+        if (confirmed) needsTempo = false
+        resetTempoTaps()
     }
 
     fun changeSnap(value: BeatSnap) {
@@ -639,12 +750,13 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** Writes the current chart as a Moonscraper .chart file. */
     fun saveChart(uri: Uri) {
         val d = draft ?: return
-        val bpm = playfield?.timing?.bpm ?: return
+        val timing = playfield?.timing ?: return
         val chart = d.toChart(songBeats())
         val text = MoonscraperWriter.write(
             chart,
-            bpm,
-            SongMeta(name = loaded?.title, artist = loaded?.artist, offsetSeconds = audioOffsetMs / 1000.0),
+            timing.bpm,
+            SongMeta(name = loaded?.title, artist = loaded?.artist, offsetSeconds = timing.offsetSeconds),
+            tempoChanges = timing.changes,
         )
         viewModelScope.launch {
             try {
@@ -663,11 +775,19 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** What the Beatstar export needs, or null without a chart or BPM. Call after [stopPlayer]. */
+    /**
+     * What the Beatstar export needs, or null without a chart or BPM. Call after [stopPlayer].
+     * The game has one BPM per song, so tempo changes are flattened to the first BPM here.
+     */
     fun exportInput(): ExportInput? {
         val l = loaded ?: return null
-        val b = bpm ?: return null
-        return ExportInput(l.chart, b, audioOffsetMs / 1000.0, l.title, l.artist, audioSourceUri, audioName)
+        val t = timing ?: return null
+        return ExportInput(t.flatten(l.chart), t.bpm, t.offsetSeconds, l.title, l.artist, audioSourceUri, audioName)
+    }
+
+    companion object {
+        /** Used until the tempo page sets the real tempo. */
+        const val PLACEHOLDER_BPM = 120.0
     }
 
     override fun onCleared() {

@@ -7,9 +7,6 @@ import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.horizontalScroll
@@ -77,7 +74,7 @@ import app.beatcomposer.player.PlayerViewModel
 import kotlin.math.roundToInt
 
 @Composable
-fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit) {
+fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, onOpenTempo: () -> Unit) {
     val playfield = vm.playfield ?: return
     var showSettings by remember { mutableStateOf(false) }
     val saveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
@@ -186,7 +183,10 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit) 
                     TextButton(onClick = onExport) { Text("Export") }
                     TextButton(onClick = { showSettings = !showSettings }) { Text(if (showSettings) "Close" else "Settings") }
                 }
-                if (showSettings) SettingsPanel(vm)
+                if (showSettings) SettingsPanel(vm, onOpenTempo = {
+                    showSettings = false
+                    onOpenTempo()
+                })
             }
 
             // The open part of the track: touches go through to it.
@@ -513,42 +513,21 @@ private fun MarkerControls(vm: PlayerViewModel, chart: BeatstarChart, marker: Ma
 }
 
 @Composable
-private fun SettingsPanel(vm: PlayerViewModel) {
+private fun SettingsPanel(vm: PlayerViewModel, onOpenTempo: () -> Unit) {
     Column(
         Modifier.fillMaxWidth().heightIn(max = 380.dp).background(Palette.surface.copy(alpha = 0.5f)).verticalScroll(rememberScrollState()).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("Tempo: ${vm.bpmText} BPM. Tap tempo: tap on the beat while the music plays", style = MaterialTheme.typography.labelLarge)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            // Counts on touch down: a normal button clicks on release, which is late and uneven.
-            Box(
-                Modifier
-                    .size(width = 88.dp, height = 44.dp)
-                    .background(Palette.accent, RoundedCornerShape(22.dp))
-                    .pointerInput(Unit) {
-                        awaitEachGesture {
-                            awaitFirstDown()
-                            vm.tempoTap()
-                        }
-                    },
-                contentAlignment = Alignment.Center,
-            ) { Text("Tap", color = Palette.background, style = MaterialTheme.typography.labelLarge) }
-            val estimate = vm.tempoEstimate
+        // Tempo, offset, tap tempo and tempo changes have their own page.
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                when {
-                    // Drift over 3 minutes tells whether the BPM is precise enough for a whole song.
-                    estimate != null -> "%.2f ± %.2f BPM, drift %d ms over 3 min (%d taps)".format(
-                        estimate.bpm, estimate.bpmError, Math.round(estimate.driftSeconds(180.0) * 1000), estimate.tapCount,
-                    )
-                    vm.tempoTapCount > 0 -> "${vm.tempoTapCount} taps, keep going"
-                    else -> "At least 4 taps"
-                },
-                style = MaterialTheme.typography.bodySmall,
+                "Tempo: ${vm.bpmText} BPM" +
+                    (if (vm.tempoChanges.isNotEmpty()) " + ${vm.tempoChanges.size} changes" else "") +
+                    ", offset ${vm.audioOffsetMs} ms",
+                style = MaterialTheme.typography.labelLarge,
                 modifier = Modifier.weight(1f),
             )
-            TextButton(onClick = vm::applyTempoEstimate, enabled = estimate != null) { Text("Apply") }
-            TextButton(onClick = vm::resetTempoTaps, enabled = vm.tempoTapCount > 0) { Text("Reset") }
+            TextButton(onClick = onOpenTempo) { Text("Tempo page") }
         }
-        Text("Keep tapping until the drift is small (under 30 ms). Apply sets the BPM and the audio offset. Notes already recorded stay where they are in the song.", style = MaterialTheme.typography.bodySmall)
         Text("Music speed", style = MaterialTheme.typography.labelLarge)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             for (r in listOf(0.5, 0.75, 1.0)) {
@@ -577,17 +556,6 @@ private fun SettingsPanel(vm: PlayerViewModel) {
             FilterChip(selected = vm.metronome, onClick = { vm.metronome = !vm.metronome }, label = { Text("Metronome") })
             FilterChip(selected = vm.hitSounds, onClick = { vm.hitSounds = !vm.hitSounds }, label = { Text("Hit sounds") })
         }
-        Text("Audio offset: ${vm.audioOffsetMs} ms (positive if the notes come too early)", style = MaterialTheme.typography.labelLarge)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { vm.changeAudioOffset(vm.audioOffsetMs - 10) }) { Text("−10") }
-            Slider(
-                value = vm.audioOffsetMs.toFloat(),
-                onValueChange = { vm.changeAudioOffset(it.roundToInt()) },
-                valueRange = -500f..500f,
-                modifier = Modifier.weight(1f),
-            )
-            TextButton(onClick = { vm.changeAudioOffset(vm.audioOffsetMs + 10) }) { Text("+10") }
-        }
         Text("Scroll time: ${"%.1f".format(vm.scrollScale)} s at speed 1.0", style = MaterialTheme.typography.labelLarge)
         Slider(
             value = vm.scrollScale.toFloat(),
@@ -605,10 +573,11 @@ private fun formatTime(seconds: Double): String {
 
 /**
  * The song's loudness drawn behind the scrub bar, one thin bar per few pixels, so loud and
- * quiet parts are easy to find. [lengthSeconds] is the slider's full range.
+ * quiet parts are easy to find. [lengthSeconds] is the slider's full range; [markers] (song
+ * times, such as tempo changes) are drawn as orange lines.
  */
 @Composable
-private fun WaveformBackdrop(waveform: Waveform, lengthSeconds: Double, modifier: Modifier = Modifier) {
+internal fun WaveformBackdrop(waveform: Waveform, lengthSeconds: Double, modifier: Modifier = Modifier, markers: List<Double> = emptyList()) {
     Canvas(modifier.padding(horizontal = 10.dp)) { // the slider's track starts half a thumb in
         val step = 3.dp.toPx()
         val barWidth = 2.dp.toPx()
@@ -628,6 +597,11 @@ private fun WaveformBackdrop(waveform: Waveform, lengthSeconds: Double, modifier
                 )
             }
             x += step
+        }
+        // Tempo changes.
+        for (m in markers) {
+            val mx = (m / lengthSeconds * size.width).toFloat()
+            if (mx in 0f..size.width) drawLine(Palette.swipe, Offset(mx, 0f), Offset(mx, size.height), strokeWidth = 2.dp.toPx())
         }
     }
 }
