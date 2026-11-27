@@ -17,8 +17,8 @@ class ClickPlayer {
 
     private val sampleRate = 44100
     private val pools: Map<Sound, List<AudioTrack>> = mapOf(
-        Sound.Tick to List(3) { track(tone(1500.0, 0.03, 0.35)) },
-        Sound.Accent to List(3) { track(tone(2200.0, 0.04, 0.5)) },
+        Sound.Tick to List(3) { track(tone(1500.0, 0.04, 0.8)) },
+        Sound.Accent to List(3) { track(tone(2200.0, 0.05, 1.0)) },
         Sound.Hit to List(4) { track(tone(880.0, 0.06, 0.45, noise = 0.25)) },
     )
     private val next = HashMap<Sound, Int>()
