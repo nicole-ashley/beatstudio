@@ -73,6 +73,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.unit.dp
 import app.beatcomposer.core.compose.BeatSnap
 import app.beatcomposer.core.compose.EditTool
+import app.beatcomposer.core.compose.NoteSuggest
 import app.beatcomposer.core.compose.Marker
 import app.beatcomposer.core.compose.MarkerKind
 import app.beatcomposer.core.compose.effectsOf
@@ -176,6 +177,8 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
             waveform = if (editMode) vm.waveform else null,
             previewNotes = if (live) vm.previewNotes() else emptyList(),
             editor = if (editing) vm.editor else null,
+            issues = if (editMode && vm.editVersion >= 0) vm.issues else emptyList(),
+            ghostNotes = if (editing && vm.editTool == EditTool.Suggest && vm.editVersion >= 0) vm.editor?.suggestions.orEmpty() else emptyList(),
             editInput = when {
                 editing -> editInput
                 !vm.isPlaying -> scrollInput
@@ -276,16 +279,19 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
                 Modifier.fillMaxWidth().background(PANEL).blockTouches().onSizeChanged { bottomInset = it.height.toFloat() },
             ) {
                 if ((recording || editMode) && vm.editVersion >= 0) {
+                    // The selected note's problem, if it has one, replaces the tool's hint.
+                    val selectedIssue = vm.editor?.selected?.takeIf { editing }?.let { vm.issuesOf(it).firstOrNull()?.message }
                     Text(
                         when {
                             live -> "Tap, hold, slide or swipe along the music"
                             recording && vm.isPlaying -> "Listening: press the red button to record"
                             recording -> "Press the red button to record, or play to listen"
                             vm.isPlaying -> "Listening: pause to go back"
-                            else -> editHint(vm.editTool)
+                            else -> selectedIssue ?: editHint(vm.editTool)
                         },
                         Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                         style = MaterialTheme.typography.bodySmall,
+                        color = if (selectedIssue != null && editing) Palette.miss else Color.Unspecified,
                         maxLines = 2,
                     )
                 }
@@ -343,6 +349,13 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
                             color = if (vm.projectError != null) Palette.miss else Color.Unspecified,
                             modifier = Modifier.weight(1f),
                         )
+                        if (editMode && vm.issues.isNotEmpty()) {
+                            // Jumps to the next problem and says what it is.
+                            val n = vm.issues.size
+                            TextButton(onClick = vm::nextIssue) {
+                                Text("⚠ $n issue" + if (n == 1) "" else "s", color = Palette.miss, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
                         Text("Snap ${vm.snap.label}", style = MaterialTheme.typography.bodySmall)
                     }
                     // Fixed height, so the hit line never moves when the controls change.
@@ -364,6 +377,7 @@ private fun editHint(tool: EditTool): String = when (tool) {
     EditTool.Rail -> "Tap each point of the rail, then Done"
     EditTool.Mark -> "Tap a line to edit it, or an empty spot to add a stage end, speed, perfect or effect"
     EditTool.Erase -> "Tap a note to delete it"
+    EditTool.Suggest -> "Ghost notes are on strong hits of the music: tap one to add it"
 }
 
 private val Swipe.arrow: String
@@ -451,6 +465,7 @@ private fun EditorControls(vm: PlayerViewModel, enabled: Boolean) {
             Segment("Cancel", onClick = vm::cancelMarker)
         }
         vm.editTool == EditTool.Mark && marker != null -> MarkerControls(vm, chart, marker)
+        vm.editTool == EditTool.Suggest -> SuggestControls(vm)
         editor.multiSelect && editor.selection.isNotEmpty() -> {
             val size = editor.selection.map { it.size }.distinct().singleOrNull()
             Row(Modifier.fillMaxWidth()) {
@@ -498,6 +513,24 @@ private fun EditorControls(vm: PlayerViewModel, enabled: Boolean) {
             )
             Segment("Paste", onClick = vm::paste)
         }
+    }
+}
+
+/** The suggest tool: how many hits become ghost notes, and accepting them by stage or all at once. */
+@Composable
+private fun SuggestControls(vm: PlayerViewModel) {
+    val editor = vm.editor ?: return
+    // Reading songSeconds refreshes the count when the track scrolls to another stage.
+    val inStage = if (vm.songSeconds >= 0) vm.suggestionsInStage() else 0
+    val total = editor.suggestions.size
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        for (s in NoteSuggest.Sensitivity.entries) {
+            Segment(s.name, selected = vm.suggestSensitivity == s) { vm.changeSuggestSensitivity(s) }
+        }
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Segment("Add $inStage in stage", enabled = inStage > 0, onClick = vm::acceptStageSuggestions)
+        Segment("Add all $total", enabled = total > 0, onClick = vm::acceptAllSuggestions)
     }
 }
 

@@ -43,6 +43,9 @@ import app.beatcomposer.core.moonscraper.SongMeta
 import app.beatcomposer.core.play.Cues
 import app.beatcomposer.core.audio.BeatAlign
 import app.beatcomposer.core.audio.Waveform
+import app.beatcomposer.core.compose.ChartCheck
+import app.beatcomposer.core.compose.ChartIssue
+import app.beatcomposer.core.compose.NoteSuggest
 import app.beatcomposer.core.play.Judgement
 import app.beatcomposer.core.model.Difficulty
 import app.beatcomposer.core.model.BeatstarChart
@@ -139,6 +142,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** Manual editing while paused in record mode. Not Compose state: read [editVersion] to refresh. */
     var editor: ChartEditor? = null; private set
     var editTool by mutableStateOf(EditTool.Select); private set
+    /** Problems in the chart (see [ChartCheck]), checked again after every change. */
+    var issues by mutableStateOf<List<ChartIssue>>(emptyList()); private set
+    /** How many hits of the music the suggest tool turns into ghost notes. */
+    var suggestSensitivity by mutableStateOf(NoteSuggest.Sensitivity.Normal); private set
     /** Seconds on screen at speed 1.0 in the editor; pinch to change it. Separate from [scrollScale]. */
     var editScale by mutableDoubleStateOf(2.4); private set
     /** While edit mode plays: where it started, to go back there on pause. */
@@ -274,6 +281,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val job = viewModelScope.launch {
             try {
                 waveform = withContext(Dispatchers.Default) { WaveformReader.read(getApplication<Application>(), uri) }
+                refreshSuggestions()
                 if (loaded?.offsetBakedIn == true && !needsTempo) recoverBakedOffset()
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -359,6 +367,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         songSeconds = 0.0
         pendingEditorState?.let(::applyEditorState)
         pendingEditorState = null
+        refreshChecks()
+        refreshSuggestions()
     }
 
     /**
@@ -385,6 +395,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             e.cancel()
             rebuildChart()
         }
+        refreshChecks()
+        refreshSuggestions()
         restartJudging()
     }
 
@@ -395,6 +407,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         deluxe = value
         recorder?.deluxe = value
         if (!value && editTool == EditTool.Rail) selectTool(EditTool.Select)
+        refreshChecks()
     }
 
     /**
@@ -663,8 +676,55 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         editor?.songBeats = songBeats()
         playfield = Playfield(chart, pf.timing, viewScale)
         cues = Cues(chart, pf.timing)
+        refreshChecks()
+        refreshSuggestions()
         editVersion++
     }
+
+    /** Checks the chart again (see [issues]). */
+    private fun refreshChecks() {
+        val pf = playfield
+        issues = if (pf == null) emptyList() else ChartCheck.check(pf.chart, pf.timing, songDifficulty, deluxe)
+    }
+
+    /** Moves to the next issue after the hit line (or the first one) and shows what it is. */
+    fun nextIssue() {
+        val pf = playfield ?: return
+        val list = issues
+        if (list.isEmpty()) return
+        val next = list.firstOrNull { pf.timing.secondsAt(it.beat) > songSeconds + 0.01 } ?: list.first()
+        seekTo(pf.timing.secondsAt(next.beat))
+        message = next.message
+    }
+
+    /** The issues of [note], for the hint when it is selected. */
+    fun issuesOf(note: Note): List<ChartIssue> = issues.filter { it.note == note }
+
+    // --- note suggestions ---
+
+    /** With the suggest tool: finds the ghost notes again for the chart as it is now. */
+    private fun refreshSuggestions() {
+        val e = editor ?: return
+        if (editTool != EditTool.Suggest) return
+        val d = draft ?: return
+        val pf = playfield ?: return
+        val w = waveform
+        e.suggestions = if (w == null) emptyList() else NoteSuggest.suggest(
+            w, pf.timing, d.notes, snap, songDifficulty, suggestSensitivity,
+        )
+    }
+
+    fun changeSuggestSensitivity(value: NoteSuggest.Sensitivity) {
+        suggestSensitivity = value
+        refreshSuggestions()
+        editVersion++
+    }
+
+    /** Ghost notes in the stage at the hit line. */
+    fun suggestionsInStage(): Int = editor?.suggestionsInStage(editView)?.size ?: 0
+
+    fun acceptStageSuggestions() = edit { it.acceptSuggestionsInStage(editView) }
+    fun acceptAllSuggestions() = edit { it.acceptAllSuggestions() }
 
     /** One tap tempo tap, on the beat of the music. Starts the music if it is paused. */
     fun tempoTap() {
@@ -885,6 +945,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         snap = value
         recorder?.snap = value
         editor?.snap = value
+        refreshSuggestions()
     }
 
     fun changeTapLatency(ms: Int) {
@@ -941,6 +1002,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun selectTool(tool: EditTool) {
         editTool = tool
         edit { it.tool = tool; false }
+        if (tool == EditTool.Suggest) {
+            refreshSuggestions()
+            if (waveform == null) message = if (audioUri == null) "Add the music to get suggestions" else "Reading the music..."
+        }
     }
 
     /** A finger came down in the editor: true if the editor takes the drag (else it scrolls). */
