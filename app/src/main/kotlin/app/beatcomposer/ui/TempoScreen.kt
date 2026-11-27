@@ -181,6 +181,12 @@ fun TempoScreen(
                         "is steady, for 20 taps or more." + if (timing.hasChanges) " The result goes to the tempo playing now." else "",
                     style = MaterialTheme.typography.bodySmall,
                 )
+                // Like the result, above the button so the tapping finger does not cover it.
+                Text(
+                    "Keep tapping until the drift is small (under 30 ms). Apply sets the BPM and, for the first tempo, the " +
+                        "audio offset, so the grid lines up where you tapped. A pause of more than 2 seconds starts a new series.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
                 // The result sits above the button, so the tapping finger does not cover it.
                 val estimate = vm.tempoEstimate
                 Text(
@@ -199,11 +205,6 @@ fun TempoScreen(
                     OutlinedButton(onClick = vm::applyTempoEstimate, enabled = estimate != null) { Text("Apply") }
                     TextButton(onClick = vm::resetTempoTaps, enabled = vm.tempoTapCount > 0) { Text("Start again") }
                 }
-                Text(
-                    "Keep tapping until the drift is small (under 30 ms). Apply sets the BPM and, for the first tempo, the " +
-                        "audio offset, so the grid lines up where you tapped. A pause of more than 2 seconds starts a new series.",
-                    style = MaterialTheme.typography.bodySmall,
-                )
             } else {
                 Text(
                     "There is no music, so there is nothing to tap along to: type the BPM you want below. " +
