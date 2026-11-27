@@ -158,6 +158,8 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
             barStart = vm.barStartBeat,
             pressedLanes = if (live) vm.pressedLanes else emptySet(),
             reversed = recording,
+            allowDiagonals = vm.deluxe,
+            waveform = if (editMode) vm.waveform else null,
             previewNotes = if (live) vm.previewNotes() else emptyList(),
             editor = if (editing) vm.editor else null,
             editInput = when {
@@ -391,6 +393,7 @@ private fun EditorControls(vm: PlayerViewModel, enabled: Boolean) {
     val version = vm.editVersion
     Row(Modifier.fillMaxWidth()) {
         for (tool in EditTool.entries) {
+            if (tool == EditTool.Rail && !vm.deluxe) continue // rails are Deluxe only
             Segment(tool.name, selected = vm.editTool == tool, enabled = enabled) { vm.selectTool(tool) }
         }
     }
@@ -436,7 +439,10 @@ private fun EditorControls(vm: PlayerViewModel, enabled: Boolean) {
             Row(Modifier.fillMaxWidth()) {
                 // No swipe, then the 8 directions (diagonals are Deluxe). On holds and rails: the end swipe.
                 Segment("–", selected = note.swipe == null) { vm.setSwipe(null) }
-                for (s in Swipe.entries) Segment(s.arrow, selected = note.swipe == s) { vm.setSwipe(s) }
+                for (s in Swipe.entries) {
+                    if (s.isDiagonal && !vm.deluxe && note.swipe != s) continue
+                    Segment(s.arrow, selected = note.swipe == s) { vm.setSwipe(s) }
+                }
             }
             val point = editor.selectedPoint
             Row(Modifier.fillMaxWidth()) {
@@ -526,11 +532,13 @@ private fun SettingsPanel(vm: PlayerViewModel, onOpenTempo: () -> Unit) {
     Column(
         Modifier.fillMaxWidth().heightIn(max = 380.dp).background(Palette.surface.copy(alpha = 0.5f)).verticalScroll(rememberScrollState()).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("Song difficulty (Test score and export)", style = MaterialTheme.typography.labelLarge)
+        Text("Song difficulty (default speeds and perfect sizes, Test score, export)", style = MaterialTheme.typography.labelLarge)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             for (d in listOf(Difficulty.Normal, Difficulty.Hard, Difficulty.Extreme)) {
                 FilterChip(selected = vm.songDifficulty == d, onClick = { vm.changeSongDifficulty(d) }, label = { Text(d.name) })
             }
+            // Deluxe charts can have rails and diagonal swipes.
+            FilterChip(selected = vm.deluxe, onClick = { vm.changeDeluxe(!vm.deluxe) }, label = { Text("Deluxe") })
         }
         // Tempo, offset, tap tempo and tempo changes have their own page.
         Row(verticalAlignment = Alignment.CenterVertically) {

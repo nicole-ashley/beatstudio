@@ -60,8 +60,8 @@ const val MAX_STAGES = 5
 /**
  * Adds a marker of [kind] at [beat] in one undo step and returns it, or null when there can be
  * none there (a sixth stage, or a marker of that kind already on that beat). A new speed or
- * perfect-size change starts with the value already in force at that beat; a new effect is the
- * first effect in the list.
+ * perfect-size change starts with the [ChartDraft.difficulty]'s default for the stage at that
+ * beat (as the converter's tables); a new effect is the first effect in the list.
  */
 fun ChartDraft.addMarker(kind: MarkerKind, beat: Double): Marker? {
     val b = base
@@ -75,9 +75,13 @@ fun ChartDraft.addMarker(kind: MarkerKind, beat: Double): Marker? {
             val list = if (kind == MarkerKind.Speed) b.speeds else b.perfectSizes
             val default = if (kind == MarkerKind.Speed) DEFAULT_SPEED else DEFAULT_PERFECT
             if (list.any { same(it.beat ?: 0.0, beat) }) return null
-            val value = MultiplierTimeline(list, default).at(beat)
+            val table = if (kind == MarkerKind.Speed) difficulty.defaultSpeeds else difficulty.defaultPerfectSizes
+            val stage = b.sections.count { it <= beat + SAME_BEAT }
+            val value = table.getOrNull(stage) ?: table.lastOrNull() ?: MultiplierTimeline(list, default).at(beat)
+            // The start entry of an empty list keeps the value in force (the first stage's default).
+            val startValue = if (list.isEmpty()) table.firstOrNull() ?: value else value
             // An empty list first gets the entry that applies from the start.
-            val start = if (list.isEmpty()) listOf(TimedMultiplier(null, value)) else emptyList()
+            val start = if (list.isEmpty()) listOf(TimedMultiplier(null, startValue)) else emptyList()
             if (list.isEmpty() && beat <= 0) {
                 setList(kind, start)
                 return Marker(kind, 0.0, isStart = true)

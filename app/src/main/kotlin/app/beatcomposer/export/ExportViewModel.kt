@@ -36,6 +36,8 @@ data class ExportInput(
     val musicName: String?,
     /** The difficulty chosen in the player, if any. */
     val difficulty: Difficulty? = null,
+    /** Deluxe as chosen in the player. */
+    val deluxe: Boolean? = null,
 )
 
 /** Where the song audio comes from. */
@@ -93,7 +95,7 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
         val defaults = SongExport.defaultTimelinesOf(newInput.chart)
         chartDefaults = defaults
         useDefaultTimelines = defaults != null
-        deluxe = SongExport.needsDeluxe(newInput.chart)
+        deluxe = newInput.deluxe ?: SongExport.needsDeluxe(newInput.chart)
         (newInput.difficulty ?: defaults)?.let { difficulty = it }
         audioSource = AudioSource.Music
         status = null

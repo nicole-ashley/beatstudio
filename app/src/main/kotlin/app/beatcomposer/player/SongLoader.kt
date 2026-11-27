@@ -5,6 +5,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.documentfile.provider.DocumentFile
 import app.beatcomposer.core.audio.PcmWem
+import app.beatcomposer.core.export.SongDetails
 import app.beatcomposer.core.model.Difficulty
 import app.beatcomposer.core.audio.SoundBank
 import app.beatcomposer.core.audio.WwiseVorbis
@@ -45,6 +46,8 @@ data class LoadedChart(
     val difficulty: Difficulty? = null,
     /** info.json `maxScore`: the raw score that the game scales to the difficulty's total. */
     val maxScore: Int? = null,
+    /** info.json `type` is `Promode` (Deluxe), or null when there is no info.json. */
+    val deluxe: Boolean? = null,
 ) {
     /** True when the tempo page must find the tempo or the offset first. */
     val needsTempo: Boolean get() = bpm == null || offsetSeconds == null
@@ -59,6 +62,7 @@ data class SongInfo(
     /** The offset our export moved the notes by (not written by other tools), in seconds. */
     val offset: Double? = null,
     val maxScore: Int? = null,
+    val type: String? = null,
 )
 
 class SongLoader(private val context: Context) {
@@ -136,6 +140,7 @@ class SongLoader(private val context: Context) {
             artist = info?.artist ?: loaded.artist,
             difficulty = info?.difficulty?.let(Difficulty::fromId),
             maxScore = info?.maxScore,
+            deluxe = info?.type?.let { it == SongDetails.TYPE_DELUXE },
         )
     }
 
@@ -182,6 +187,7 @@ class SongLoader(private val context: Context) {
             difficulty = if (o.has("difficulty")) o.optInt("difficulty") else null,
             offset = o.optDouble("offset").takeUnless { it.isNaN() },
             maxScore = o.optInt("maxScore", 0).takeIf { it > 0 },
+            type = o.optString("type").ifBlank { null },
         )
     }
 

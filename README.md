@@ -158,6 +158,12 @@ The score follows the game, as worked out from play-throughs (`GameScore` in `co
 - The song difficulty comes from info.json, or from the chart's speed and perfect tables. Change it
   under Settings; Export starts from the same choice.
 
+**Song difficulty and Deluxe** (Settings) also change the editor: new speed and perfect-size markers
+start with the difficulty's default for their stage, and when the chart still uses the old
+difficulty's default tables, they switch to the new ones (one undo step). Without **Deluxe**, the Rail
+tool and diagonal swipes are hidden, and recording makes no rails or diagonal swipes. In Edit, the
+music's waveform runs along the track behind the notes.
+
 ## Editing
 
 Choose **Edit**. The track runs as in the game, with the beat grid. Drag one finger on an empty spot

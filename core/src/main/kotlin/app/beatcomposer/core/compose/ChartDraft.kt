@@ -1,5 +1,6 @@
 package app.beatcomposer.core.compose
 
+import app.beatcomposer.core.export.SongExport
 import app.beatcomposer.core.model.BeatstarChart
 import app.beatcomposer.core.model.Difficulty
 import app.beatcomposer.core.model.EffectEvent
@@ -18,8 +19,27 @@ import kotlin.math.ceil
  */
 class ChartDraft(
     base: BeatstarChart,
-    var difficulty: Difficulty = Difficulty.Normal,
+    difficulty: Difficulty = Difficulty.Normal,
 ) {
+    /** The song's difficulty: its default tables fill a new chart and new speed or perfect markers. */
+    var difficulty: Difficulty = difficulty
+        private set
+
+    /**
+     * Changes the difficulty. When the chart's speeds and perfect sizes are the old difficulty's
+     * default tables, they become the new one's, in one undo step. Returns true if they changed.
+     */
+    fun changeDifficulty(d: Difficulty): Boolean {
+        if (d == difficulty) return false
+        val old = difficulty
+        difficulty = d
+        val chart = base
+        if (chart.sections.isEmpty() || SongExport.defaultTimelinesOf(chart) != old) return false
+        val next = SongExport.withDefaultTimelines(chart, d)
+        setTimelines(speeds = next.speeds, perfectSizes = next.perfectSizes)
+        return true
+    }
+
     /** The chart without its notes: ids and timelines. */
     var base: BeatstarChart = base.copy(notes = emptyList())
         private set

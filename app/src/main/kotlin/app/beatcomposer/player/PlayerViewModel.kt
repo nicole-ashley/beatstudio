@@ -46,6 +46,7 @@ import app.beatcomposer.core.audio.Waveform
 import app.beatcomposer.core.play.Judgement
 import app.beatcomposer.core.model.Difficulty
 import app.beatcomposer.core.model.BeatstarChart
+import app.beatcomposer.core.export.SongDetails
 import app.beatcomposer.core.export.SongExport
 import app.beatcomposer.core.play.GameScore
 import app.beatcomposer.core.play.PlaySession
@@ -199,8 +200,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             artist = info.artist ?: loaded?.artist,
             difficulty = info.difficulty?.let(Difficulty::fromId) ?: loaded?.difficulty,
             maxScore = info.maxScore ?: loaded?.maxScore,
+            deluxe = info.type?.let { it == SongDetails.TYPE_DELUXE } ?: loaded?.deluxe,
         )
         loaded?.difficulty?.let { songDifficulty = it }
+        loaded?.deluxe?.let { deluxe = it }
         info.bpm?.let {
             setTiming(SongTiming(it, 0.0), notesKeepTime = false)
             bakedOffsetChecked = false
@@ -279,6 +282,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private fun applyLoaded(chart: LoadedChart) {
         loaded = chart
         songDifficulty = chart.difficulty ?: SongExport.defaultTimelinesOf(chart.chart) ?: Difficulty.Normal
+        deluxe = chart.deluxe ?: SongExport.needsDeluxe(chart.chart)
         needsTempo = chart.needsTempo
         // Without a tempo, a placeholder lets the player (and the tempo page) open.
         bpmText = formatBpm(chart.bpm ?: PLACEHOLDER_BPM)
@@ -311,8 +315,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val chart = loaded?.chart ?: return
         val timing = timing ?: return
         stopPlayer()
-        draft = ChartDraft(chart)
-        recorder = TapRecorder(timing, snap, tapLatencyMs / 1000.0)
+        draft = ChartDraft(chart, songDifficulty)
+        recorder = TapRecorder(timing, snap, tapLatencyMs / 1000.0).also { it.deluxe = deluxe }
         audioDurationSeconds = null
         playfield = Playfield(chart, timing, scrollScale)
         editor = ChartEditor(draft!!, playfield!!.laneCount).apply {
@@ -360,7 +364,22 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun changeSongDifficulty(d: Difficulty) {
         songDifficulty = d
+        val e = editor
+        // Default speed and perfect tables follow the difficulty (one undo step).
+        if (draft?.changeDifficulty(d) == true && e != null) {
+            e.cancel()
+            rebuildChart()
+        }
         restartJudging()
+    }
+
+    /** Deluxe (Promode) charts can have rails and diagonal swipes; other charts cannot. */
+    var deluxe by mutableStateOf(false); private set
+
+    fun changeDeluxe(value: Boolean) {
+        deluxe = value
+        recorder?.deluxe = value
+        if (!value && editTool == EditTool.Rail) selectTool(EditTool.Select)
     }
 
     /**
@@ -1014,7 +1033,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun exportInput(): ExportInput? {
         val l = loaded ?: return null
         val t = timing ?: return null
-        return ExportInput(t.flatten(l.chart), t.bpm, t.offsetSeconds, l.title, l.artist, audioSourceUri, audioName, songDifficulty)
+        return ExportInput(t.flatten(l.chart), t.bpm, t.offsetSeconds, l.title, l.artist, audioSourceUri, audioName, songDifficulty, deluxe)
     }
 
     companion object {
