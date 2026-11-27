@@ -178,7 +178,8 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
             previewNotes = if (live) vm.previewNotes() else emptyList(),
             editor = if (editing) vm.editor else null,
             issues = if (editMode && vm.editVersion >= 0) vm.issues else emptyList(),
-            ghostNotes = if (editing && vm.editTool == EditTool.Suggest && vm.editVersion >= 0) vm.editor?.suggestions.orEmpty() else emptyList(),
+            // Also while the song plays in Edit, to hear whether the ghosts fit the music.
+            ghostNotes = if (editMode && vm.editTool == EditTool.Suggest && vm.editVersion >= 0) vm.editor?.suggestions.orEmpty() else emptyList(),
             editInput = when {
                 editing -> editInput
                 !vm.isPlaying -> scrollInput

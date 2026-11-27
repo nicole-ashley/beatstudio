@@ -447,6 +447,8 @@ fun PlayfieldCanvas(
 
         // Suggestions: faint tiles with a dashed outline, over the notes.
         for (g in ghostNotes) {
+            // While playing, like notes, they go once they pass the hit line.
+            if (!editing && !reversed && songSeconds > playfield.timing.secondsAt(g.startBeat) + 0.05) continue
             val y = yOf(g.startBeat)
             if (y < -tileH || y > size.height + tileH) continue
             drawGhost(laneX(g.lane.toDouble()), y, tileW, tileH)
