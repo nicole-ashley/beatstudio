@@ -74,6 +74,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         private set
     /** Tempo changes after beat 0; chart beats follow them (they are flattened for the game). */
     var tempoChanges by mutableStateOf<List<TempoChange>>(emptyList()); private set
+    /** The whole beat (0 to 3) the bars start on: the metronome's accent and the bar lines. */
+    var barStartBeat by mutableIntStateOf(0); private set
     /**
      * True when the chart came without a tempo or an offset (a new chart, a chart.bundle alone):
      * the tempo page opens first, and [bpmText] is only a placeholder until it is set.
@@ -271,6 +273,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         bpmText = formatBpm(chart.bpm ?: PLACEHOLDER_BPM)
         audioOffsetMs = Math.round((chart.offsetSeconds ?: 0.0) * 1000).toInt()
         tempoChanges = chart.tempoChanges
+        barStartBeat = 0
         notesKeepTime = false
         resetTempoTaps()
         autoDetected = false
@@ -540,7 +543,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val c = clicks ?: return
         val cueFinder = cues ?: return
         val notes = hitSounds && !isLiveRecording && mode != PlayMode.Test
-        val key = listOf(isPlaying, metronome, notes, cueFinder, rate, clickLeadMs)
+        val key = listOf(isPlaying, metronome, notes, cueFinder, rate, clickLeadMs, barStartBeat)
         if (!isPlaying) {
             if (!scheduledUntil.isNaN()) resetCueSchedule()
             scheduledFor = key
@@ -561,7 +564,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val lead = clickLeadMs * 1_000_000L
         fun at(t: Double) = monoNow + ((t - exact) / rate * 1e9).toLong() - lead
         if (metronome) {
-            for ((t, bar) in cueFinder.beatTimesIn(from, horizon)) {
+            for ((t, bar) in cueFinder.beatTimesIn(from, horizon, barStart = barStartBeat)) {
                 c.schedule(at(t), if (bar) ClickPlayer.Sound.Accent else ClickPlayer.Sound.Tick)
             }
         }
@@ -736,6 +739,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
         setTiming(TempoEdits.setBpm(t, 0, t.bpm, offsetSeconds = Math.round(offset * 1000) / 1000.0), notesKeepTime = false)
         message = "Grid on the music's hits (offset $audioOffsetMs ms)"
+    }
+
+    /** Moves the first beat of the bars by [beats] (the accented click and the bar lines). */
+    fun shiftBarStart(beats: Int) {
+        barStartBeat = Math.floorMod(barStartBeat + beats, BEATS_PER_BAR)
     }
 
     fun changeClickLead(ms: Int) {
@@ -970,6 +978,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     companion object {
+        const val BEATS_PER_BAR = 4
+
         /** Used until the tempo page sets the real tempo. */
         const val PLACEHOLDER_BPM = 120.0
         private const val PREF_MUSIC_DELAY = "musicDelayMs"

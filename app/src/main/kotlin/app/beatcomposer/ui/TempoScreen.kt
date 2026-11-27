@@ -51,8 +51,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.beatcomposer.core.audio.Waveform
+import app.beatcomposer.core.play.Cues
 import app.beatcomposer.core.play.SongTiming
 import app.beatcomposer.player.PlayerViewModel
 import kotlinx.coroutines.delay
@@ -121,13 +123,13 @@ fun TempoScreen(
                     modifier = Modifier.align(Alignment.Center),
                 )
             }
-            BeatView(vm.waveform, timing, vm.songSeconds, Modifier.fillMaxWidth().height(88.dp))
+            BeatView(vm.waveform, timing, vm.songSeconds, vm.barStartBeat, Modifier.fillMaxWidth().height(88.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 IconButton(onClick = vm::restart) { Icon(Icons.Filled.Replay, "Restart") }
                 IconButton(onClick = vm::togglePlay) {
                     Icon(if (vm.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (vm.isPlaying) "Pause" else "Play")
                 }
-                Text(beatLabel(timing, vm.songSeconds), style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                Text(beatLabel(timing, vm.songSeconds, vm.barStartBeat), style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                 FilterChip(selected = vm.metronome, onClick = { vm.metronome = !vm.metronome }, label = { Text("Metronome") })
             }
             vm.message?.let { Text(it, color = Palette.accent, style = MaterialTheme.typography.bodyMedium) }
@@ -247,6 +249,23 @@ fun TempoScreen(
             Text(
                 "The offset is where beat 0 is in the music. If the clicks come before the music's beats, raise it; " +
                     "if they come after, lower it.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Text("First beat of the bar: beat ${vm.barStartBeat + 1}", style = MaterialTheme.typography.labelLarge)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { vm.shiftBarStart(-1) }) { Text("◀") }
+                Text(
+                    (1..4).joinToString("  ") { b -> if (b - 1 == vm.barStartBeat) "[1]" else "·" },
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f),
+                    textAlign = TextAlign.Center,
+                )
+                TextButton(onClick = { vm.shiftBarStart(1) }) { Text("▶") }
+            }
+            Text(
+                "The metronome's loud click and the thick grid lines mark the first beat of each bar. If the loud " +
+                    "click is not on the song's strong beat (the \"1\" of \"1, 2, 3, 4\"), move it by one beat " +
+                    "with ◀ ▶. It changes neither the tempo nor the notes.",
                 style = MaterialTheme.typography.bodySmall,
             )
             if (hasMusic) {
@@ -412,7 +431,7 @@ private fun TempoRow(vm: PlayerViewModel, index: Int, bpm: Double, startSeconds:
  * should sit on the loud hits. Bar lines are brighter, tempo changes orange, now is white.
  */
 @Composable
-private fun BeatView(waveform: Waveform?, timing: SongTiming, now: Double, modifier: Modifier = Modifier) {
+private fun BeatView(waveform: Waveform?, timing: SongTiming, now: Double, barStart: Int, modifier: Modifier = Modifier) {
     Canvas(modifier.background(Palette.surface, RoundedCornerShape(8.dp))) {
         val half = 1.5
         val from = now - half
@@ -433,7 +452,7 @@ private fun BeatView(waveform: Waveform?, timing: SongTiming, now: Double, modif
         val first = ceil(timing.beatAt(from)).toLong()
         val last = floor(timing.beatAt(from + span)).toLong()
         for (beat in first..last) {
-            val bar = Math.floorMod(beat, 4L) == 0L
+            val bar = Cues.isBarStart(beat, barStart = barStart)
             val px = x(timing.secondsAt(beat.toDouble()))
             drawLine(
                 if (bar) Color.White.copy(alpha = 0.8f) else Color.White.copy(alpha = 0.35f),
@@ -451,11 +470,12 @@ private fun BeatView(waveform: Waveform?, timing: SongTiming, now: Double, modif
 }
 
 /** "Bar 12, beat 3 · 120 BPM" at the current position. */
-private fun beatLabel(timing: SongTiming, seconds: Double): String {
+private fun beatLabel(timing: SongTiming, seconds: Double, barStart: Int): String {
     val beat = floor(timing.beatAt(seconds)).toLong()
     val bpm = formatBpm(timing.bpmAt(beat.toDouble()))
     if (beat < 0) return "Before beat 1 · $bpm BPM"
-    return "Bar ${beat / 4 + 1}, beat ${beat % 4 + 1} · $bpm BPM"
+    val (bar, beatInBar) = Cues.barAndBeat(beat, barStart = barStart)
+    return "Bar $bar, beat $beatInBar · $bpm BPM"
 }
 
 private fun formatBpm(v: Double): String {

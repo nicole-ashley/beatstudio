@@ -94,6 +94,9 @@ brighter: the lines should sit on the loud hits), play and pause, and the **metr
    taps come a little late. The beat view is exact; if the metronome is still ahead of the music, the
    phone plays the music late: raise the **music delay** (kept between sessions; more for Bluetooth).
    The song clock follows it, so the track, the metronome, taps and recording match what you hear.
+   **First beat of the bar** ◀ ▶ moves the metronome's loud click and the thick grid lines by one
+   beat, for songs whose bars do not start on beat 0. It changes neither the tempo nor the notes, and
+   is not saved with the chart (Beatstar has no bars).
    Clicks are mixed on one audio stream and scheduled ahead, each placed in the output so that it is
    heard exactly on its beat (using the track's timestamps, as the music player does); **metronome
    timing** is a fine correction, normally 0.
