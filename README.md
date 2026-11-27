@@ -49,7 +49,7 @@ those tests are skipped.
    `__data` file or a `.wem`. Wwise Vorbis audio is converted to Ogg Vorbis on the phone (a port of
    ww2ogg, BSD licence, see `core/src/main/resources/app/beatcomposer/core/audio/WW2OGG-LICENSE.txt`).
    A song folder's `audio.bundle` is loaded automatically.
-4. **Watch** plays the chart by itself. **Play** lets you tap, hold, follow rails and swipe, and judges each note.
+4. **Edit** shows the chart and plays it by itself (see Editing below). **Play** lets you tap, hold, follow rails and swipe, and judges each note.
    Settings: music speed (50 to 100%), metronome and hit sounds (useful without music), audio offset,
    and scroll time. The metronome is on by default when no music is loaded.
 
@@ -66,26 +66,35 @@ and choose **Record**.
   lifting is an instant step. Notes snap to
   the beat grid shown on the track.
 - In record mode the track runs the other way: new notes appear at the hit line and move up, so you see
-  what you just recorded. Watch and Play scroll as in the game.
-- **While paused**, the manual editor opens. The track runs as in the game. Drag with two fingers to
-  scroll and pinch to zoom (the editor's zoom is separate from the scroll time setting). **Play from
-  here** plays without recording; pause goes back to where it started. Tools:
-  - **Select**: touch a note to select it, drag it to move it (on the grid and across lanes). On the
-    selected hold, drag its end to change the length; on the selected rail, drag a point to move it.
-    The panel below sets the swipe (8 directions, diagonals are Deluxe; on holds and rails it is the end
-    swipe) and the size (`/1`, `/2`), deletes the note, and adds or deletes rail points.
-  - **Tap**: touch an empty spot for a tap, flick for a swipe note.
-  - **Hold**: press an empty spot and drag up to where the hold ends.
-  - **Rail**: touch each point of the rail (touch a point again to remove it), then **Done**. Points in
-    one lane make a hold.
-  - **Erase**: touch a note to delete it.
-- **Undo / Redo** under the transport. **Watch** and **Play** test what you recorded at any time.
+  what you just recorded. Edit and Play scroll as in the game.
+- **Undo / Redo** under the transport. **Edit** and **Play** test what you recorded at any time.
 - Settings: **snap** (1/1 to 1/8 of a beat, or off) and **tap delay**, subtracted from each touch if your
   notes land late. While you record, the app measures how far your touches are from the nearest beat
   (median of the last touches near a beat); when they are 20 ms or more off, **Correct** adds that to
   the tap delay. Late touches matter: with a 1/4 snap, a touch 70 ms late at 120 BPM snaps one step late. Lower music speed makes fast parts easier to record.
 - **Save** writes a Moonscraper `.chart` (the same conventions the converter reads, so it opens again in
   this app and in Moonscraper). The audio offset goes into `[Song] Offset`.
+
+## Editing
+
+Choose **Edit**. The track runs as in the game, with the beat grid. Drag one finger on an empty spot
+to scroll, and pinch with two fingers to zoom (the editor's zoom is separate from the scroll time
+setting). Play listens from where you are without recording; pause comes back there.
+
+The tools sit in one row: **Select**, **Tap**, **Hold**, **Rail**, **Erase**.
+
+- **Select**: tap a note to select it, drag it to move it (on the grid and across lanes). On the
+  selected hold, drag its end to change the length; on the selected rail, drag a point to move it.
+- **Tap**: tap an empty spot for a tap.
+- **Hold**: tap where the hold starts, then where it ends.
+- **Rail**: tap each point of the rail (tap a point again to remove it), then **Done**. Points in one
+  lane make a hold.
+- **Erase**: tap a note to delete it.
+
+A new note is selected right away. Under the tools, the selected note gets its swipe (none or one of
+8 directions, diagonals are Deluxe; on holds and rails it is the end swipe), its size (`/1`, `/2`),
+rail point buttons (add a point after the selected one, delete it) and Delete. Every control fits the
+screen width.
 
 **Tap tempo** (in Settings) finds the BPM: tap on the beat while the music plays (at least 4 taps;
 skipped beats are fine). It shows the BPM with its uncertainty and how far the grid would drift from

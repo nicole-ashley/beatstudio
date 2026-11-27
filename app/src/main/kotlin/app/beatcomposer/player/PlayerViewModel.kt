@@ -41,7 +41,8 @@ import app.beatcomposer.core.play.PlaySession
 import app.beatcomposer.core.play.Playfield
 import app.beatcomposer.core.play.SongTiming
 
-enum class PlayMode { Watch, Play, Record }
+/** Edit: the manual editor, and playing there only listens. Play: judged play. Record: live recording. */
+enum class PlayMode { Edit, Play, Record }
 
 class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private val loader = SongLoader(app)
@@ -58,7 +59,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     // Player state
     var playfield by mutableStateOf<Playfield?>(null); private set
     var session by mutableStateOf<PlaySession?>(null); private set
-    var mode by mutableStateOf(PlayMode.Watch)
+    var mode by mutableStateOf(PlayMode.Edit); private set
     var isPlaying by mutableStateOf(false); private set
     var songSeconds by mutableDoubleStateOf(0.0); private set
     var audioOffsetMs by mutableIntStateOf(0)
@@ -82,7 +83,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     var editTool by mutableStateOf(EditTool.Select); private set
     /** Seconds on screen at speed 1.0 in the editor; pinch to change it. Separate from [scrollScale]. */
     var editScale by mutableDoubleStateOf(2.4); private set
-    /** While "Play from here" plays: where it started, to go back there on pause. */
+    /** While edit mode plays: where it started, to go back there on pause. */
     var previewStart by mutableStateOf<Double?>(null); private set
     /** The editor scrolled without moving the audio; the audio seeks before it plays. */
     private var pendingSeek = false
@@ -112,11 +113,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** Seconds on screen at speed 1.0 right now: the editor has its own zoom. */
     private val viewScale: Double get() = if (isEditing) editScale else scrollScale
 
-    /** Paused in record mode: the manual editor is shown. */
-    val isEditing: Boolean get() = mode == PlayMode.Record && !isPlaying
+    /** Paused in edit mode: the manual editor takes the touches. */
+    val isEditing: Boolean get() = mode == PlayMode.Edit && !isPlaying
 
-    /** Playing in record mode, recording touches (not "Play from here"). */
-    val isLiveRecording: Boolean get() = mode == PlayMode.Record && isPlaying && previewStart == null
+    /** Playing in record mode: touches record notes. */
+    val isLiveRecording: Boolean get() = mode == PlayMode.Record && isPlaying
 
     val bpm: Double? get() = bpmText.replace(',', '.').toDoubleOrNull()?.takeIf { it > 0 }
     val canStart: Boolean get() = loaded != null && bpm != null && !audioConverting
@@ -258,10 +259,20 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun togglePlay() = if (isPlaying) pause() else play()
 
+    fun selectMode(newMode: PlayMode) {
+        if (newMode == mode) return
+        if (isPlaying) pause()
+        editor?.cancel()
+        mode = newMode
+        if (newMode == PlayMode.Play) restartJudging()
+    }
+
     fun play() {
         if (playfield == null) return
         if (pendingSeek) seekTo(songSeconds)
         editor?.cancel()
+        // In edit mode, playing is listening from here: pause comes back.
+        if (mode == PlayMode.Edit) previewStart = songSeconds
         player?.play()
         clock.start()
         isPlaying = true
@@ -272,21 +283,14 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         player?.pause()
         clock.pause()
         isPlaying = false
-        // "Play from here" goes back to where it started.
+        // Playing in edit mode goes back to where it started.
         val start = previewStart
         previewStart = null
         if (start != null) seekTo(start)
     }
 
-    /** In record mode: plays from the current position without recording; pause goes back. */
-    fun previewFromHere() {
-        if (mode != PlayMode.Record || isPlaying) return
-        previewStart = songSeconds
-        play()
-    }
-
     /**
-     * Scrolls the paused editor: [units] is how far the fingers moved down, in track units
+     * Scrolls the paused editor: [units] is how far the finger moved down, in track units
      * (dragging down brings later beats into view). The audio seeks only when it plays.
      */
     fun scrollBy(units: Double) {
@@ -382,7 +386,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             c.play(if (cueFinder.barIn(from, to)) ClickPlayer.Sound.Accent else ClickPlayer.Sound.Tick)
         }
         if (!hitSounds || mode == PlayMode.Record) return // record mode clicks on each touch instead
-        if (mode == PlayMode.Watch) {
+        if (mode == PlayMode.Edit) {
             if (cueFinder.noteStartsIn(from, to) > 0) c.play(ClickPlayer.Sound.Hit)
         } else {
             // In play mode, sound only the notes the player actually hit.
@@ -508,10 +512,17 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         edit { it.tool = tool; false }
     }
 
-    fun editDown(laneX: Double, position: Double) = edit { it.down(laneX, position, editView) }
+    /** A finger came down in the editor: true if the editor takes the drag (else it scrolls). */
+    fun editPress(laneX: Double, position: Double): Boolean {
+        val e = editor ?: return false
+        val taken = e.press(laneX, position, editView)
+        editVersion++
+        return taken
+    }
+
+    fun editTap(laneX: Double, position: Double) = edit { it.tap(laneX, position, editView) }
     fun editDrag(laneX: Double, position: Double) { editor?.drag(laneX, position, editView) }
-    fun editFlick(direction: Swipe) { editor?.flick(direction) }
-    fun editUp() = edit { it.up() }
+    fun editRelease() = edit { it.release() }
     fun editCancel() = edit { it.cancel(); false }
     fun finishRail() = edit { it.finishRail() }
     fun cancelRail() = edit { it.cancelRail(); false }

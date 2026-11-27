@@ -26,17 +26,25 @@ interface EditView {
 }
 
 /**
- * Manual editing of a [ChartDraft] with one finger: the touch state machine behind the
- * editor's tools. Every method that changes the chart returns true, so the caller can redraw.
+ * Manual editing of a [ChartDraft] with one finger: the touch logic behind the editor's tools.
+ * Every method that changes the chart returns true, so the caller can redraw.
  *
- * - [EditTool.Select]: touch a note to select it, drag it to move it (on the grid and across
+ * A touch is either a [tap] (the finger lifts without moving) or a drag. A drag that starts on
+ * a note with the select tool moves it ([press] returns true, then [drag] and [release]); any
+ * other drag scrolls the track, which the caller handles.
+ *
+ * - [EditTool.Select]: tap a note to select it, drag it to move it (on the grid and across
  *   lanes). On the selected note, drag the end of a hold to change its length, or a rail point
- *   to move it (touching a point also selects it, see [selectedPoint]).
- * - [EditTool.Tap]: touch an empty spot for a tap; flick to make it a swipe.
- * - [EditTool.Hold]: press an empty spot and drag up to where the hold ends.
- * - [EditTool.Rail]: touch each point of the rail (touch a point again to remove it), then
+ *   to move it (touching a point also selects it, see [selectedPoint]). Tap an empty spot to
+ *   clear the selection.
+ * - [EditTool.Tap]: tap an empty spot for a tap.
+ * - [EditTool.Hold]: tap where the hold starts, then where it ends.
+ * - [EditTool.Rail]: tap each point of the rail (tap a point again to remove it), then
  *   [finishRail]. Points in a single lane make a hold.
- * - [EditTool.Erase]: touch a note to delete it.
+ * - [EditTool.Erase]: tap a note to delete it.
+ *
+ * With the tap, hold and rail tools, a new note is selected, so its swipe and size can be set
+ * right away. With the tap and hold tools, tapping an existing note selects it.
  */
 class ChartEditor(
     private val draft: ChartDraft,
@@ -48,7 +56,7 @@ class ChartEditor(
         set(value) {
             cancel()
             railPointsList.clear()
-            if (value != EditTool.Select) clearSelection()
+            holdStart = null
             field = value
         }
 
@@ -64,7 +72,11 @@ class ChartEditor(
     /** Points placed so far with the rail tool, sorted by beat. */
     val railPoints: List<NotePoint> get() = railPointsList
 
-    /** A note being drawn or dragged: draw it, and hide [hidden] while it is set. */
+    /** With the hold tool: where the next hold starts, after the first tap. */
+    var holdStart: NotePoint? = null
+        private set
+
+    /** A note being dragged: draw it, and hide [hidden] while it is set. */
     var preview: Note? = null
         private set
 
@@ -75,8 +87,6 @@ class ChartEditor(
     private sealed interface Gesture
     private class Moving(val original: Note, val beat: Double, val lane: Int) : Gesture
     private class Reshaping(val original: Note, val point: Int) : Gesture
-    private class Drawing(val start: NotePoint) : Gesture
-    private object Tapping : Gesture
 
     private var gesture: Gesture? = null
 
@@ -88,47 +98,67 @@ class ChartEditor(
         selectedPoint = null
     }
 
+    private fun select(note: Note) {
+        if (note != selected) selectedPoint = null
+        selected = note
+    }
+
     /** Drops the selection if the note is no longer in the chart (after undo, for example). */
     fun sync() {
         if (selected != null && selected !in draft.notes) clearSelection()
     }
 
-    fun down(laneX: Double, position: Double, view: EditView): Boolean {
+    /**
+     * A finger came down. Returns true when the editor takes the drag that may follow (the
+     * select tool on a note or on a handle of the selected note); otherwise a drag scrolls.
+     */
+    fun press(laneX: Double, position: Double, view: EditView): Boolean {
         cancel()
+        if (tool != EditTool.Select) return false
+        when (val sel = selected) {
+            is Note.Hold -> if (view.pointAt(listOf(sel.end), laneX, position) != null) {
+                gesture = Reshaping(sel, 1)
+                return true
+            }
+            is Note.Rail -> view.pointAt(sel.points, laneX, position)?.let { i ->
+                selectedPoint = i
+                gesture = Reshaping(sel, i)
+                return true
+            }
+            else -> Unit
+        }
+        val hit = view.noteAt(laneX, position) ?: return false
+        select(hit)
+        gesture = Moving(hit, beat(view, position), lane(laneX))
+        return true
+    }
+
+    /** The finger lifted without moving: the tool's action at that spot. */
+    fun tap(laneX: Double, position: Double, view: EditView): Boolean {
+        cancel()
+        val hit = view.noteAt(laneX, position)
+        val point = NotePoint(beat(view, position), lane(laneX))
         when (tool) {
-            EditTool.Select -> {
-                when (val sel = selected) {
-                    is Note.Hold -> if (view.pointAt(listOf(sel.end), laneX, position) != null) {
-                        gesture = Reshaping(sel, 1)
-                        return false
-                    }
-                    is Note.Rail -> view.pointAt(sel.points, laneX, position)?.let { i ->
-                        selectedPoint = i
-                        gesture = Reshaping(sel, i)
-                        return false
-                    }
-                    else -> Unit
+            EditTool.Select -> if (hit == null) clearSelection() else select(hit)
+            EditTool.Tap -> {
+                if (hit != null) {
+                    select(hit)
+                    return false
                 }
-                val hit = view.noteAt(laneX, position)
-                if (hit == null) {
-                    clearSelection()
-                } else {
-                    if (hit != selected) selectedPoint = null
-                    selected = hit
-                    gesture = Moving(hit, beat(view, position), lane(laneX))
+                return addAndSelect(Note.Tap(point.beat, point.lane))
+            }
+            EditTool.Hold -> {
+                val start = holdStart
+                if (start == null) {
+                    if (hit != null) select(hit) else holdStart = point
+                    return false
                 }
-            }
-            EditTool.Tap -> if (view.noteAt(laneX, position) == null) {
-                gesture = Tapping
-                preview = Note.Tap(beat(view, position), lane(laneX))
-            }
-            EditTool.Hold -> if (view.noteAt(laneX, position) == null) {
-                val start = NotePoint(beat(view, position), lane(laneX))
-                gesture = Drawing(start)
-                preview = Note.Hold(start, NotePoint(start.beat + snap.stepBeats, start.lane))
+                holdStart = null
+                val (from, to) = if (point.beat >= start.beat) start.beat to point.beat else point.beat to start.beat
+                val end = maxOf(to, from + snap.stepBeats)
+                return addAndSelect(Note.Hold(NotePoint(from, start.lane), NotePoint(end, start.lane)))
             }
             EditTool.Rail -> {
-                val point = NotePoint(beat(view, position), lane(laneX))
                 val existing = railPointsList.indexOfFirst { it == point }
                 if (existing >= 0) {
                     railPointsList.removeAt(existing)
@@ -138,14 +168,23 @@ class ChartEditor(
                     if (at < 0) railPointsList.add(point) else railPointsList.add(at, point)
                 }
             }
-            EditTool.Erase -> view.noteAt(laneX, position)?.let { hit ->
+            EditTool.Erase -> if (hit != null) {
                 draft.remove(hit)
+                if (hit == selected) clearSelection()
                 return true
             }
         }
         return false
     }
 
+    private fun addAndSelect(note: Note): Boolean {
+        draft.add(note)
+        selected = note
+        selectedPoint = null
+        return true
+    }
+
+    /** The finger moved during a drag that [press] took. */
     fun drag(laneX: Double, position: Double, view: EditView) {
         when (val g = gesture) {
             is Moving -> {
@@ -160,11 +199,7 @@ class ChartEditor(
                 }
                 setPreview(g.original, reshaped)
             }
-            is Drawing -> {
-                val end = maxOf(beat(view, position), g.start.beat + snap.stepBeats)
-                preview = Note.Hold(g.start, NotePoint(end, g.start.lane))
-            }
-            Tapping, null -> Unit
+            null -> Unit
         }
     }
 
@@ -178,34 +213,23 @@ class ChartEditor(
         }
     }
 
-    /** A quick flick: with the tap tool, the new tap becomes a swipe. */
-    fun flick(direction: Swipe) {
-        if (gesture == Tapping) preview = (preview as? Note.Tap)?.copy(swipe = direction)
-    }
-
-    fun up(): Boolean {
+    /** The finger lifted after a drag that [press] took. */
+    fun release(): Boolean {
         val g = gesture
         val result = preview
-        gesture = null
-        preview = null
-        hidden = null
-        when (g) {
-            is Moving, is Reshaping -> {
-                val original = if (g is Moving) g.original else (g as Reshaping).original
-                if (result == null || result == original) return false
-                draft.replace(original, result)
-                selected = result
-                return true
-            }
-            is Drawing, Tapping -> {
-                draft.add(result ?: return false)
-                return true
-            }
+        cancel()
+        val original = when (g) {
+            is Moving -> g.original
+            is Reshaping -> g.original
             null -> return false
         }
+        if (result == null || result == original) return false
+        draft.replace(original, result)
+        selected = result
+        return true
     }
 
-    /** Drops the gesture in progress without changing the chart (a second finger came down). */
+    /** Drops the drag in progress without changing the chart (a second finger came down). */
     fun cancel() {
         gesture = null
         preview = null
@@ -216,8 +240,7 @@ class ChartEditor(
     fun finishRail(): Boolean {
         val note = noteFromPoints(railPointsList) ?: return false
         railPointsList.clear()
-        draft.add(note)
-        return true
+        return addAndSelect(note)
     }
 
     fun cancelRail() = railPointsList.clear()

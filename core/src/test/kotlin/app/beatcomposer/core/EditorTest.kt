@@ -81,36 +81,41 @@ class EditorTest {
     }
 
     @Test
-    fun `tap tool places a snapped tap, a flick makes it a swipe`() {
+    fun `tap tool places a snapped tap and selects it`() {
         val (d, e) = editor()
         val v = view(d)
         e.tool = EditTool.Tap
-        e.down(laneX = 2.1, position = pos(1.1), view = v)
-        assertEquals(Note.Tap(1.0, 2), e.preview)
-        assertTrue(e.up())
-        e.down(1.0, pos(2.0), v)
-        e.flick(Swipe.UpLeft)
-        assertTrue(e.up())
-        assertEquals(listOf(Note.Tap(1.0, 2), Note.Tap(2.0, 1, Swipe.UpLeft)), d.notes)
-        // Touching an existing note with the tap tool does nothing.
-        e.down(2.0, pos(1.0), v)
-        assertFalse(e.up())
+        assertFalse(e.press(laneX = 2.1, position = pos(1.1), view = v)) // a drag would scroll
+        assertTrue(e.tap(laneX = 2.1, position = pos(1.1), view = v))
+        assertEquals(listOf(Note.Tap(1.0, 2)), d.notes)
+        assertEquals(Note.Tap(1.0, 2), e.selected)
+        assertTrue(e.setSwipe(Swipe.UpLeft))
+        assertEquals(listOf(Note.Tap(1.0, 2, Swipe.UpLeft)), d.notes)
+        // Tapping an existing note with the tap tool selects it.
+        e.tap(1.0, pos(3.0), v)
+        assertFalse(e.tap(2.0, pos(1.0), v))
+        assertEquals(Note.Tap(1.0, 2, Swipe.UpLeft), e.selected)
         assertEquals(2, d.notes.size)
     }
 
     @Test
-    fun `hold tool draws a hold from the press to the finger`() {
+    fun `hold tool makes a hold from two taps`() {
         val (d, e) = editor()
         val v = view(d)
         e.tool = EditTool.Hold
-        e.down(3.0, pos(1.0), v)
-        e.drag(3.0, pos(2.6), v)
-        assertTrue(e.up())
+        assertFalse(e.tap(3.0, pos(1.0), v))
+        assertEquals(NotePoint(1.0, 3), e.holdStart)
+        assertTrue(e.tap(2.0, pos(2.6), v)) // the end's lane does not matter
         assertEquals(listOf(Note.Hold(NotePoint(1.0, 3), NotePoint(2.5, 3))), d.notes)
-        // Without dragging, the hold is one grid step long.
-        e.down(1.0, pos(3.0), v)
-        e.up()
-        assertEquals(Note.Hold(NotePoint(3.0, 1), NotePoint(3.25, 1)), d.notes.last())
+        assertNull(e.holdStart)
+        assertEquals(d.notes.single(), e.selected)
+        // The end may be tapped before the start; the same spot twice gives one grid step.
+        e.tap(1.0, pos(5.0), v)
+        e.tap(1.0, pos(4.0), v)
+        assertEquals(Note.Hold(NotePoint(4.0, 1), NotePoint(5.0, 1)), d.notes.last())
+        e.tap(2.0, pos(7.0), v)
+        e.tap(2.0, pos(7.0), v)
+        assertEquals(Note.Hold(NotePoint(7.0, 2), NotePoint(7.25, 2)), d.notes.last())
     }
 
     @Test
@@ -118,12 +123,12 @@ class EditorTest {
         val tap = Note.Tap(1.0, 1)
         val (d, e) = editor(tap)
         val v = view(d)
-        e.down(1.2, pos(1.05), v)
+        assertTrue(e.press(1.2, pos(1.05), v))
         assertEquals(tap, e.selected)
         e.drag(2.2, pos(1.5), v)
         assertEquals(tap, e.hidden)
         assertEquals(Note.Tap(1.5, 2), e.preview)
-        assertTrue(e.up())
+        assertTrue(e.release())
         assertEquals(listOf(Note.Tap(1.5, 2)), d.notes)
         assertEquals(Note.Tap(1.5, 2), e.selected)
         d.undo()
@@ -133,16 +138,15 @@ class EditorTest {
     }
 
     @Test
-    fun `touching without dragging only selects, an empty spot clears the selection`() {
+    fun `select tool leaves drags on empty space to scrolling`() {
         val tap = Note.Tap(1.0, 1)
         val (d, e) = editor(tap)
         val v = view(d)
-        e.down(1.0, pos(1.0), v)
-        assertFalse(e.up())
+        assertFalse(e.press(3.0, pos(3.0), v))
+        e.tap(1.0, pos(1.0), v)
         assertEquals(tap, e.selected)
         assertFalse(d.canUndo)
-        e.down(3.0, pos(3.0), v)
-        e.up()
+        e.tap(3.0, pos(3.0), v)
         assertNull(e.selected)
     }
 
@@ -151,16 +155,15 @@ class EditorTest {
         val hold = Note.Hold(NotePoint(1.0, 2), NotePoint(2.0, 2))
         val (d, e) = editor(hold)
         val v = view(d)
-        e.down(2.0, pos(1.0), v)
-        e.up()
-        e.down(2.0, pos(2.0), v) // the end
+        e.tap(2.0, pos(1.0), v)
+        assertTrue(e.press(2.0, pos(2.0), v)) // the end
         e.drag(2.0, pos(3.0), v)
-        e.up()
+        e.release()
         assertEquals(listOf(Note.Hold(NotePoint(1.0, 2), NotePoint(3.0, 2))), d.notes)
         // The end cannot go before the start.
-        e.down(2.0, pos(3.0), v)
+        e.press(2.0, pos(3.0), v)
         e.drag(2.0, pos(0.0), v)
-        e.up()
+        e.release()
         assertEquals(Note.Hold(NotePoint(1.0, 2), NotePoint(1.25, 2)), d.notes.single())
     }
 
@@ -169,14 +172,13 @@ class EditorTest {
         val rail = Note.Rail(listOf(NotePoint(1.0, 1), NotePoint(2.0, 3)))
         val (d, e) = editor(rail)
         val v = view(d)
-        // Touch the rail in the middle, where it is between lanes 1 and 3.
-        e.down(2.0, pos(1.5), v)
-        e.up()
+        // Tap the rail in the middle, where it is between lanes 1 and 3.
+        e.tap(2.0, pos(1.5), v)
         assertEquals(rail, e.selected)
-        e.down(3.0, pos(2.0), v) // the last point
+        assertTrue(e.press(3.0, pos(2.0), v)) // the last point
         assertEquals(1, e.selectedPoint)
         e.drag(2.0, pos(2.5), v)
-        e.up()
+        e.release()
         assertEquals(listOf(NotePoint(1.0, 1), NotePoint(2.5, 2)), (d.notes.single() as Note.Rail).points)
         assertTrue(e.addPointAfterSelected())
         assertEquals(NotePoint(3.5, 2), (d.notes.single() as Note.Rail).points[2])
@@ -191,22 +193,24 @@ class EditorTest {
         val (d, e) = editor()
         val v = view(d)
         e.tool = EditTool.Rail
-        e.down(1.0, pos(1.0), v)
-        e.down(3.0, pos(2.0), v)
-        e.down(2.0, pos(1.5), v)
-        e.down(2.0, pos(1.5), v) // touching a point again removes it
+        e.tap(1.0, pos(1.0), v)
+        e.tap(3.0, pos(2.0), v)
+        e.tap(2.0, pos(1.5), v)
+        e.tap(2.0, pos(1.5), v) // tapping a point again removes it
         assertEquals(listOf(NotePoint(1.0, 1), NotePoint(2.0, 3)), e.railPoints)
         assertTrue(e.finishRail())
-        assertEquals(listOf(Note.Rail(listOf(NotePoint(1.0, 1), NotePoint(2.0, 3)))), d.notes)
+        val rail = Note.Rail(listOf(NotePoint(1.0, 1), NotePoint(2.0, 3)))
+        assertEquals(listOf(rail), d.notes)
+        assertEquals(rail, e.selected)
         assertTrue(e.railPoints.isEmpty())
         assertFalse(e.finishRail())
     }
 
     @Test
-    fun `erase tool deletes the touched note`() {
+    fun `erase tool deletes the tapped note`() {
         val (d, e) = editor(Note.Tap(1.0, 1), Note.Tap(1.0, 2))
         e.tool = EditTool.Erase
-        assertTrue(e.down(2.0, pos(1.0), view(d)))
+        assertTrue(e.tap(2.0, pos(1.0), view(d)))
         assertEquals(listOf(Note.Tap(1.0, 1)), d.notes)
     }
 
@@ -214,8 +218,7 @@ class EditorTest {
     fun `swipe and size change the selected note`() {
         val hold = Note.Hold(NotePoint(1.0, 2), NotePoint(2.0, 2))
         val (d, e) = editor(hold)
-        e.down(2.0, pos(1.0), view(d))
-        e.up()
+        e.tap(2.0, pos(1.0), view(d))
         assertTrue(e.setSwipe(Swipe.DownRight))
         assertTrue(e.setSize(NoteSize.SameAsNext))
         assertEquals(hold.copy(swipe = Swipe.DownRight, size = NoteSize.SameAsNext), d.notes.single())
@@ -224,13 +227,14 @@ class EditorTest {
     }
 
     @Test
-    fun `a second finger cancels the gesture`() {
-        val (d, e) = editor()
-        e.tool = EditTool.Hold
-        e.down(1.0, pos(1.0), view(d))
+    fun `a second finger cancels the drag`() {
+        val tap = Note.Tap(1.0, 1)
+        val (d, e) = editor(tap)
+        e.press(1.0, pos(1.0), view(d))
+        e.drag(2.0, pos(2.0), view(d))
         e.cancel()
-        assertFalse(e.up())
-        assertTrue(d.notes.isEmpty())
+        assertFalse(e.release())
+        assertEquals(listOf(tap), d.notes)
     }
 
     @Test
