@@ -197,6 +197,22 @@ class ComposerTest {
     }
 
     @Test
+    fun `changing the tempo keeps notes at their song time`() {
+        val d = ChartDraft(ChartDraft.empty().copy(sections = listOf(8.0)))
+        d.add(Note.Tap(2.0, 1))
+        d.add(Note.Hold(NotePoint(4.0, 2), NotePoint(6.0, 2)))
+        val old = SongTiming(120.0)
+        val new = SongTiming(100.0, offsetSeconds = 0.1)
+        d.remapBeats { new.beatAt(old.secondsAt(it)) }
+        assertEquals(old.secondsAt(2.0), new.secondsAt(d.notes[0].startBeat), 1e-9)
+        assertEquals(old.secondsAt(6.0), new.secondsAt(d.notes[1].endBeat), 1e-9)
+        assertEquals(old.secondsAt(8.0), new.secondsAt(d.toChart().sections.single()), 1e-9)
+        // Undo history is remapped too.
+        d.undo()
+        assertEquals(old.secondsAt(2.0), new.secondsAt(d.notes.single().startBeat), 1e-9)
+    }
+
+    @Test
     fun `a new chart gets five stages on bars and default timelines`() {
         val d = ChartDraft(ChartDraft.empty(), Difficulty.Hard)
         d.add(Note.Tap(10.0, 1))

@@ -3,6 +3,7 @@ package app.beatcomposer.core.compose
 import app.beatcomposer.core.model.BeatstarChart
 import app.beatcomposer.core.model.Difficulty
 import app.beatcomposer.core.model.Note
+import app.beatcomposer.core.model.NotePoint
 import app.beatcomposer.core.model.TimedMultiplier
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -15,9 +16,12 @@ import kotlin.math.ceil
  * [STAGE_COUNT] equal stages and uses [difficulty]'s default speeds and perfect sizes.
  */
 class ChartDraft(
-    val base: BeatstarChart,
+    base: BeatstarChart,
     var difficulty: Difficulty = Difficulty.Normal,
 ) {
+    var base: BeatstarChart = base
+        private set
+
     var notes: List<Note> = base.notes.sortedBy { it.startBeat }
         private set
 
@@ -69,6 +73,35 @@ class ChartDraft(
         val next = redoStack.removeLastOrNull() ?: return
         undoStack.addLast(notes)
         notes = next
+        isDirty = true
+    }
+
+    /**
+     * Moves every beat through [map]: notes (also in the undo history), stages, speed and
+     * perfect-size changes, and effects. Used when the tempo changes, so that notes keep their
+     * song time (they were placed against the music), not their beat number.
+     */
+    fun remapBeats(map: (Double) -> Double) {
+        fun point(p: NotePoint) = p.copy(beat = map(p.beat))
+        fun note(n: Note): Note = when (n) {
+            is Note.Tap -> n.copy(beat = map(n.beat))
+            is Note.Hold -> n.copy(start = point(n.start), end = point(n.end))
+            is Note.Rail -> n.copy(points = n.points.map(::point))
+        }
+        fun list(l: List<Note>) = l.map(::note)
+        fun multipliers(l: List<TimedMultiplier>) = l.map { m -> m.copy(beat = m.beat?.let(map)) }
+        notes = list(notes)
+        val undo = undoStack.map(::list)
+        undoStack.clear(); undoStack.addAll(undo)
+        val redo = redoStack.map(::list)
+        redoStack.clear(); redoStack.addAll(redo)
+        base = base.copy(
+            notes = list(base.notes),
+            sections = base.sections.map(map),
+            speeds = multipliers(base.speeds),
+            perfectSizes = multipliers(base.perfectSizes),
+            effects = base.effects.map { it.copy(beat = map(it.beat)) },
+        )
         isDirty = true
     }
 

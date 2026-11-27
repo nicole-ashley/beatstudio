@@ -165,7 +165,7 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit) {
                 Icon(if (vm.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (vm.isPlaying) "Pause" else "Play")
             }
             FilterChip(selected = vm.mode == PlayMode.Watch, onClick = { vm.mode = PlayMode.Watch }, label = { Text("Watch") })
-            FilterChip(selected = vm.mode == PlayMode.Play, onClick = { vm.mode = PlayMode.Play; vm.seekTo(vm.songSeconds) }, label = { Text("Play") })
+            FilterChip(selected = vm.mode == PlayMode.Play, onClick = { vm.mode = PlayMode.Play; vm.restartJudging() }, label = { Text("Play") })
             FilterChip(selected = recording, onClick = { vm.mode = PlayMode.Record }, label = { Text("Record") })
         }
         if (recording) {
@@ -242,7 +242,7 @@ private fun SettingsPanel(vm: PlayerViewModel) {
             TextButton(onClick = vm::applyTempoEstimate, enabled = estimate != null) { Text("Apply") }
             TextButton(onClick = vm::resetTempoTaps, enabled = vm.tempoTapCount > 0) { Text("Reset") }
         }
-        Text("Keep tapping until the drift is small (under 30 ms). Apply sets the BPM and the audio offset. Notes keep their beats.", style = MaterialTheme.typography.bodySmall)
+        Text("Keep tapping until the drift is small (under 30 ms). Apply sets the BPM and the audio offset. Notes already recorded stay where they are in the song.", style = MaterialTheme.typography.bodySmall)
         Text("Music speed", style = MaterialTheme.typography.labelLarge)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             for (r in listOf(0.5, 0.75, 1.0)) {

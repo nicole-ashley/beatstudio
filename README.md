@@ -80,8 +80,8 @@ skipped beats are fine). It shows the BPM with its uncertainty and how far the g
 the music over 3 minutes: a small BPM error adds up over a song (0.15 BPM at 128 BPM is about 200 ms
 after 3 minutes), and snapping then moves notes off the music. Keep tapping until the drift is under
 about 30 ms (roughly 60 taps). **Apply** sets the BPM (rounded to a whole number when close) and the
-audio offset so the grid lines up with your taps. Turn on the metronome to check. Notes keep their beats, so
-set the tempo before recording. A new empty chart starts at 120 BPM if none is typed.
+audio offset so the grid lines up with your taps. Turn on the metronome to check. Notes already recorded keep their
+place in the song (they move to the new beat numbers), so you can fix the tempo after recording. A new empty chart starts at 120 BPM if none is typed.
 
 A new chart gets five equal stages over the song (on whole bars) with the Normal difficulty's default
 speeds and perfect sizes. Effects are not recorded yet; edit them in Moonscraper for now.

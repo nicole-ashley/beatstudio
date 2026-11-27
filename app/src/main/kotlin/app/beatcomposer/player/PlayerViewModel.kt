@@ -15,7 +15,11 @@ import kotlinx.coroutines.withContext
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.mp3.Mp3Extractor
 import app.beatcomposer.core.compose.BeatSnap
 import app.beatcomposer.core.compose.ChartDraft
 import app.beatcomposer.core.compose.TapRecorder
@@ -177,7 +181,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         lastEventCount = 0
         val uri = audioUri
         player = uri?.let {
-            ExoPlayer.Builder(getApplication<Application>()).build().apply {
+            buildPlayer().apply {
                 setMediaItem(MediaItem.fromUri(it))
                 prepare()
             }
@@ -188,6 +192,25 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         p?.playbackParameters = PlaybackParameters(rate.toFloat())
         clock.seek(0.0)
         songSeconds = 0.0
+    }
+
+    /**
+     * MP3 files have no exact seek table, so by default ExoPlayer estimates seek positions from
+     * the bitrate and can land a second or more away. Index seeking scans the file once and
+     * seeks exactly.
+     */
+    @androidx.annotation.OptIn(UnstableApi::class)
+    private fun buildPlayer(): ExoPlayer {
+        val context = getApplication<Application>()
+        val extractors = DefaultExtractorsFactory().setMp3ExtractorFlags(Mp3Extractor.FLAG_ENABLE_INDEX_SEEKING)
+        return ExoPlayer.Builder(context, DefaultMediaSourceFactory(context, extractors)).build()
+    }
+
+    /** Starts judging again from the current position, without moving the music. */
+    fun restartJudging() {
+        val pf = playfield ?: return
+        session = PlaySession(pf.chart, pf.timing)
+        lastEventCount = 0
     }
 
     fun stopPlayer() {
@@ -344,7 +367,17 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun applyTempoEstimate() {
         val e = tempoEstimate ?: return
         val bpm = TapTempo.roundBpm(e.bpm)
-        retime(bpm, Math.round(tapTempo.offsetFor(bpm) * 1000).toInt())
+        val offsetMs = Math.round(tapTempo.offsetFor(bpm) * 1000).toInt()
+        // Notes already recorded were placed against the music: keep their song time.
+        val old = playfield?.timing
+        val d = draft
+        if (old != null && d != null) {
+            val new = SongTiming(bpm, offsetMs / 1000.0)
+            d.remapBeats { beat -> new.beatAt(old.secondsAt(beat)) }
+            playfield = Playfield(d.toChart(songBeats()), old, scrollScale)
+            editVersion++
+        }
+        retime(bpm, offsetMs)
         resetTempoTaps()
         message = "BPM set to $bpmText"
     }
