@@ -63,7 +63,19 @@ class WaveformBuilder(private val bucketsPerSecond: Int = 50) {
         }
     }
 
+    /**
+     * Places the next samples at song time [seconds] (a decoder buffer's presentation time), so
+     * decoder start-up samples and gaps do not shift the waveform. Samples before 0 are dropped.
+     */
+    fun moveTo(seconds: Double, sampleRate: Int) {
+        frames = Math.round(seconds * sampleRate)
+    }
+
     private fun add(peak: Int, sampleRate: Int) {
+        if (frames < 0) {
+            frames++
+            return
+        }
         val b = (frames * bucketsPerSecond / sampleRate.coerceAtLeast(1)).toInt()
         if (b != bucket) {
             flush()

@@ -35,6 +35,7 @@ object WaveformReader {
                 val info = MediaCodec.BufferInfo()
                 var chunk = ByteArray(0)
                 var floats = FloatArray(0)
+                var lastTimeUs: Long? = null
                 var inputDone = false
                 var outputDone = false
                 while (!outputDone) {
@@ -62,6 +63,13 @@ object WaveformReader {
                     } else if (index >= 0) {
                         val buffer = codec.getOutputBuffer(index)
                         if (buffer != null && info.size > 0) {
+                            // Place each buffer at its own time, as the player does, rather than counting
+                            // samples from the first one: decoders can output start-up samples first.
+                            // A decoder that does not set times (all equal) keeps the sample count.
+                            if (lastTimeUs == null || info.presentationTimeUs > lastTimeUs!!) {
+                                builder.moveTo(info.presentationTimeUs / 1e6, sampleRate)
+                            }
+                            lastTimeUs = info.presentationTimeUs
                             buffer.position(info.offset)
                             buffer.limit(info.offset + info.size)
                             if (encoding == AudioFormat.ENCODING_PCM_FLOAT) {

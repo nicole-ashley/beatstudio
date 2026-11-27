@@ -51,4 +51,19 @@ class WaveformTest {
         assertEquals(2000f / (0.2f * 32767f), w.peaks[0], 0.001f)
         assertEquals(1f, w.peaks[1])
     }
+
+    @Test
+    fun buffersArePlacedAtTheirOwnTime() {
+        val b = WaveformBuilder(bucketsPerSecond = 10)
+        val loud = pcm(List(100) { 16000 })
+        // Start-up samples timed before 0 are dropped; the loud buffer lands at 0.5 s.
+        b.moveTo(-0.1, 1000)
+        b.addPcm16(pcm(List(100) { 8000 }), 0, 200, channels = 1, sampleRate = 1000)
+        b.moveTo(0.5, 1000)
+        b.addPcm16(loud, 0, loud.size, channels = 1, sampleRate = 1000)
+        val w = b.build()
+        assertEquals(6, w.peaks.size)
+        assertEquals(0f, w.peaks[4])
+        assertEquals(1f, w.peaks[5])
+    }
 }
