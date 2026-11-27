@@ -61,6 +61,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** The music's loudness outline for the scrub bar, or null while it is read (or without music). */
     var waveform by mutableStateOf<Waveform?>(null); private set
     private var waveformJob: Job? = null
+    /** True while the music is converted or its waveform is read: the bars show a loading indicator. */
+    var waveformLoading by mutableStateOf(false); private set
     var audioName by mutableStateOf<String?>(null); private set
     /** The music file as picked, before any conversion for playback (used by the export). */
     var audioSourceUri by mutableStateOf<Uri?>(null); private set
@@ -198,6 +200,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun clearAudio() {
         waveformJob?.cancel()
+        waveformLoading = false
         waveform = null
         audioUri = null
         audioName = null
@@ -234,15 +237,19 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** Reads the waveform in the background. Without one, the scrub bar is a plain slider. */
     private fun readWaveform(uri: Uri) {
         waveformJob?.cancel()
-        waveformJob = viewModelScope.launch {
-            waveform = try {
-                withContext(Dispatchers.Default) { WaveformReader.read(getApplication<Application>(), uri) }
+        waveformLoading = true
+        val job = viewModelScope.launch {
+            try {
+                waveform = withContext(Dispatchers.Default) { WaveformReader.read(getApplication<Application>(), uri) }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                null
+                waveform = null
+            } finally {
+                if (waveformJob === coroutineContext[Job]) waveformLoading = false
             }
         }
+        waveformJob = job
     }
 
     fun changeRailMode(newMode: RailMode) {

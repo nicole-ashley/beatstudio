@@ -16,6 +16,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -254,6 +257,7 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
                 Box(Modifier.padding(horizontal = 12.dp)) {
                     val range = vm.lengthSeconds.toFloat().coerceAtLeast(1f)
                     vm.waveform?.let { WaveformBackdrop(it, range.toDouble(), Modifier.matchParentSize()) }
+                    WaveformLoading(vm)
                     Slider(
                         value = vm.songSeconds.toFloat().coerceIn(0f, range),
                         onValueChange = { vm.seekTo(it.toDouble()) },
@@ -603,6 +607,24 @@ internal fun WaveformBackdrop(waveform: Waveform, lengthSeconds: Double, modifie
             val mx = (m / lengthSeconds * size.width).toFloat()
             if (mx in 0f..size.width) drawLine(Palette.swipe, Offset(mx, 0f), Offset(mx, size.height), strokeWidth = 2.dp.toPx())
         }
+    }
+}
+
+/** While the music is converted or its waveform is read: a small spinner and label over the bar. */
+@Composable
+internal fun BoxScope.WaveformLoading(vm: PlayerViewModel) {
+    if (!vm.waveformLoading && !vm.audioConverting) return
+    Row(
+        Modifier.align(Alignment.TopStart).padding(start = 10.dp, top = 2.dp)
+            .background(Palette.background.copy(alpha = 0.7f), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 2.dp)
+        Text(
+            if (vm.audioConverting) "Converting the music..." else "Reading the waveform...",
+            style = MaterialTheme.typography.labelSmall,
+        )
     }
 }
 

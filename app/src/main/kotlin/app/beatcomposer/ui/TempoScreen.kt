@@ -112,6 +112,7 @@ fun TempoScreen(
                 val range = vm.lengthSeconds.toFloat().coerceAtLeast(1f)
                 val changeSeconds = (1 until timing.segments.size).map { timing.segmentStartSeconds(it) }
                 vm.waveform?.let { WaveformBackdrop(it, range.toDouble(), Modifier.matchParentSize(), markers = changeSeconds) }
+                WaveformLoading(vm)
                 Slider(
                     value = vm.songSeconds.toFloat().coerceIn(0f, range),
                     onValueChange = { vm.seekTo(it.toDouble()) },
