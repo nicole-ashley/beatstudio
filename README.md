@@ -67,13 +67,13 @@ The first page asks one question: **Open a chart or chart.bundle**, **Open a son
    as in the game; **Record** records notes along the song.
    In every mode, while the music is paused, drag one finger on the track to scroll.
    The position bar under the track shows the music's waveform, so loud and quiet parts are easy to find.
-   Settings: the **Tempo page**, music speed (50 to 100%), metronome and hit sounds (useful without
+   Settings: the tempo (**Edit** opens the Tempo page), music speed (50 to 100%), metronome and hit sounds (useful without
    music), and scroll time. The metronome is on by default when no music is loaded.
 
 ## Tempo
 
 The tempo page opens after loading when the tempo is missing, and from the editor's settings
-(**Tempo page**). It shows the music's waveform with the position bar (tempo changes are orange
+(**Edit** next to the tempo). It shows the music's waveform with the position bar (tempo changes are orange
 lines), a close-up **beat view** of 3 seconds around now with the beat grid over the waveform (bars
 brighter: the lines should sit on the loud hits), play and pause, and the **metronome**.
 

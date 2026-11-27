@@ -531,7 +531,7 @@ private fun SettingsPanel(vm: PlayerViewModel, onOpenTempo: () -> Unit) {
                 style = MaterialTheme.typography.labelLarge,
                 modifier = Modifier.weight(1f),
             )
-            TextButton(onClick = onOpenTempo) { Text("Tempo page") }
+            TextButton(onClick = onOpenTempo) { Text("Edit") }
         }
         Text("Music speed", style = MaterialTheme.typography.labelLarge)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
