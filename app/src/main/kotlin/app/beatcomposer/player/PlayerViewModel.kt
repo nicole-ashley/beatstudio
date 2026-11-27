@@ -44,6 +44,8 @@ import app.beatcomposer.core.play.Cues
 import app.beatcomposer.core.audio.BeatAlign
 import app.beatcomposer.core.audio.Waveform
 import app.beatcomposer.core.compose.ChartCheck
+import app.beatcomposer.core.compose.ChartStats
+import app.beatcomposer.core.compose.CheckLimits
 import app.beatcomposer.core.compose.ChartIssue
 import app.beatcomposer.core.play.Judgement
 import app.beatcomposer.core.model.Difficulty
@@ -143,6 +145,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     var editTool by mutableStateOf(EditTool.Select); private set
     /** Problems in the chart (see [ChartCheck]), checked again after every change. */
     var issues by mutableStateOf<List<ChartIssue>>(emptyList()); private set
+    /** Notes per stage and density (see [ChartStats]), counted again with [issues]. */
+    var stats by mutableStateOf<ChartStats?>(null); private set
     /** Seconds on screen at speed 1.0 in the editor; pinch to change it. Separate from [scrollScale]. */
     var editScale by mutableDoubleStateOf(2.4); private set
     /** While edit mode plays: where it started, to go back there on pause. */
@@ -674,10 +678,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         editVersion++
     }
 
-    /** Checks the chart again (see [issues]). */
+    /** Checks the chart again (see [issues]) and counts its [stats]. */
     private fun refreshChecks() {
         val pf = playfield
         issues = if (pf == null) emptyList() else ChartCheck.check(pf.chart, pf.timing, songDifficulty, deluxe)
+        stats = pf?.let { ChartStats.of(it.chart, it.timing, CheckLimits.of(songDifficulty).densityWindowSeconds) }
     }
 
     /** Moves to the next issue after the hit line (or the first one) and shows what it is. */

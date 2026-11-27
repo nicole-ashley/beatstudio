@@ -71,6 +71,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.unit.dp
 import app.beatcomposer.core.compose.BeatSnap
+import app.beatcomposer.core.compose.CheckLimits
 import app.beatcomposer.core.compose.EditTool
 import app.beatcomposer.core.compose.Marker
 import app.beatcomposer.core.compose.MarkerKind
@@ -97,6 +98,7 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
         uri?.let(vm::saveChart)
     }
     var showExportMenu by remember { mutableStateOf(false) }
+    var showStats by remember { mutableStateOf(false) }
     val composeInput = remember(vm) {
         object : ComposeInput {
             override fun down(pointer: Long, laneX: Double, position: Double) = vm.recordDown(pointer, laneX)
@@ -296,6 +298,10 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
                 Box(Modifier.padding(horizontal = 12.dp)) {
                     val range = vm.lengthSeconds.toFloat().coerceAtLeast(1f)
                     vm.waveform?.let { WaveformBackdrop(it, range.toDouble(), Modifier.matchParentSize()) }
+                    // The chart's density over the waveform, coloured against the difficulty's limit.
+                    vm.stats?.takeIf { vm.editVersion >= 0 }?.let {
+                        DensityBackdrop(it, range.toDouble(), CheckLimits.of(vm.songDifficulty).maxNotesPerSecond, Modifier.matchParentSize())
+                    }
                     Slider(
                         value = vm.songSeconds.toFloat().coerceIn(0f, range),
                         onValueChange = { vm.seekTo(it.toDouble()) },
@@ -336,7 +342,7 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
                         IconButton(onClick = vm::undo, enabled = canUndo) { Icon(Icons.AutoMirrored.Filled.Undo, "Undo") }
                         IconButton(onClick = vm::redo, enabled = draft?.canRedo == true) { Icon(Icons.AutoMirrored.Filled.Redo, "Redo") }
                         Text(
-                            "${playfield.chart.notes.size} notes" + when {
+                            "${playfield.chart.notes.size} notes · stats" + when {
                                 vm.projectError != null -> " · not saved"
                                 vm.projectUri != null -> if (vm.projectSaving) " · saving..." else " · saved"
                                 draft?.isDirty == true -> " · not saved"
@@ -344,7 +350,8 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = if (vm.projectError != null) Palette.miss else Color.Unspecified,
-                            modifier = Modifier.weight(1f),
+                            // Tap the note count for the chart's statistics.
+                            modifier = Modifier.weight(1f).clickable(enabled = vm.stats != null) { showStats = true }.padding(vertical = 8.dp),
                         )
                         if (editMode && vm.issues.isNotEmpty()) {
                             // Jumps to the next problem and says what it is.
@@ -354,6 +361,15 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
                             }
                         }
                         Text("Snap ${vm.snap.label}", style = MaterialTheme.typography.bodySmall)
+                    }
+                    val stats = vm.stats
+                    if (showStats && stats != null) {
+                        ChartStatsDialog(
+                            stats,
+                            vm.songDifficulty,
+                            CheckLimits.of(vm.songDifficulty).maxNotesPerSecond,
+                            onDismiss = { showStats = false },
+                        )
                     }
                     // Fixed height, so the hit line never moves when the controls change.
                     if (editMode) {
