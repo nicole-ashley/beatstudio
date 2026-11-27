@@ -152,7 +152,7 @@ fun TempoScreen(
                         "is steady, for 20 taps or more." + if (timing.hasChanges) " The result goes to the tempo playing now." else "",
                     style = MaterialTheme.typography.bodySmall,
                 )
-                TapButton(vm.tempoTapCount, onTap = vm::tempoTap)
+                // The result sits above the button, so the tapping finger does not cover it.
                 val estimate = vm.tempoEstimate
                 Text(
                     when {
@@ -165,6 +165,7 @@ fun TempoScreen(
                     },
                     style = MaterialTheme.typography.bodyMedium,
                 )
+                TapButton(vm.tempoTapCount, onTap = vm::tempoTap)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = vm::applyTempoEstimate, enabled = estimate != null) { Text("Apply") }
                     TextButton(onClick = vm::resetTempoTaps, enabled = vm.tempoTapCount > 0) { Text("Start again") }
