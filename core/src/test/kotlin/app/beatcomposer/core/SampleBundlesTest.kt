@@ -1,8 +1,12 @@
 package app.beatcomposer.core
 
 import app.beatcomposer.core.bundle.ChartBundle
+import app.beatcomposer.core.moonscraper.ConversionOptions
+import app.beatcomposer.core.moonscraper.MoonscraperConverter
+import app.beatcomposer.core.moonscraper.MoonscraperWriter
 import app.beatcomposer.core.proto.ChartProto
 import app.beatcomposer.core.proto.ProtoLayout
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Test
@@ -30,6 +34,33 @@ class SampleBundlesTest {
             val matches = ProtoLayout.entries.any { ChartProto.encode(chart, it).contentEquals(original) }
             assertTrue(matches, "${file.name} (${chart.notes.size} notes) did not re-encode identically")
             println("${file.name}: id ${chart.id}, ${chart.notes.size} notes, round trip OK")
+        }
+    }
+
+    @Test
+    fun `real charts survive a round trip through a written chart file`() {
+        val dir = System.getenv("BEAT_COMPOSER_SAMPLES")?.let(::File)
+        assumeTrue(dir != null && dir.isDirectory, "BEAT_COMPOSER_SAMPLES not set")
+        val files = dir!!.listFiles { f -> f.name.endsWith(".bundle") }.orEmpty().sortedBy { it.name }
+        for (file in files) {
+            val bytes = ChartBundle.extractChartBytes(file.readBytes())
+            val magic = String(bytes, 0, minOf(4, bytes.size), Charsets.US_ASCII)
+            if (magic == "BKHD" || magic == "RIFF") continue
+            val chart = ChartProto.decode(bytes)
+            val text = MoonscraperWriter.write(chart, bpm = 120.0)
+            val back = MoonscraperConverter.convert(text, ConversionOptions(defaultsFor = null)).chart
+            val tick = 1.0 / 192
+            assertEquals(chart.notes.size, back.notes.size, "${file.name}: note count")
+            val a = chart.notes.sortedWith(compareBy({ it.startBeat }, { it.lane }))
+            for ((x, y) in a.zip(back.notes)) {
+                assertEquals(x.lane, y.lane, "${file.name}: lane at beat ${x.startBeat}")
+                assertEquals(x.startBeat, y.startBeat, tick, "${file.name}: start at beat ${x.startBeat}")
+                assertEquals(x.endBeat, y.endBeat, tick, "${file.name}: end at beat ${x.startBeat}")
+                assertEquals(x.swipe, y.swipe, "${file.name}: swipe at beat ${x.startBeat}")
+                assertEquals(x::class, y::class, "${file.name}: kind at beat ${x.startBeat}")
+            }
+            assertEquals(chart.sections.size, back.sections.size, "${file.name}: sections")
+            println("${file.name}: .chart round trip OK")
         }
     }
 }

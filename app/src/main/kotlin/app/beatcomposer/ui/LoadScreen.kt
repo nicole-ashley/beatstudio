@@ -38,13 +38,14 @@ fun LoadScreen(vm: PlayerViewModel, onStart: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Text("Beat Composer", style = MaterialTheme.typography.headlineMedium)
-        Text("Load a chart and your song, then play it to test.", style = MaterialTheme.typography.bodyMedium)
+        Text("Load a chart (or start an empty one) and your song, then play it to test or record notes.", style = MaterialTheme.typography.bodyMedium)
 
         Text("1. Chart", style = MaterialTheme.typography.titleMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = { pickChart.launch(arrayOf("*/*")) }) { Text("Open .chart or chart.bundle") }
         }
         OutlinedButton(onClick = { pickFolder.launch(null) }) { Text("Open a mod song folder") }
+        OutlinedButton(onClick = vm::newChart) { Text("New empty chart") }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Rails:", Modifier.padding(top = 6.dp))
             FilterChip(selected = vm.railMode == RailMode.StartLane, onClick = { vm.changeRailMode(RailMode.StartLane) }, label = { Text("Current") })

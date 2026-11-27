@@ -1,0 +1,177 @@
+package app.beatcomposer.core
+
+import app.beatcomposer.core.compose.BeatSnap
+import app.beatcomposer.core.compose.ChartDraft
+import app.beatcomposer.core.compose.TapRecorder
+import app.beatcomposer.core.model.Difficulty
+import app.beatcomposer.core.model.Note
+import app.beatcomposer.core.model.NotePoint
+import app.beatcomposer.core.model.Swipe
+import app.beatcomposer.core.model.TimedMultiplier
+import app.beatcomposer.core.play.Playfield
+import app.beatcomposer.core.play.SongTiming
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+
+class ComposerTest {
+    // 120 BPM: one beat every 0.5 s.
+    private val timing = SongTiming(120.0)
+
+    @Test
+    fun `snaps to the grid`() {
+        assertEquals(1.25, BeatSnap.Quarter.snap(1.2))
+        assertEquals(1.0, BeatSnap.Beat.snap(1.4))
+        assertEquals(2.0 / 3, BeatSnap.Third.snap(0.7), 1e-9)
+        assertEquals(1.5, BeatSnap.Half.snap(1.6))
+    }
+
+    @Test
+    fun `a short press makes a snapped tap in the touched lane`() {
+        val r = TapRecorder(timing, BeatSnap.Quarter)
+        r.down(1, x = 2.2, t = 1.02) // beat 2.04
+        assertEquals(setOf(2), r.pressedLanes)
+        assertEquals(Note.Tap(2.0, 2), r.up(1, t = 1.1))
+        assertTrue(r.pressedLanes.isEmpty())
+    }
+
+    @Test
+    fun `lanes outside the field are clamped`() {
+        val r = TapRecorder(timing)
+        r.down(1, x = 0.1, t = 0.0)
+        assertEquals(1, r.up(1, 0.05)!!.lane)
+        r.down(2, x = 3.9, t = 0.0)
+        assertEquals(3, r.up(2, 0.05)!!.lane)
+    }
+
+    @Test
+    fun `a long press makes a hold that ends on the grid`() {
+        val r = TapRecorder(timing, BeatSnap.Quarter)
+        r.down(1, 1.0, t = 1.0) // beat 2
+        val note = r.up(1, t = 1.9) // beat 3.8
+        assertEquals(Note.Hold(NotePoint(2.0, 1), NotePoint(3.75, 1)), note)
+    }
+
+    @Test
+    fun `swipes make swipe taps or end swipes on holds`() {
+        val r = TapRecorder(timing, BeatSnap.Half)
+        r.down(1, 3.0, t = 0.5)
+        assertEquals(Note.Tap(1.0, 3, Swipe.Left), r.swipe(1, Swipe.Left, t = 0.6))
+        assertNull(r.up(1, t = 0.7), "the swipe already ended the press")
+
+        r.down(2, 1.0, t = 2.0) // beat 4
+        val hold = r.swipe(2, Swipe.UpRight, t = 3.0) // beat 6
+        assertEquals(Note.Hold(NotePoint(4.0, 1), NotePoint(6.0, 1), swipe = Swipe.UpRight), hold)
+    }
+
+    @Test
+    fun `latency compensation moves touches earlier`() {
+        val r = TapRecorder(timing, BeatSnap.Quarter, latencySeconds = 0.1)
+        r.down(1, 1.0, t = 1.1) // heard at 1.0 s = beat 2
+        assertEquals(2.0, r.up(1, 1.15)!!.startBeat)
+    }
+
+    @Test
+    fun `audio offset shifts the grid`() {
+        val r = TapRecorder(SongTiming(120.0, offsetSeconds = 0.25), BeatSnap.Beat)
+        r.down(1, 1.0, t = 1.25)
+        assertEquals(2.0, r.up(1, 1.3)!!.startBeat)
+    }
+
+    @Test
+    fun `chords keep one note per lane`() {
+        val r = TapRecorder(timing)
+        r.down(1, 1.0, 1.0)
+        r.down(2, 3.0, 1.01)
+        assertEquals(setOf(1, 3), r.pressedLanes)
+        assertEquals(Note.Tap(2.0, 3), r.up(2, 1.05))
+        assertEquals(Note.Tap(2.0, 1), r.up(1, 1.06))
+    }
+
+    @Test
+    fun `draft adds, replaces, removes, undoes and redoes`() {
+        val d = ChartDraft(ChartDraft.empty())
+        assertFalse(d.isDirty)
+        d.add(Note.Tap(2.0, 1))
+        d.add(Note.Tap(1.0, 2))
+        assertEquals(listOf(Note.Tap(1.0, 2), Note.Tap(2.0, 1)), d.notes)
+        d.add(Note.Tap(2.0, 1, Swipe.Up)) // same beat and lane: replaces
+        assertEquals(listOf(Note.Tap(1.0, 2), Note.Tap(2.0, 1, Swipe.Up)), d.notes)
+        d.remove(Note.Tap(1.0, 2))
+        assertEquals(listOf(Note.Tap(2.0, 1, Swipe.Up)), d.notes)
+        d.undo()
+        d.undo()
+        assertEquals(listOf(Note.Tap(1.0, 2), Note.Tap(2.0, 1)), d.notes)
+        d.redo()
+        assertEquals(listOf(Note.Tap(1.0, 2), Note.Tap(2.0, 1, Swipe.Up)), d.notes)
+        assertTrue(d.isDirty)
+        d.markSaved()
+        assertFalse(d.isDirty)
+    }
+
+    @Test
+    fun `a new hold replaces taps it covers in its lane only`() {
+        val d = ChartDraft(ChartDraft.empty())
+        d.add(Note.Tap(3.0, 1))
+        d.add(Note.Tap(3.0, 2))
+        d.add(Note.Hold(NotePoint(2.0, 1), NotePoint(4.0, 1)))
+        assertEquals(listOf(Note.Hold(NotePoint(2.0, 1), NotePoint(4.0, 1)), Note.Tap(3.0, 2)), d.notes)
+        // A tap inside an existing hold replaces the hold.
+        d.add(Note.Tap(3.5, 1))
+        assertEquals(listOf(Note.Tap(3.0, 2), Note.Tap(3.5, 1)), d.notes)
+        // A tap after a hold's end keeps it.
+        d.add(Note.Hold(NotePoint(5.0, 3), NotePoint(6.0, 3)))
+        d.add(Note.Tap(6.5, 3))
+        assertEquals(4, d.notes.size)
+    }
+
+    @Test
+    fun `a new chart gets five stages on bars and default timelines`() {
+        val d = ChartDraft(ChartDraft.empty(), Difficulty.Hard)
+        d.add(Note.Tap(10.0, 1))
+        val chart = d.toChart(songBeats = 98.0) // 25 bars
+        assertEquals(listOf(20.0, 40.0, 60.0, 80.0, 100.0), chart.sections)
+        assertEquals(
+            listOf(
+                TimedMultiplier(null, 0.7), TimedMultiplier(20.0, 0.6), TimedMultiplier(40.0, 0.55),
+                TimedMultiplier(60.0, 0.5), TimedMultiplier(80.0, 0.45),
+            ),
+            chart.speeds,
+        )
+        assertEquals(5, chart.perfectSizes.size)
+        assertEquals(listOf(Note.Tap(10.0, 1)), chart.notes)
+    }
+
+    @Test
+    fun `a loaded chart keeps its own stages and timelines`() {
+        val base = ChartDraft.empty().copy(sections = listOf(8.0), speeds = listOf(TimedMultiplier(null, 0.9)))
+        val d = ChartDraft(base)
+        d.add(Note.Tap(1.0, 1))
+        val chart = d.toChart(songBeats = 400.0)
+        assertEquals(listOf(8.0), chart.sections)
+        assertEquals(listOf(TimedMultiplier(null, 0.9)), chart.speeds)
+    }
+
+    @Test
+    fun `an empty new chart stays empty`() {
+        val chart = ChartDraft(ChartDraft.empty()).toChart(null)
+        assertTrue(chart.sections.isEmpty())
+        assertTrue(chart.notes.isEmpty())
+    }
+
+    @Test
+    fun `playfield finds the note under a touch`() {
+        val chart = ChartDraft.empty().copy(
+            notes = listOf(Note.Tap(2.0, 1), Note.Tap(2.0, 2), Note.Hold(NotePoint(4.0, 3), NotePoint(8.0, 3))),
+            speeds = listOf(TimedMultiplier(null, 1.0)),
+        )
+        val pf = Playfield(chart, timing, approachSecondsPerUnit = 2.0) // 0.5 units per second
+        // At t = 0.5 s, beat 2 (1.0 s) is 0.25 units up the track.
+        assertEquals(Note.Tap(2.0, 2), pf.noteAt(lane = 2, position = 0.27, songSeconds = 0.5))
+        assertNull(pf.noteAt(lane = 2, position = 0.5, songSeconds = 0.5))
+        // Inside the hold's span.
+        assertEquals(chart.notes[2], pf.noteAt(lane = 3, position = 0.9, songSeconds = 0.5))
+    }
+}

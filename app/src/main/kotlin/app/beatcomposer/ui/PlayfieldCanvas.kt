@@ -23,6 +23,7 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.sp
+import app.beatcomposer.core.compose.BeatSnap
 import app.beatcomposer.core.model.Effects
 import app.beatcomposer.core.model.Note
 import app.beatcomposer.core.model.Swipe
@@ -30,14 +31,25 @@ import app.beatcomposer.core.play.Judgement
 import app.beatcomposer.core.play.PlaySession
 import app.beatcomposer.core.play.Playfield
 import app.beatcomposer.core.play.classifySwipe
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.sqrt
 
 /** Fraction of the height where the hit line sits. */
 private const val HIT_LINE = 0.82f
 
+/** Touches in record mode, in lane and track coordinates (see [PlayfieldCanvas]). */
+interface ComposeInput {
+    fun down(pointer: Long, laneX: Double, position: Double)
+    fun swipe(pointer: Long, direction: Swipe)
+    fun up(pointer: Long)
+}
+
 /**
  * Draws the play field and, in play mode, turns touches into session input.
  * [frame] only exists to make the canvas redraw every frame.
+ * In record mode, [composeInput] gets the touches, [grid] draws the beat grid and
+ * [pressedLanes] lights the lanes with a finger down.
  */
 @Composable
 fun PlayfieldCanvas(
@@ -48,6 +60,9 @@ fun PlayfieldCanvas(
     acceptInput: Boolean,
     now: () -> Double,
     modifier: Modifier = Modifier,
+    composeInput: ComposeInput? = null,
+    grid: BeatSnap? = null,
+    pressedLanes: Set<Int> = emptySet(),
 ) {
     val textMeasurer = rememberTextMeasurer()
     val anchors = remember(session) { HashMap<PointerId, Offset>() }
@@ -87,6 +102,43 @@ fun PlayfieldCanvas(
                 }
             }
         }
+    } else if (composeInput != null) {
+        Modifier.pointerInput(composeInput, playfield.laneCount) {
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitPointerEvent()
+                    val laneWidth = size.width.toFloat() / playfield.laneCount
+                    val swipeDistance = laneWidth * 0.35f
+                    val hitY = size.height * HIT_LINE
+                    for (change in event.changes) {
+                        val id = change.id
+                        when {
+                            change.changedToDown() -> {
+                                anchors[id] = change.position
+                                val laneX = change.position.x / laneWidth + 0.5
+                                val position = (hitY - change.position.y) / hitY
+                                composeInput.down(id.value, laneX.toDouble(), position.toDouble())
+                            }
+                            change.changedToUp() -> {
+                                anchors.remove(id)
+                                composeInput.up(id.value)
+                            }
+                            change.positionChanged() -> {
+                                val anchor = anchors[id]
+                                if (anchor != null) {
+                                    val d = change.position - anchor
+                                    classifySwipe(d.x, d.y, swipeDistance)?.let { dir ->
+                                        composeInput.swipe(id.value, dir)
+                                        anchors.remove(id) // one swipe per touch
+                                    }
+                                }
+                            }
+                        }
+                        change.consume()
+                    }
+                }
+            }
+        }
     } else Modifier
 
     Canvas(modifier.then(input)) {
@@ -101,6 +153,32 @@ fun PlayfieldCanvas(
         for (i in 0 until laneCount) {
             drawRect(if (i % 2 == 0) Palette.laneA else Palette.laneB, Offset(i * laneW, 0f), Size(laneW, size.height))
             if (i > 0) drawLine(Palette.laneLine, Offset(i * laneW, 0f), Offset(i * laneW, size.height), 2f)
+        }
+
+        // Lanes with a finger down (record mode).
+        for (lane in pressedLanes) {
+            drawRect(Palette.accent.copy(alpha = 0.18f), Offset((lane - 1) * laneW, 0f), Size(laneW, size.height))
+        }
+
+        // Beat grid (record mode): bar lines, beat lines and fainter grid steps.
+        if (grid != null && grid.isVisible) {
+            val step = grid.stepBeats
+            val fromBeat = floor(playfield.timing.beatAt(songSeconds - 0.3) / step) * step
+            val toBeat = playfield.timing.beatAt(playfield.horizonSeconds(songSeconds))
+            val count = ceil((toBeat - fromBeat) / step).toInt().coerceIn(0, 400)
+            for (i in 0..count) {
+                val beat = fromBeat + i * step
+                if (beat < 0) continue
+                val y = yOf(beat)
+                val whole = kotlin.math.abs(beat - Math.round(beat)) < 1e-6
+                val bar = whole && Math.round(beat) % 4 == 0L
+                val (alpha, width) = when {
+                    bar -> 0.55f to 3f
+                    whole -> 0.35f to 2f
+                    else -> 0.15f to 1.5f
+                }
+                drawLine(Palette.hitLine.copy(alpha = alpha), Offset(0f, y), Offset(size.width, y), width)
+            }
         }
 
         // Lane flashes for notes just reached (watch mode) or just hit (play mode).

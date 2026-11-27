@@ -12,17 +12,25 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.exoplayer.ExoPlayer
+import app.beatcomposer.core.compose.BeatSnap
+import app.beatcomposer.core.compose.ChartDraft
+import app.beatcomposer.core.compose.TapRecorder
+import app.beatcomposer.core.model.Note
+import app.beatcomposer.core.model.Swipe
+import app.beatcomposer.core.moonscraper.MoonscraperWriter
 import app.beatcomposer.core.moonscraper.RailMode
+import app.beatcomposer.core.moonscraper.SongMeta
 import app.beatcomposer.core.play.Cues
 import app.beatcomposer.core.play.Judgement
 import app.beatcomposer.core.play.PlaySession
 import app.beatcomposer.core.play.Playfield
 import app.beatcomposer.core.play.SongTiming
 
-enum class PlayMode { Watch, Play }
+enum class PlayMode { Watch, Play, Record }
 
 class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private val loader = SongLoader(app)
@@ -47,6 +55,24 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     var rate by mutableDoubleStateOf(1.0); private set
     var metronome by mutableStateOf(true)
     var hitSounds by mutableStateOf(false)
+
+    // Composer state
+    /** The chart being edited. Every change rebuilds [playfield]. */
+    var draft by mutableStateOf<ChartDraft?>(null); private set
+    var snap by mutableStateOf(BeatSnap.Quarter); private set
+    /** Subtracted from recorded touches; raise it if recorded notes land late. */
+    var tapLatencyMs by mutableIntStateOf(0); private set
+    /** Bumped on every chart edit, so undo buttons and counts refresh. */
+    var editVersion by mutableIntStateOf(0); private set
+    var message by mutableStateOf<String?>(null)
+    private var recorder: TapRecorder? = null
+    /** Notes placed by a touch while paused, so a swipe can turn them into swipe notes. */
+    private val pausedPlaced = HashMap<Long, Note>()
+    private var audioDurationSeconds: Double? = null
+
+    /** Song length for the timeline: the chart or the audio, whichever is longer. */
+    val lengthSeconds: Double
+        get() = maxOf(playfield?.lengthSeconds ?: 0.0, audioDurationSeconds ?: 0.0)
 
     /** Bumped every frame so the play field redraws. */
     var frame by mutableIntStateOf(0); private set
@@ -79,6 +105,12 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         loaded = loaded?.copy(title = info.title ?: loaded?.title, artist = info.artist ?: loaded?.artist)
     }
 
+    /** Starts a new, empty chart. Set the BPM and the music, then record. */
+    fun newChart() {
+        lastChartUri = null
+        applyLoaded(LoadedChart(ChartDraft.empty(), "New chart", bpm = null, title = "New chart"))
+    }
+
     fun openAudio(uri: Uri, name: String = loader.displayName(uri)) {
         audioUri = null
         audioName = name
@@ -103,6 +135,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private fun applyLoaded(chart: LoadedChart) {
         loaded = chart
         chart.bpm?.let { bpmText = formatBpm(it) }
+        chart.offsetSeconds?.let { audioOffsetMs = (it * 1000).toInt() }
         error = null
     }
 
@@ -123,6 +156,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val bpm = bpm ?: return
         stopPlayer()
         val timing = SongTiming(bpm, audioOffsetMs / 1000.0)
+        draft = ChartDraft(chart)
+        recorder = TapRecorder(timing, snap, tapLatencyMs / 1000.0)
+        audioDurationSeconds = null
         playfield = Playfield(chart, timing, scrollScale)
         session = PlaySession(chart, timing)
         cues = Cues(chart, timing)
@@ -145,6 +181,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun stopPlayer() {
+        // Keep the edits for the next time the player opens.
+        val d = draft
+        if (d != null && d.isDirty) loaded = loaded?.copy(chart = d.toChart(songBeats()))
+        draft = null
+        recorder?.cancelAll()
         player?.release()
         player = null
         isPlaying = false
@@ -162,6 +203,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun pause() {
+        recorder?.cancelAll()
         player?.pause()
         clock.pause()
         isPlaying = false
@@ -169,6 +211,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun seekTo(seconds: Double) {
         val s = seconds.coerceAtLeast(0.0)
+        recorder?.cancelAll()
         player?.seekTo((s * 1000).toLong())
         clock.seek(s)
         songSeconds = s
@@ -198,6 +241,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         audioOffsetMs = ms
         val pf = playfield ?: return
         val timing = SongTiming(pf.timing.bpm, ms / 1000.0)
+        recorder?.timing = timing
         playfield = Playfield(pf.chart, timing, scrollScale)
         session = PlaySession(pf.chart, timing)
         cues = Cues(pf.chart, timing)
@@ -208,11 +252,18 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun onFrame() {
         val t = clock.now()
         songSeconds = t
+        if (audioDurationSeconds == null) {
+            val d = player?.duration ?: C.TIME_UNSET
+            if (d != C.TIME_UNSET && d > 0) {
+                audioDurationSeconds = d / 1000.0
+                rebuildChart() // a new chart gets its stages from the song length
+            }
+        }
         session?.update(t)
         if (isPlaying) playCues(lastFrameSeconds, t)
         lastFrameSeconds = t
         val pf = playfield
-        if (isPlaying && pf != null && player == null && t > pf.lengthSeconds + 2) pause()
+        if (isPlaying && pf != null && player == null && mode != PlayMode.Record && t > pf.lengthSeconds + 2) pause()
         frame++
     }
 
@@ -224,7 +275,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         if (metronome && cueFinder.beatIn(from, to)) {
             c.play(if (cueFinder.barIn(from, to)) ClickPlayer.Sound.Accent else ClickPlayer.Sound.Tick)
         }
-        if (!hitSounds) return
+        if (!hitSounds || mode == PlayMode.Record) return // record mode clicks on each touch instead
         if (mode == PlayMode.Watch) {
             if (cueFinder.noteStartsIn(from, to) > 0) c.play(ClickPlayer.Sound.Hit)
         } else {
@@ -233,6 +284,128 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             val fresh = events.subList(lastEventCount.coerceAtMost(events.size), events.size)
             if (fresh.any { it.judgement != Judgement.Miss }) c.play(ClickPlayer.Sound.Hit)
             lastEventCount = events.size
+        }
+    }
+
+    // --- composer ---
+
+    private fun songBeats(): Double? {
+        val pf = playfield ?: return null
+        return audioDurationSeconds?.let { pf.timing.beatAt(it) }
+    }
+
+    /** Rebuilds the play field (and cues) from the draft after an edit. */
+    private fun rebuildChart() {
+        val d = draft ?: return
+        val pf = playfield ?: return
+        val chart = d.toChart(songBeats())
+        playfield = Playfield(chart, pf.timing, scrollScale)
+        cues = Cues(chart, pf.timing)
+        editVersion++
+    }
+
+    fun changeSnap(value: BeatSnap) {
+        snap = value
+        recorder?.snap = value
+    }
+
+    fun changeTapLatency(ms: Int) {
+        tapLatencyMs = ms
+        recorder?.latencySeconds = ms / 1000.0
+    }
+
+    fun undo() {
+        draft?.undo()
+        rebuildChart()
+    }
+
+    fun redo() {
+        draft?.redo()
+        rebuildChart()
+    }
+
+    /**
+     * Touch input in record mode. While the song plays, touches record notes at the current
+     * song time. While paused, a touch on a note deletes it, and a touch on an empty spot
+     * places a tap there (swipe to make it a swipe note).
+     *
+     * [laneX] is the lane position (lane n spans n - 0.5 .. n + 0.5); [position] is the
+     * track position of the touch (0 = hit line, 1 = top).
+     */
+    fun recordDown(pointer: Long, laneX: Double, position: Double) {
+        val pf = playfield ?: return
+        val d = draft ?: return
+        if (isPlaying) {
+            recorder?.down(pointer, laneX, now())
+            if (hitSounds) clicks?.play(ClickPlayer.Sound.Hit)
+            return
+        }
+        val lane = Math.round(laneX).toInt().coerceIn(1, pf.laneCount)
+        val existing = pf.noteAt(lane, position, songSeconds)
+        if (existing != null) {
+            d.remove(existing)
+        } else {
+            val beat = snap.snap(pf.timing.beatAt(pf.secondsAtPosition(position, songSeconds)))
+            if (beat < 0) return
+            val note = Note.Tap(beat, lane)
+            d.add(note)
+            pausedPlaced[pointer] = note
+        }
+        rebuildChart()
+    }
+
+    fun recordSwipe(pointer: Long, direction: Swipe) {
+        val d = draft ?: return
+        val placed = pausedPlaced.remove(pointer)
+        if (placed is Note.Tap) {
+            d.add(placed.copy(swipe = direction)) // replaces the tap on the same beat and lane
+            rebuildChart()
+            return
+        }
+        val note = recorder?.swipe(pointer, direction, now()) ?: return
+        d.add(note)
+        rebuildChart()
+    }
+
+    fun recordUp(pointer: Long) {
+        pausedPlaced.remove(pointer)
+        val note = recorder?.up(pointer, now()) ?: return
+        draft?.add(note)
+        rebuildChart()
+    }
+
+    /** Lanes with a finger down while recording. */
+    val pressedLanes: Set<Int> get() = recorder?.pressedLanes.orEmpty()
+
+    /** Suggested file name for [saveChart]. */
+    val saveName: String
+        get() = (loaded?.title ?: loaded?.sourceName?.substringBeforeLast('.') ?: "chart")
+            .replace(Regex("[\\/:*?\"<>|]"), "_") + ".chart"
+
+    /** Writes the current chart as a Moonscraper .chart file. */
+    fun saveChart(uri: Uri) {
+        val d = draft ?: return
+        val bpm = playfield?.timing?.bpm ?: return
+        val chart = d.toChart(songBeats())
+        val text = MoonscraperWriter.write(
+            chart,
+            bpm,
+            SongMeta(name = loaded?.title, artist = loaded?.artist, offsetSeconds = audioOffsetMs / 1000.0),
+        )
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    val resolver = getApplication<Application>().contentResolver
+                    requireNotNull(resolver.openOutputStream(uri, "wt")) { "Cannot write the file" }.use {
+                        it.write(text.toByteArray())
+                    }
+                }
+                d.markSaved()
+                editVersion++
+                message = "Saved ${chart.notes.size} notes"
+            } catch (e: Exception) {
+                message = "Could not save: ${e.message ?: e}"
+            }
         }
     }
 

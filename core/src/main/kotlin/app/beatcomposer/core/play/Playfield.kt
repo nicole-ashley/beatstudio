@@ -116,6 +116,43 @@ class Playfield(
         return result
     }
 
+    /**
+     * Inverse of [positionOf]: the song time whose event sits at track [position] at
+     * [songSeconds]. Positions are monotonic in time, so this bisects.
+     */
+    fun secondsAtPosition(position: Double, songSeconds: Double): Double {
+        var lo = songSeconds - 60.0
+        var hi = songSeconds + 60.0
+        repeat(60) {
+            val mid = (lo + hi) / 2
+            if (positionOf(mid, songSeconds) < position) lo = mid else hi = mid
+        }
+        return (lo + hi) / 2
+    }
+
+    /**
+     * The note under a touch, for editing: a note in [lane] whose start is within
+     * [tolerance] track units of [position], or whose hold span covers it. The closest start wins.
+     */
+    fun noteAt(lane: Int, position: Double, songSeconds: Double, tolerance: Double = 0.06): Note? {
+        var best: Note? = null
+        var bestDistance = Double.MAX_VALUE
+        for (note in visibleNotes(songSeconds, behindSeconds = 1.0)) {
+            if (note.lane != lane) continue
+            val start = positionOfBeat(note.startBeat, songSeconds)
+            val end = positionOfBeat(note.endBeat, songSeconds)
+            val distance = when {
+                position in start..end -> 0.0
+                else -> kotlin.math.abs(position - start)
+            }
+            if (distance <= tolerance && distance < bestDistance) {
+                best = note
+                bestDistance = distance
+            }
+        }
+        return best
+    }
+
     /** Index of the stage (0-based) at this song time. Sections are stage ends. */
     fun stageAt(songSeconds: Double): Int {
         val beat = timing.beatAt(songSeconds)

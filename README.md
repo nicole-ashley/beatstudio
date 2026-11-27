@@ -3,8 +3,8 @@
 An Android app to play, test, edit and create Beatstar custom charts, and export them in the
 format the Beatstar mods (Beatstar replacement and Beatclone) load.
 
-Status: **step 2 of 4**. The chart format core and a chart player/tester work. The editor
-(step 3) and direct export to a mod song folder (step 4) come next.
+Status: **step 3 of 4**. The chart format core, a chart player/tester and a live composer
+(record notes by tapping along the song) work. Direct export to a mod song folder (step 4) comes next.
 
 ## Modules
 
@@ -52,6 +52,25 @@ those tests are skipped.
 4. **Watch** plays the chart by itself. **Play** lets you tap, hold, follow rails and swipe, and judges each note.
    Settings: music speed (50 to 100%), metronome and hit sounds (useful without music), audio offset,
    and scroll time. The metronome is on by default when no music is loaded.
+
+## Composing
+
+Open a chart, or press **New empty chart**, set the BPM and pick the music, then open the player
+and choose **Record**.
+
+- **While the song plays**, touch the lanes along the music: a short touch makes a tap, a touch held
+  for half a beat or more makes a hold (it ends where you lift), and a swipe makes a swipe note (or an
+  end swipe on a hold). Notes snap to the beat grid shown on the track.
+- **While paused**, touch a note to delete it, or touch an empty spot to add a tap there (swipe to make
+  it a swipe note). Use the slider to move through the song.
+- **Undo / Redo** under the transport. **Watch** and **Play** test what you recorded at any time.
+- Settings: **snap** (1/1 to 1/8 of a beat, or off) and **tap delay**, subtracted from each touch if your
+  notes land late. Lower music speed makes fast parts easier to record.
+- **Save** writes a Moonscraper `.chart` (the same conventions the converter reads, so it opens again in
+  this app and in Moonscraper). The audio offset goes into `[Song] Offset`.
+
+A new chart gets five equal stages over the song (on whole bars) with the Normal difficulty's default
+speeds and perfect sizes. Rails and effects are not recorded yet; edit them in Moonscraper for now.
 
 Hit windows and the scroll scale are approximations for testing, not the game's exact values.
 

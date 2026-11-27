@@ -1,7 +1,13 @@
 package app.beatcomposer.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +18,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Redo
+import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay
@@ -34,6 +42,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.unit.dp
+import app.beatcomposer.core.compose.BeatSnap
+import app.beatcomposer.core.model.Swipe
+import kotlinx.coroutines.delay
 import app.beatcomposer.core.play.Judgement
 import app.beatcomposer.player.PlayMode
 import app.beatcomposer.player.PlayerViewModel
@@ -43,6 +54,23 @@ import kotlin.math.roundToInt
 fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit) {
     val playfield = vm.playfield ?: return
     var showSettings by remember { mutableStateOf(false) }
+    val saveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        uri?.let(vm::saveChart)
+    }
+    val composeInput = remember(vm) {
+        object : ComposeInput {
+            override fun down(pointer: Long, laneX: Double, position: Double) = vm.recordDown(pointer, laneX, position)
+            override fun swipe(pointer: Long, direction: Swipe) = vm.recordSwipe(pointer, direction)
+            override fun up(pointer: Long) = vm.recordUp(pointer)
+        }
+    }
+    val recording = vm.mode == PlayMode.Record
+    LaunchedEffect(vm.message) {
+        if (vm.message != null) {
+            delay(2500)
+            vm.message = null
+        }
+    }
 
     BackHandler { onBack() }
     val view = LocalView.current
@@ -61,10 +89,11 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit) {
             Column(Modifier.weight(1f)) {
                 Text(vm.loaded?.title ?: vm.loaded?.sourceName ?: "", style = MaterialTheme.typography.titleSmall, maxLines = 1)
                 Text(
-                    "Stage ${playfield.stageAt(vm.songSeconds) + 1} of ${playfield.chart.sections.size}  ·  ${formatTime(vm.songSeconds)} / ${formatTime(playfield.lengthSeconds)}",
+                    "Stage ${playfield.stageAt(vm.songSeconds) + 1} of ${playfield.chart.sections.size.coerceAtLeast(1)}  ·  ${formatTime(vm.songSeconds)} / ${formatTime(vm.lengthSeconds)}",
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
+            TextButton(onClick = { saveLauncher.launch(vm.saveName) }) { Text("Save") }
             TextButton(onClick = { showSettings = !showSettings }) { Text(if (showSettings) "Close" else "Settings") }
         }
 
@@ -79,7 +108,24 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit) {
                 acceptInput = vm.mode == PlayMode.Play,
                 now = vm::now,
                 modifier = Modifier.fillMaxSize(),
+                composeInput = if (recording) composeInput else null,
+                grid = if (recording) vm.snap else null,
+                pressedLanes = if (recording) vm.pressedLanes else emptySet(),
             )
+            vm.message?.let { msg ->
+                Text(
+                    msg,
+                    Modifier.align(Alignment.TopCenter).padding(8.dp).background(Palette.surface).padding(horizontal = 12.dp, vertical = 6.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            if (recording && vm.editVersion >= 0) {
+                Text(
+                    if (vm.isPlaying) "Tap, hold or swipe along the music" else "Paused: tap to add or delete a note",
+                    Modifier.align(Alignment.BottomCenter).padding(8.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
             if (vm.mode == PlayMode.Play) vm.session?.let { s ->
                 if (vm.frame >= 0) {
                     val c = s.counts
@@ -97,9 +143,9 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit) {
 
         // Transport
         Slider(
-            value = vm.songSeconds.toFloat().coerceIn(0f, playfield.lengthSeconds.toFloat().coerceAtLeast(1f)),
+            value = vm.songSeconds.toFloat().coerceIn(0f, vm.lengthSeconds.toFloat().coerceAtLeast(1f)),
             onValueChange = { vm.seekTo(it.toDouble()) },
-            valueRange = 0f..playfield.lengthSeconds.toFloat().coerceAtLeast(1f),
+            valueRange = 0f..vm.lengthSeconds.toFloat().coerceAtLeast(1f),
             modifier = Modifier.padding(horizontal = 12.dp),
         )
         Row(
@@ -113,18 +159,57 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit) {
             }
             FilterChip(selected = vm.mode == PlayMode.Watch, onClick = { vm.mode = PlayMode.Watch }, label = { Text("Watch") })
             FilterChip(selected = vm.mode == PlayMode.Play, onClick = { vm.mode = PlayMode.Play; vm.seekTo(vm.songSeconds) }, label = { Text("Play") })
+            FilterChip(selected = recording, onClick = { vm.mode = PlayMode.Record }, label = { Text("Record") })
+        }
+        if (recording) {
+            val draft = vm.draft
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                // Reading editVersion refreshes this row after every edit.
+                val canUndo = vm.editVersion >= 0 && draft?.canUndo == true
+                IconButton(onClick = vm::undo, enabled = canUndo) { Icon(Icons.AutoMirrored.Filled.Undo, "Undo") }
+                IconButton(onClick = vm::redo, enabled = draft?.canRedo == true) { Icon(Icons.AutoMirrored.Filled.Redo, "Redo") }
+                Text(
+                    "${playfield.chart.notes.size} notes" + if (draft?.isDirty == true) " · not saved" else "",
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.weight(1f),
+                )
+                Text("Snap ${vm.snap.label}", style = MaterialTheme.typography.bodySmall)
+            }
         }
     }
 }
 
 @Composable
 private fun SettingsPanel(vm: PlayerViewModel) {
-    Column(Modifier.fillMaxWidth().background(Palette.surface).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(
+        Modifier.fillMaxWidth().heightIn(max = 380.dp).background(Palette.surface).verticalScroll(rememberScrollState()).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text("Music speed", style = MaterialTheme.typography.labelLarge)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             for (r in listOf(0.5, 0.75, 1.0)) {
                 FilterChip(selected = vm.rate == r, onClick = { vm.changeRate(r) }, label = { Text("${(r * 100).roundToInt()}%") })
             }
+        }
+        Text("Recording: snap to", style = MaterialTheme.typography.labelLarge)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            for (s in BeatSnap.entries) {
+                FilterChip(selected = vm.snap == s, onClick = { vm.changeSnap(s) }, label = { Text(s.label) })
+            }
+        }
+        Text("Tap delay: ${vm.tapLatencyMs} ms (raise it if recorded notes land late)", style = MaterialTheme.typography.labelLarge)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { vm.changeTapLatency(vm.tapLatencyMs - 10) }) { Text("−10") }
+            Slider(
+                value = vm.tapLatencyMs.toFloat(),
+                onValueChange = { vm.changeTapLatency(it.roundToInt()) },
+                valueRange = -200f..300f,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = { vm.changeTapLatency(vm.tapLatencyMs + 10) }) { Text("+10") }
         }
         Text("Sounds", style = MaterialTheme.typography.labelLarge)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
