@@ -1,0 +1,114 @@
+package app.beatcomposer.core
+
+import app.beatcomposer.core.model.BeatstarChart
+import app.beatcomposer.core.model.Note
+import app.beatcomposer.core.model.NotePoint
+import app.beatcomposer.core.model.Swipe
+import app.beatcomposer.core.model.TimedMultiplier
+import app.beatcomposer.core.play.Judgement
+import app.beatcomposer.core.play.PlaySession
+import app.beatcomposer.core.play.Playfield
+import app.beatcomposer.core.play.SongTiming
+import app.beatcomposer.core.play.classifySwipe
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Test
+
+class PlaySessionTest {
+    // 60 BPM: one beat per second.
+    private val timing = SongTiming(60.0)
+
+    private fun chart(vararg notes: Note) = BeatstarChart(
+        id = 1, interactionsId = "t", notes = notes.toList(), sections = listOf(100.0),
+        perfectSizes = listOf(TimedMultiplier(null, 1.0)), speeds = listOf(TimedMultiplier(null, 0.5)), effects = emptyList(),
+    )
+
+    private fun last(s: PlaySession) = s.events.last().judgement
+
+    @Test
+    fun `judges taps by timing error`() {
+        val s = PlaySession(chart(Note.Tap(1.0, 1), Note.Tap(2.0, 2), Note.Tap(3.0, 3), Note.Tap(4.0, 1)), timing)
+        s.pointerDown(1, 1.0, 1.01); assertEquals(Judgement.PerfectPlus, last(s))
+        s.pointerDown(2, 2.1, 2.07); assertEquals(Judgement.Perfect, last(s))
+        s.pointerDown(3, 3.0, 2.88); assertEquals(Judgement.Great, last(s))
+        s.update(4.5); assertEquals(Judgement.Miss, last(s))
+        assertEquals(3, s.maxCombo)
+        assertEquals(0, s.combo)
+    }
+
+    @Test
+    fun `ignores touches in the wrong lane or far from any note`() {
+        val s = PlaySession(chart(Note.Tap(1.0, 1)), timing)
+        s.pointerDown(1, 2.0, 1.0)
+        s.pointerDown(2, 1.0, 0.5)
+        assertEquals(0, s.judgedCount)
+    }
+
+    @Test
+    fun `holds must be held to the end`() {
+        val hold = Note.Hold(NotePoint(1.0, 2), NotePoint(3.0, 2))
+        val ok = PlaySession(chart(hold), timing)
+        ok.pointerDown(1, 2.0, 1.0)
+        ok.update(2.0)
+        assertEquals(0, ok.judgedCount)
+        ok.update(3.0)
+        assertEquals(Judgement.PerfectPlus, last(ok))
+
+        val early = PlaySession(chart(hold), timing)
+        early.pointerDown(1, 2.0, 1.0)
+        early.pointerUp(1, 2.0)
+        assertEquals(Judgement.Miss, last(early))
+    }
+
+    @Test
+    fun `swipe notes need the right direction`() {
+        val s = PlaySession(chart(Note.Tap(1.0, 1, Swipe.Up), Note.Tap(2.0, 1, Swipe.Left)), timing)
+        s.pointerDown(1, 1.0, 1.0); s.swipe(1, Swipe.Up, 1.05)
+        assertEquals(Judgement.PerfectPlus, last(s))
+        s.pointerDown(2, 1.0, 2.0); s.swipe(2, Swipe.Right, 2.05)
+        assertEquals(Judgement.Miss, last(s))
+    }
+
+    @Test
+    fun `hold swipes are judged at the end`() {
+        val s = PlaySession(chart(Note.Hold(NotePoint(1.0, 1), NotePoint(2.0, 1), swipe = Swipe.Down)), timing)
+        s.pointerDown(1, 1.0, 1.0)
+        s.update(2.0)
+        assertEquals(0, s.judgedCount)
+        s.swipe(1, Swipe.Down, 2.05)
+        assertEquals(Judgement.Perfect, last(s))
+    }
+
+    @Test
+    fun `rails break when the finger leaves the line`() {
+        val rail = Note.Rail(listOf(NotePoint(1.0, 1), NotePoint(2.0, 3), NotePoint(3.0, 3)))
+        val ok = PlaySession(chart(rail), timing)
+        ok.pointerDown(1, 1.0, 1.0)
+        ok.pointerMove(1, 2.0, 1.5)
+        ok.pointerMove(1, 3.0, 2.5)
+        ok.update(3.0)
+        assertEquals(Judgement.PerfectPlus, last(ok))
+
+        val broken = PlaySession(chart(rail), timing)
+        broken.pointerDown(1, 1.0, 1.0)
+        broken.pointerMove(1, 1.0, 1.9)
+        assertEquals(Judgement.Miss, last(broken))
+    }
+
+    @Test
+    fun `classifies swipe directions`() {
+        assertEquals(Swipe.Up, classifySwipe(0f, -100f, 10f))
+        assertEquals(Swipe.DownRight, classifySwipe(70f, 70f, 10f))
+        assertEquals(Swipe.Right, classifySwipe(70f, 60f, 10f, allowDiagonals = false))
+        assertNull(classifySwipe(3f, 3f, 10f))
+    }
+
+    @Test
+    fun `playfield positions notes by the speed timeline`() {
+        val pf = Playfield(chart(Note.Tap(4.0, 1), Note.Tap(10.0, 2)), timing, approachSecondsPerUnit = 4.0)
+        // Speed 0.5 × 4 s = 2 s on screen.
+        assertEquals(0.5, pf.positionOfBeat(4.0, 3.0), 1e-9)
+        assertEquals(listOf(4.0), pf.visibleNotes(3.0).map { it.startBeat })
+        assertEquals(0, pf.stageAt(3.0))
+    }
+}
