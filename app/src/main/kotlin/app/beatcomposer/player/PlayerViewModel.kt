@@ -12,6 +12,8 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.exoplayer.ExoPlayer
 import app.beatcomposer.core.moonscraper.RailMode
+import app.beatcomposer.core.play.Cues
+import app.beatcomposer.core.play.Judgement
 import app.beatcomposer.core.play.PlaySession
 import app.beatcomposer.core.play.Playfield
 import app.beatcomposer.core.play.SongTiming
@@ -37,10 +39,17 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     var audioOffsetMs by mutableIntStateOf(0)
     var scrollScale by mutableDoubleStateOf(2.4)
     var rate by mutableDoubleStateOf(1.0); private set
+    var metronome by mutableStateOf(true)
+    var hitSounds by mutableStateOf(true)
+
     /** Bumped every frame so the play field redraws. */
     var frame by mutableIntStateOf(0); private set
 
     private var player: ExoPlayer? = null
+    private var clicks: ClickPlayer? = null
+    private var cues: Cues? = null
+    private var lastFrameSeconds = 0.0
+    private var lastEventCount = 0
     private var clock = PlaybackClock(null)
     private var lastChartUri: Uri? = null
 
@@ -95,6 +104,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val timing = SongTiming(bpm, audioOffsetMs / 1000.0)
         playfield = Playfield(chart, timing, scrollScale)
         session = PlaySession(chart, timing)
+        cues = Cues(chart, timing)
+        if (clicks == null) clicks = ClickPlayer()
+        metronome = audioUri == null
+        lastEventCount = 0
         val uri = audioUri
         player = uri?.let {
             ExoPlayer.Builder(getApplication<Application>()).build().apply {
@@ -138,9 +151,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         player?.seekTo((s * 1000).toLong())
         clock.seek(s)
         songSeconds = s
+        lastFrameSeconds = s
         // Judging restarts from the new position.
         val pf = playfield ?: return
         session = PlaySession(pf.chart, pf.timing)
+        lastEventCount = 0
     }
 
     fun restart() {
@@ -164,6 +179,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val timing = SongTiming(pf.timing.bpm, ms / 1000.0)
         playfield = Playfield(pf.chart, timing, scrollScale)
         session = PlaySession(pf.chart, timing)
+        cues = Cues(pf.chart, timing)
+        lastEventCount = 0
     }
 
     /** Called once per frame while the player screen is shown. */
@@ -171,6 +188,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val t = clock.now()
         songSeconds = t
         session?.update(t)
+        if (isPlaying) playCues(lastFrameSeconds, t)
+        lastFrameSeconds = t
         val pf = playfield
         if (isPlaying && pf != null && player == null && t > pf.lengthSeconds + 2) pause()
         frame++
@@ -178,7 +197,27 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun now(): Double = clock.now()
 
+    private fun playCues(from: Double, to: Double) {
+        val c = clicks ?: return
+        val cueFinder = cues ?: return
+        if (metronome && cueFinder.beatIn(from, to)) {
+            c.play(if (cueFinder.barIn(from, to)) ClickPlayer.Sound.Accent else ClickPlayer.Sound.Tick)
+        }
+        if (!hitSounds) return
+        if (mode == PlayMode.Watch) {
+            if (cueFinder.noteStartsIn(from, to) > 0) c.play(ClickPlayer.Sound.Hit)
+        } else {
+            // In play mode, sound only the notes the player actually hit.
+            val events = session?.events ?: return
+            val fresh = events.subList(lastEventCount.coerceAtMost(events.size), events.size)
+            if (fresh.any { it.judgement != Judgement.Miss }) c.play(ClickPlayer.Sound.Hit)
+            lastEventCount = events.size
+        }
+    }
+
     override fun onCleared() {
+        clicks?.release()
+        clicks = null
         player?.release()
         player = null
     }

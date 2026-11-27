@@ -45,7 +45,8 @@ Every `.bundle` there must decode and re-encode byte for byte. Without the varia
 2. **Tempo**: `.chart` files and song folders give the BPM. For a lone `chart.bundle`, type it or load `info.json`.
 3. **Music**: pick your own audio file (MP3, OGG, FLAC...). The Wwise audio inside `audio.bundle` is not played yet.
 4. **Watch** plays the chart by itself. **Play** lets you tap, hold, follow rails and swipe, and judges each note.
-   Settings: music speed (50 to 100%), audio offset, and scroll time.
+   Settings: music speed (50 to 100%), metronome and hit sounds (useful without music), audio offset,
+   and scroll time. The metronome is on by default when no music is loaded.
 
 Hit windows and the scroll scale are approximations for testing, not the game's exact values.
 

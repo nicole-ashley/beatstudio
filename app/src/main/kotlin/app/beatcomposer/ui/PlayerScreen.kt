@@ -126,6 +126,11 @@ private fun SettingsPanel(vm: PlayerViewModel) {
                 FilterChip(selected = vm.rate == r, onClick = { vm.changeRate(r) }, label = { Text("${(r * 100).roundToInt()}%") })
             }
         }
+        Text("Sounds", style = MaterialTheme.typography.labelLarge)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FilterChip(selected = vm.metronome, onClick = { vm.metronome = !vm.metronome }, label = { Text("Metronome") })
+            FilterChip(selected = vm.hitSounds, onClick = { vm.hitSounds = !vm.hitSounds }, label = { Text("Hit sounds") })
+        }
         Text("Audio offset: ${vm.audioOffsetMs} ms (positive if the notes come too early)", style = MaterialTheme.typography.labelLarge)
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = { vm.changeAudioOffset(vm.audioOffsetMs - 10) }) { Text("−10") }
