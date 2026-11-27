@@ -11,3 +11,4 @@ captures/
 # and point BEAT_COMPOSER_SAMPLES at their folder to run the optional sample tests.
 *.bundle
 samples/
+__pycache__/
