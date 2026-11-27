@@ -276,7 +276,7 @@ private fun RowScope.Segment(text: String, selected: Boolean = false, enabled: B
             .weight(1f)
             .height(38.dp)
             .padding(2.dp)
-            .background(if (selected) Palette.accent.copy(alpha = 0.85f) else Palette.surface.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+            .background(if (selected) Palette.accent else Palette.surface, RoundedCornerShape(8.dp))
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
