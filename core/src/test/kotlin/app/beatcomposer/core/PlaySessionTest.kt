@@ -111,4 +111,23 @@ class PlaySessionTest {
         assertEquals(listOf(4.0), pf.visibleNotes(3.0).map { it.startBeat })
         assertEquals(0, pf.stageAt(3.0))
     }
+
+    @Test
+    fun `notes after a speed change approach at the new speed`() {
+        // Speed 0.5 until beat 10, then 0.25: 2 s on screen, then 1 s on screen (approachSecondsPerUnit 4).
+        val c = chart(Note.Tap(9.0, 1), Note.Tap(11.0, 2)).copy(
+            speeds = listOf(TimedMultiplier(null, 0.5), TimedMultiplier(10.0, 0.25)),
+        )
+        val pf = Playfield(c, timing, approachSecondsPerUnit = 4.0)
+        // At t = 9.5: 0.5 s at 0.5 units/s, then 1 s at 1 unit/s.
+        assertEquals(0.25 + 1.0, pf.positionOfBeat(11.0, 9.5), 1e-9)
+        assertEquals(-0.25, pf.positionOfBeat(9.0, 9.5), 1e-9)
+        // Top of the track at t = 9.5 is 0.5 s of old speed plus 0.75 s of new speed away.
+        assertEquals(10.75, pf.horizonSeconds(9.5), 1e-9)
+        assertEquals(listOf(9.0), pf.visibleNotes(9.2).map { it.startBeat })
+        // After the change everything moves at the new speed.
+        assertEquals(0.5, pf.positionOfBeat(11.0, 10.5), 1e-9)
+        assertEquals(1.0, pf.approachSeconds(12.0), 1e-9)
+        assertEquals(1.5, pf.approachSeconds(10.5), 1e-9)
+    }
 }

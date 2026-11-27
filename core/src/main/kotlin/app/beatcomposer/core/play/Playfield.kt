@@ -7,9 +7,11 @@ import app.beatcomposer.core.model.Note
  * Pure layout math for drawing a chart: where each note is at a given song time.
  *
  * Positions are in "track units": 0.0 is the hit line, 1.0 is the top of the visible track.
- * The UI maps those to pixels. Scroll speed follows the chart's speed timeline: a note is
- * visible for `speedMultiplier × approachSecondsPerUnit` seconds before it reaches the hit
- * line, so a lower multiplier scrolls faster, as in the game.
+ * The UI maps those to pixels. Scroll speed follows the chart's speed timeline: while a
+ * multiplier `m` is active, the track moves `1 / (m × approachSecondsPerUnit)` units per
+ * second, so a lower multiplier scrolls faster, as in the game. A note's position is that
+ * speed integrated from now to the note, so notes after a speed change are already spaced
+ * for the new speed while they approach.
  */
 class Playfield(
     val chart: BeatstarChart,
@@ -21,16 +23,80 @@ class Playfield(
     val speeds = MultiplierTimeline(chart.speeds, default = 0.8)
     val perfectSizes = MultiplierTimeline(chart.perfectSizes, default = 1.0)
 
+    /** Speed steps in song seconds: (start time, multiplier), sorted, first one from -infinity. */
+    private val speedSteps: List<Pair<Double, Double>> = run {
+        val sorted = chart.speeds.map { (it.beat ?: 0.0) to it.multiplier }.sortedBy { it.first }
+        if (sorted.isEmpty()) listOf(Double.NEGATIVE_INFINITY to 0.8)
+        else sorted.mapIndexed { i, (beat, m) ->
+            (if (i == 0) Double.NEGATIVE_INFINITY else timing.secondsAt(beat)) to m
+        }
+    }
+
+    private fun stepIndexAt(seconds: Double): Int {
+        var lo = 0
+        var hi = speedSteps.size - 1
+        while (lo < hi) {
+            val mid = (lo + hi + 1) / 2
+            if (speedSteps[mid].first <= seconds) lo = mid else hi = mid - 1
+        }
+        return lo
+    }
+
+    private fun unitsPerSecond(stepIndex: Int): Double = 1.0 / (speedSteps[stepIndex].second * approachSecondsPerUnit)
+
     private val notesByStart = chart.notes.sortedBy { it.startBeat }
     private val noteTimes = notesByStart.map { timing.secondsAt(it.startBeat) to timing.secondsAt(it.endBeat) }
 
-    /** Seconds a note is on screen at this song time. */
-    fun approachSeconds(songSeconds: Double): Double =
-        speeds.at(timing.beatAt(songSeconds)) * approachSecondsPerUnit
+    /** Seconds a note takes from the top of the track to the hit line, if it arrives at this song time. */
+    fun approachSeconds(songSeconds: Double): Double = songSeconds - horizonStart(songSeconds)
 
-    /** Track position (0 = hit line, 1 = top) of an event at [eventSeconds]. */
-    fun positionOf(eventSeconds: Double, songSeconds: Double): Double =
-        (eventSeconds - songSeconds) / approachSeconds(songSeconds)
+    /** Song time when the track position of [songSeconds] was 1 (the top). */
+    private fun horizonStart(songSeconds: Double): Double {
+        var remaining = 1.0
+        var i = stepIndexAt(songSeconds)
+        var t = songSeconds
+        while (true) {
+            val start = speedSteps[i].first
+            val span = (t - start) * unitsPerSecond(i)
+            if (span >= remaining || i == 0) return t - remaining / unitsPerSecond(i)
+            remaining -= span
+            t = start
+            i--
+        }
+    }
+
+    /** Song time of whatever is at the top of the track (position 1) at [songSeconds]. */
+    fun horizonSeconds(songSeconds: Double): Double {
+        var remaining = 1.0
+        var i = stepIndexAt(songSeconds)
+        var t = songSeconds
+        while (true) {
+            val end = if (i + 1 < speedSteps.size) speedSteps[i + 1].first else Double.POSITIVE_INFINITY
+            val span = (end - t) * unitsPerSecond(i)
+            if (span >= remaining) return t + remaining / unitsPerSecond(i)
+            remaining -= span
+            t = end
+            i++
+        }
+    }
+
+    /**
+     * Track position (0 = hit line, 1 = top) of an event at [eventSeconds]: the scroll speed
+     * integrated from [songSeconds] to the event. Past events move at the current speed.
+     */
+    fun positionOf(eventSeconds: Double, songSeconds: Double): Double {
+        var i = stepIndexAt(songSeconds)
+        if (eventSeconds <= songSeconds) return (eventSeconds - songSeconds) * unitsPerSecond(i)
+        var t = songSeconds
+        var pos = 0.0
+        while (true) {
+            val end = if (i + 1 < speedSteps.size) speedSteps[i + 1].first else Double.POSITIVE_INFINITY
+            if (eventSeconds <= end) return pos + (eventSeconds - t) * unitsPerSecond(i)
+            pos += (end - t) * unitsPerSecond(i)
+            t = end
+            i++
+        }
+    }
 
     fun positionOfBeat(beat: Double, songSeconds: Double): Double = positionOf(timing.secondsAt(beat), songSeconds)
 
@@ -39,7 +105,7 @@ class Playfield(
      * the hit line up to the top of the track.
      */
     fun visibleNotes(songSeconds: Double, behindSeconds: Double = 0.3): List<Note> {
-        val top = songSeconds + approachSeconds(songSeconds)
+        val top = horizonSeconds(songSeconds)
         val bottom = songSeconds - behindSeconds
         val result = ArrayList<Note>()
         for (i in notesByStart.indices) {

@@ -7,6 +7,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -120,8 +121,8 @@ fun PlayfieldCanvas(
         drawLine(Palette.hitLine.copy(alpha = 0.8f), Offset(0f, hitY), Offset(size.width, hitY), 3f)
 
         // Notes, far ones first so near ones draw on top.
-        val tileW = laneW * 0.84f
-        val tileH = laneW * 0.42f
+        val tileW = laneW * 0.88f
+        val tileH = tileW * 1.08f
         val visible = playfield.visibleNotes(songSeconds)
         for (note in visible.asReversed()) {
             val index = session?.noteIndex(note) ?: -1
@@ -137,9 +138,10 @@ fun PlayfieldCanvas(
                     val yEnd = yOf(note.endBeat)
                     drawRoundRect(
                         Palette.hold.copy(alpha = if (held) 0.95f else 0.75f),
-                        Offset(x - tileW * 0.3f, yEnd), Size(tileW * 0.6f, (yStart - yEnd).coerceAtLeast(0f)),
-                        CornerRadius(tileW * 0.1f),
+                        Offset(x - tileW * 0.2f, yEnd), Size(tileW * 0.4f, (yStart - yEnd).coerceAtLeast(0f)),
+                        CornerRadius(tileW * 0.08f),
                     )
+                    drawGlowLine(Offset(x, yEnd), Offset(x, yStart), tileW * 0.025f)
                     drawTile(x, yStart, tileW, tileH, null)
                     note.swipe?.let { drawArrow(Offset(x, yEnd), tileH * 0.55f, it) }
                 }
@@ -150,7 +152,7 @@ fun PlayfieldCanvas(
         // Effect names (the game shows visual effects; we only label them).
         playfield.chart.effects.lastOrNull { e -> val s = playfield.timing.secondsAt(e.beat); songSeconds - s in 0.0..0.8 }?.let { e ->
             val label = e.effectIds.joinToString(" + ") { Effects.name(it) ?: "#$it" }
-            drawText(textMeasurer, label, Offset(16f, 16f), TextStyle(color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp))
+            drawText(textMeasurer, label, Offset(16f, 16f), TextStyle(color = Color.Black.copy(alpha = 0.7f), fontSize = 12.sp))
         }
 
         // Last judgement
@@ -168,15 +170,40 @@ fun PlayfieldCanvas(
     }
 }
 
+/**
+ * A note tile like the game's: a glossy black block with a lighter bevelled edge underneath
+ * for depth, and a glowing bar (tap) or arrow (swipe) on top. [cy] is the hit point: the
+ * middle of the top face.
+ */
 private fun DrawScope.drawTile(cx: Float, cy: Float, w: Float, h: Float, swipe: Swipe?) {
-    val topLeft = Offset(cx - w / 2, cy - h / 2)
-    drawRoundRect(Palette.tile, topLeft, Size(w, h), CornerRadius(h * 0.18f))
-    drawRoundRect(Palette.tileEdge, topLeft, Size(w, h), CornerRadius(h * 0.18f), style = Stroke(width = 3f))
+    val depth = h * 0.09f
+    val faceH = h - depth
+    val radius = CornerRadius(w * 0.12f)
+    val left = cx - w / 2
+    val faceTop = cy - faceH / 2
+    // Side (visible below the face), then the face on top of it.
+    drawRoundRect(
+        Brush.verticalGradient(listOf(Palette.tileSide, Palette.tileSideDark), startY = cy, endY = faceTop + h),
+        Offset(left, faceTop + depth), Size(w, faceH), radius,
+    )
+    drawRoundRect(
+        Brush.verticalGradient(listOf(Palette.tileTop, Palette.tile, Palette.tile), startY = faceTop, endY = faceTop + faceH),
+        Offset(left, faceTop), Size(w, faceH), radius,
+    )
+    // Rim highlight around the face.
+    drawRoundRect(Color.White.copy(alpha = 0.18f), Offset(left, faceTop), Size(w, faceH), radius, style = Stroke(width = w * 0.015f))
     if (swipe == null) {
-        drawLine(Palette.accent, Offset(cx - w * 0.3f, cy), Offset(cx + w * 0.3f, cy), h * 0.12f, StrokeCap.Round)
+        drawGlowLine(Offset(cx - w * 0.3f, cy), Offset(cx + w * 0.3f, cy), faceH * 0.05f)
     } else {
-        drawArrow(Offset(cx, cy), h * 0.36f, swipe)
+        drawArrow(Offset(cx, cy), faceH * 0.3f, swipe)
     }
+}
+
+/** A white line with a soft blue halo, like the glowing marks on the game's tiles. */
+private fun DrawScope.drawGlowLine(from: Offset, to: Offset, width: Float) {
+    drawLine(Palette.glowHalo.copy(alpha = 0.25f), from, to, width * 4.5f, StrokeCap.Round)
+    drawLine(Palette.glowHalo, from, to, width * 2.4f, StrokeCap.Round)
+    drawLine(Palette.glow, from, to, width, StrokeCap.Round)
 }
 
 private fun DrawScope.drawArrow(center: Offset, half: Float, swipe: Swipe) {
@@ -185,16 +212,16 @@ private fun DrawScope.drawArrow(center: Offset, half: Float, swipe: Swipe) {
     val uy = swipe.dy / len
     val tip = Offset(center.x + ux * half, center.y + uy * half)
     val tail = Offset(center.x - ux * half, center.y - uy * half)
-    val stroke = half * 0.32f
-    drawLine(Palette.swipe, tail, tip, stroke, StrokeCap.Round)
+    val stroke = half * 0.24f
     // Arrow head: two lines at ±135° from the direction.
-    val head = half * 0.65f
+    val head = half * 0.7f
     val c = -0.7071f
     val s = 0.7071f
     val left = Offset(tip.x + (ux * c - uy * s) * head, tip.y + (ux * s + uy * c) * head)
     val right = Offset(tip.x + (ux * c + uy * s) * head, tip.y + (-ux * s + uy * c) * head)
-    drawLine(Palette.swipe, tip, left, stroke, StrokeCap.Round)
-    drawLine(Palette.swipe, tip, right, stroke, StrokeCap.Round)
+    drawGlowLine(tail, tip, stroke)
+    drawGlowLine(tip, left, stroke)
+    drawGlowLine(tip, right, stroke)
 }
 
 private fun DrawScope.drawRail(
@@ -215,6 +242,7 @@ private fun DrawScope.drawRail(
         if (started && p.beat <= beatNow) continue
         path.lineTo(laneX(p.lane.toDouble()), yOf(p.beat))
     }
+    drawPath(path, Palette.railCore.copy(alpha = 0.25f), style = Stroke(width = laneW * 0.46f, cap = StrokeCap.Round, join = StrokeJoin.Round))
     drawPath(path, Palette.rail, style = Stroke(width = laneW * 0.42f, cap = StrokeCap.Round, join = StrokeJoin.Round))
     drawPath(path, Palette.railCore, style = Stroke(width = laneW * 0.06f, cap = StrokeCap.Round, join = StrokeJoin.Round))
     val head = if (started) Offset(laneX(note.laneAt(beatNow)), hitY) else Offset(laneX(note.lane.toDouble()), yOf(note.startBeat))
