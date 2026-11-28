@@ -77,11 +77,12 @@ class ChartDraft(
 
     /**
      * Adds a note. A note already starting on the same beat and lane is replaced, and so is
-     * a note whose span the new note's start falls in (in the same lane), so the lane never
-     * holds two overlapping notes.
+     * a hold or rail that covers the new note's lane where it starts (or a note that starts
+     * where the new hold or rail covers its lane), so the lane never holds two overlapping notes.
+     * A rail only covers the lane it is in at that moment, not the lane it started in.
      */
     fun add(note: Note) {
-        val kept = notes.filterNot { it.lane == note.lane && overlaps(it, note) }
+        val kept = notes.filterNot { overlaps(it, note) }
         change(kept + note)
     }
 
@@ -105,7 +106,7 @@ class ChartDraft(
         if (old == new && new.isNotEmpty()) return
         val oldSet = old.toSet()
         val kept = notes.filterNot { it in oldSet }
-            .filterNot { existing -> new.any { n -> existing.lane == n.lane && overlaps(existing, n) } }
+            .filterNot { existing -> new.any { n -> overlaps(existing, n) } }
         change(kept + new)
     }
 
@@ -241,11 +242,17 @@ class ChartDraft(
             return (1..STAGE_COUNT).map { i -> ceil(bars * i / STAGE_COUNT.toDouble()) * 4.0 }
         }
 
+        /**
+         * True when the two notes start on the same beat and lane, or when the later one starts
+         * inside the earlier hold or rail, in the lane that hold or rail is in at that beat.
+         */
         private fun overlaps(existing: Note, new: Note): Boolean {
-            if (abs(existing.startBeat - new.startBeat) < SAME_BEAT) return true
+            if (abs(existing.startBeat - new.startBeat) < SAME_BEAT) return existing.lane == new.lane
             val (first, second) = if (existing.startBeat < new.startBeat) existing to new else new to existing
             // Only a hold or rail spans time; the later note must start inside it.
-            return first.endBeat > first.startBeat && second.startBeat <= first.endBeat + SAME_BEAT
+            if (first.endBeat <= first.startBeat || second.startBeat > first.endBeat + SAME_BEAT) return false
+            val covered = if (first is Note.Rail) first.laneAt(second.startBeat) else first.lane.toDouble()
+            return abs(covered - second.lane) < 0.5
         }
     }
 }

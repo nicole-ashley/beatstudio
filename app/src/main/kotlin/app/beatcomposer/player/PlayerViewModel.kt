@@ -37,6 +37,8 @@ import app.beatcomposer.core.model.Note
 import app.beatcomposer.core.model.NotePoint
 import app.beatcomposer.core.model.NoteSize
 import app.beatcomposer.core.model.Swipe
+import app.beatcomposer.core.moonscraper.MoonscraperCompatibility
+import app.beatcomposer.core.moonscraper.MoonscraperIssue
 import app.beatcomposer.core.moonscraper.MoonscraperWriter
 import app.beatcomposer.core.moonscraper.RailMode
 import app.beatcomposer.core.moonscraper.SongMeta
@@ -1120,12 +1122,24 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         get() = (loaded?.title ?: loaded?.sourceName?.substringBeforeLast('.') ?: "chart")
             .replace(Regex("[\\/:*?\"<>|]"), "_") + ".chart"
 
+    /** The chart [saveChart] writes: from the editor (the draft) or from the export page (the player is closed there). */
+    private fun chartToSave(): BeatstarChart? = draft?.toChart(songBeats()) ?: loaded?.chart
+
+    /**
+     * Notes that a .chart file would not keep (see [MoonscraperCompatibility]), with their song time
+     * in seconds, so the export can warn first. Empty when there is nothing to save.
+     */
+    fun moonscraperIssues(): List<Pair<Double, MoonscraperIssue>> {
+        val timing = playfield?.timing ?: timing ?: return emptyList()
+        val chart = chartToSave() ?: return emptyList()
+        return MoonscraperCompatibility.check(chart, timing.bpm, timing.changes).map { timing.secondsAt(it.beat) to it }
+    }
+
     /** Writes the current chart as a Moonscraper .chart file. */
     fun saveChart(uri: Uri) {
-        // From the editor (the draft) or from the export page (the player is closed there).
         val d = draft
         val timing = playfield?.timing ?: timing ?: return
-        val chart = d?.toChart(songBeats()) ?: loaded?.chart ?: return
+        val chart = chartToSave() ?: return
         val text = MoonscraperWriter.write(
             chart,
             timing.bpm,

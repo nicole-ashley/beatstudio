@@ -46,6 +46,7 @@ import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
@@ -83,6 +84,7 @@ import app.beatcomposer.core.model.BeatstarChart
 import app.beatcomposer.core.model.Difficulty
 import app.beatcomposer.core.model.Effects
 import app.beatcomposer.core.model.Note
+import app.beatcomposer.core.moonscraper.MoonscraperIssue
 import app.beatcomposer.core.model.NoteSize
 import app.beatcomposer.core.model.Swipe
 import kotlinx.coroutines.delay
@@ -99,6 +101,18 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
         uri?.let(vm::saveChart)
     }
     var showExportMenu by remember { mutableStateOf(false) }
+    // Notes a .chart would not keep; while set, a warning shows before the file is picked.
+    var chartWarning by remember { mutableStateOf<List<Pair<Double, MoonscraperIssue>>?>(null) }
+    chartWarning?.let { issues ->
+        MoonscraperWarningDialog(
+            issues,
+            onExport = {
+                chartWarning = null
+                saveChart.launch(vm.saveName)
+            },
+            onDismiss = { chartWarning = null },
+        )
+    }
     var showStats by remember { mutableStateOf(false) }
     val composeInput = remember(vm) {
         object : ComposeInput {
@@ -211,7 +225,12 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
                                 text = { Text("Chart (.chart)") },
                                 onClick = {
                                     showExportMenu = false
-                                    saveChart.launch(vm.saveName)
+                                    val issues = vm.moonscraperIssues()
+                                    if (issues.isEmpty()) {
+                                        saveChart.launch(vm.saveName)
+                                    } else {
+                                        chartWarning = issues
+                                    }
                                 },
                             )
                             DropdownMenuItem(
@@ -743,6 +762,36 @@ private fun ProjectSettings(vm: PlayerViewModel, onOpenTempo: () -> Unit) {
         )
     }
 }
+
+/** Warns that a .chart file would not keep some notes, and lets the export go ahead anyway. */
+@Composable
+private fun MoonscraperWarningDialog(issues: List<Pair<Double, MoonscraperIssue>>, onExport: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Not all of this chart fits in a .chart") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                val count = if (issues.size == 1) "1 note" else "${issues.size} notes"
+                Text(
+                    "$count may change in a Moonscraper .chart file. Beatstar exports keep them as they are.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Spacer(Modifier.height(8.dp))
+                issues.take(MAX_LISTED_ISSUES).forEach { (seconds, issue) ->
+                    Text("${formatTime(seconds)}, lane ${issue.note.lane}: ${issue.message}", style = MaterialTheme.typography.bodySmall)
+                    Spacer(Modifier.height(4.dp))
+                }
+                if (issues.size > MAX_LISTED_ISSUES) {
+                    Text("…and ${issues.size - MAX_LISTED_ISSUES} more", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onExport) { Text("Export anyway") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+private const val MAX_LISTED_ISSUES = 8
 
 private fun formatTime(seconds: Double): String {
     val s = seconds.coerceAtLeast(0.0).toInt()
