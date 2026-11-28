@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Splash screen icon (Android 12+): the launcher icon's three tiles drop in one after
-  another onto the hit line. Scaled down so it fits the splash screen's round mask.
+  Splash screen icon (Android 12+): the launcher icon's tile drops onto the hit line. Scaled down so it fits the splash screen's round mask.
 -->
 <animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt">
@@ -16,15 +15,9 @@
                 android:pivotY="54"
                 android:scaleX="0.85"
                 android:scaleY="0.85">
-                <path android:fillColor="#FF66D9FF" android:pathData="M24,62h60v3h-60z" />
+                <path android:fillColor="#FF66D9FF" android:pathData="M22,52h64v4h-64z" />
                 <group android:name="tile1" android:translateY="-70">
-                    <path android:fillColor="#FFFFFFFF" android:pathData="M29.5,30h11.0a3.5,3.5 0,0 1,3.5 3.5v4.0a3.5,3.5 0,0 1,-3.5 3.5h-11.0a3.5,3.5 0,0 1,-3.5 -3.5v-4.0a3.5,3.5 0,0 1,3.5 -3.5z" />
-                </group>
-                <group android:name="tile2" android:translateY="-70">
-                    <path android:fillColor="#FFFFFFFF" android:pathData="M48.5,44h11.0a3.5,3.5 0,0 1,3.5 3.5v4.0a3.5,3.5 0,0 1,-3.5 3.5h-11.0a3.5,3.5 0,0 1,-3.5 -3.5v-4.0a3.5,3.5 0,0 1,3.5 -3.5z" />
-                </group>
-                <group android:name="tile3" android:translateY="-70">
-                    <path android:fillColor="#FFFFFFFF" android:pathData="M67.5,58h11.0a3.5,3.5 0,0 1,3.5 3.5v4.0a3.5,3.5 0,0 1,-3.5 3.5h-11.0a3.5,3.5 0,0 1,-3.5 -3.5v-4.0a3.5,3.5 0,0 1,3.5 -3.5z" />
+                    <path android:fillColor="#FFFFFFFF" android:pathData="M42,43h24a6,6 0,0 1,6 6v10a6,6 0,0 1,-6 6h-24a6,6 0,0 1,-6 -6v-10a6,6 0,0 1,6 -6z" />
                 </group>
             </group>
         </vector>
@@ -37,30 +30,6 @@
                 android:valueTo="0"
                 android:valueType="floatType"
                 android:startOffset="0"
-                android:duration="420"
-                android:interpolator="@android:interpolator/decelerate_cubic" />
-        </aapt:attr>
-    </target>
-    <target android:name="tile2">
-        <aapt:attr name="android:animation">
-            <objectAnimator
-                android:propertyName="translateY"
-                android:valueFrom="-70"
-                android:valueTo="0"
-                android:valueType="floatType"
-                android:startOffset="150"
-                android:duration="420"
-                android:interpolator="@android:interpolator/decelerate_cubic" />
-        </aapt:attr>
-    </target>
-    <target android:name="tile3">
-        <aapt:attr name="android:animation">
-            <objectAnimator
-                android:propertyName="translateY"
-                android:valueFrom="-70"
-                android:valueTo="0"
-                android:valueType="floatType"
-                android:startOffset="300"
                 android:duration="420"
                 android:interpolator="@android:interpolator/decelerate_cubic" />
         </aapt:attr>
