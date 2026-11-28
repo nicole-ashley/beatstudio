@@ -272,15 +272,11 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
             }
 
             // Hint, the mode's controls, then the scrub bar and transport at the bottom. Edit has the
-            // most controls; Test and Record need less room, so their panel is shorter and the hit
-            // line sits lower, closer to where it is in the game. Each mode's height is fixed, so
-            // nothing moves within a mode, and the transport row never moves because the panel only
-            // grows or shrinks above it.
-            val modeAreaHeight = when (vm.mode) {
-                PlayMode.Edit -> MODE_AREA_HEIGHT
-                PlayMode.Record -> INFO_ROW_HEIGHT
-                PlayMode.Test -> TEST_RESULTS_HEIGHT
-            }
+            // most controls. Test and Record share one shorter height, so the hit line sits lower,
+            // closer to where it is in the game, and does not move between them. Nothing moves
+            // within a mode or between edit tools, and the transport row never moves because the
+            // panel only grows or shrinks above it.
+            val modeAreaHeight = if (editMode) MODE_AREA_HEIGHT else INFO_ROW_HEIGHT
             Column(
                 Modifier.fillMaxWidth().background(PANEL).blockTouches().onSizeChanged { bottomInset = it.height.toFloat() },
             ) {
@@ -406,14 +402,19 @@ private fun TestResults(vm: PlayerViewModel) {
     val s = vm.session ?: return
     if (vm.frame < 0) return // reading frame refreshes the counts as the song plays
     val c = s.counts
-    Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp)) {
-        for ((label, j) in listOf("Perfect+" to Judgement.PerfectPlus, "Perfect" to Judgement.Perfect, "Great" to Judgement.Great, "Miss" to Judgement.Miss)) {
-            Column(
-                Modifier.weight(1f).padding(2.dp).background(Palette.surface, RoundedCornerShape(8.dp)).padding(vertical = 6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
+    // One row as tall as Record's info row, so Test and Record panels match.
+    Row(Modifier.fillMaxWidth().height(INFO_ROW_HEIGHT).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        for ((label, j) in listOf("P+" to Judgement.PerfectPlus, "Perfect" to Judgement.Perfect, "Great" to Judgement.Great, "Miss" to Judgement.Miss)) {
+            Box(
+                Modifier.weight(1f).height(38.dp).padding(2.dp).background(Palette.surface, RoundedCornerShape(8.dp)),
+                contentAlignment = Alignment.Center,
             ) {
-                Text("${c[j]}", style = MaterialTheme.typography.titleMedium, color = if (j == Judgement.Miss) Palette.miss else Color.Unspecified)
-                Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                Text(
+                    "$label ${c[j]}",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (j == Judgement.Miss) Palette.miss else Color.Unspecified,
+                    maxLines = 1,
+                )
             }
         }
     }
@@ -446,9 +447,6 @@ private val INFO_ROW_HEIGHT = 48.dp
 
 /** Room for the mode's own controls: the info row and the editor's tools, the tallest mode. */
 private val MODE_AREA_HEIGHT = INFO_ROW_HEIGHT + EDITOR_CONTROLS_HEIGHT
-
-/** Test mode's controls area: one row of judgement counts. */
-private val TEST_RESULTS_HEIGHT = 56.dp
 
 /** Background of the panels floating over the track: the track shows through. */
 private val PANEL = Palette.background.copy(alpha = 0.6f)
