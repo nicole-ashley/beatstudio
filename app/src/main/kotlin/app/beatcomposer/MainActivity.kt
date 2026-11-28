@@ -39,7 +39,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             BeatComposerTheme {
-                Surface(Modifier.fillMaxSize().background(Palette.backdrop), color = Color.Transparent) {
+                Surface(Modifier.fillMaxSize().background(Palette.backdrop), color = Color.Transparent, contentColor = Palette.onSurface) {
                     Box(Modifier.safeDrawingPadding()) {
                         val vm: PlayerViewModel = viewModel()
                         val exportVm: ExportViewModel = viewModel()

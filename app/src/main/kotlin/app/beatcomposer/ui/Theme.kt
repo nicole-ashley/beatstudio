@@ -29,6 +29,8 @@ object Palette {
     val onSurface = Color(0xFFF4EFFF)
     val onSurfaceMuted = Color(0xFFB8ACD9)
     val outline = Color(0xFF5B4A8C)
+    /** Selected chips and segmented buttons. */
+    val selected = Color(0xFF6A35C9)
 
     // Track
     val laneA = Color(0x1AFFFFFF)
@@ -117,6 +119,9 @@ fun BeatComposerTheme(content: @Composable () -> Unit) {
             onPrimaryContainer = Palette.onSurface,
             secondary = Palette.accentAlt,
             onSecondary = Palette.background,
+            // Selected chips and segmented buttons, and the empty part of sliders.
+            secondaryContainer = Palette.selected,
+            onSecondaryContainer = Palette.onSurface,
             tertiary = Palette.perfectPlus,
             background = Palette.background,
             onBackground = Palette.onSurface,
