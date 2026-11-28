@@ -233,8 +233,8 @@ These limits are not from the game: they were set so that official charts raise 
 their own difficulty. They live in `CheckLimits` in core.
 
 **Chart statistics**: the scrub bar draws the chart's density (notes per second over 4 s) over the
-waveform: green while it is comfortable for the song's difficulty, yellow from three quarters of the
-limit above, red over it; small white ticks mark the stage ends. Tap **N notes · stats** under the bar
+waveform: blue while it is comfortable for the song's difficulty, orange from three quarters of the
+limit up, red over it; small white ticks mark the stage ends. Tap **N notes · stats** under the bar
 for the numbers: notes by kind (taps, swipes, holds, rails) and double notes, the average and the
 busiest 4 seconds, a larger density graph with the limit as a dashed line, and per stage its time,
 notes, average and peak notes per second. They come from `ChartStats` in core and use the same

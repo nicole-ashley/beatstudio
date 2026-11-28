@@ -26,13 +26,13 @@ import app.beatcomposer.core.compose.NoteCounts
 import app.beatcomposer.core.model.Difficulty
 
 /**
- * The colour of a density: green when it is comfortable for the difficulty, yellow from three
+ * The colour of a density: blue when it is comfortable for the difficulty, orange from three
  * quarters of [limit], red above it (where the "too dense" check fires).
  */
 internal fun densityColor(notesPerSecond: Double, limit: Double): Color = when {
     notesPerSecond > limit -> Palette.miss
     notesPerSecond > limit * 0.75 -> Palette.great
-    else -> Palette.perfectPlus
+    else -> Palette.accentAlt
 }
 
 /** The top of the density scale: a bit above the limit, or the chart's peak if it is higher. */
