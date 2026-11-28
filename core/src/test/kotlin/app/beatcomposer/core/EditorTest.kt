@@ -225,6 +225,67 @@ class EditorTest {
     }
 
     @Test
+    fun `tap and hold tools move the notes they select`() {
+        val tap = Note.Tap(1.0, 1)
+        val (d, e) = editor(tap)
+        val v = view(d)
+        e.tool = EditTool.Tap
+        assertTrue(e.press(1.0, pos(1.0), v))
+        assertEquals(tap, e.selected)
+        e.drag(2.0, pos(2.0), v)
+        assertTrue(e.release())
+        assertEquals(listOf(Note.Tap(2.0, 2)), d.notes)
+        assertEquals(Note.Tap(2.0, 2), e.selected)
+
+        e.tool = EditTool.Hold
+        assertTrue(e.press(2.0, pos(2.0), v))
+        e.drag(3.0, pos(3.0), v)
+        assertTrue(e.release())
+        assertEquals(listOf(Note.Tap(3.0, 3)), d.notes)
+        // Once a hold is under way, nothing is selected and its taps place it.
+        assertFalse(e.tap(1.0, pos(1.0), v))
+        assertNull(e.selected)
+        assertFalse(e.press(3.0, pos(3.0), v))
+    }
+
+    @Test
+    fun `rail tool moves only the rail it made`() {
+        val tap = Note.Tap(4.0, 1)
+        val (d, e) = editor(tap)
+        val v = view(d)
+        e.tool = EditTool.Rail
+        assertFalse(e.press(1.0, pos(4.0), v)) // another note: its spot is a rail point
+        e.tap(1.0, pos(1.0), v)
+        e.tap(3.0, pos(2.0), v)
+        assertTrue(e.finishRail())
+        val rail = Note.Rail(listOf(NotePoint(1.0, 1), NotePoint(2.0, 3)))
+        assertEquals(rail, e.selected)
+        assertTrue(e.press(3.0, pos(2.0), v)) // its last point
+        e.drag(2.0, pos(2.0), v)
+        assertTrue(e.release())
+        assertEquals(Note.Rail(listOf(NotePoint(1.0, 1), NotePoint(2.0, 2))), e.selected)
+        // A new rail clears the selection, since its taps place points.
+        e.tap(3.0, pos(6.0), v)
+        assertNull(e.selected)
+        assertFalse(e.press(1.0, pos(1.0), v))
+    }
+
+    @Test
+    fun `erase and mark tools keep nothing selected`() {
+        val tap = Note.Tap(1.0, 1)
+        val (d, e) = editor(tap)
+        e.tap(1.0, pos(1.0), view(d))
+        assertEquals(tap, e.selected)
+        e.tool = EditTool.Erase
+        assertNull(e.selected)
+        assertFalse(e.press(1.0, pos(1.0), view(d)))
+        e.tool = EditTool.Select
+        e.tap(1.0, pos(1.0), view(d))
+        e.tool = EditTool.Mark
+        assertNull(e.selected)
+    }
+
+    @Test
     fun `swipe and size change the selected note`() {
         val hold = Note.Hold(NotePoint(1.0, 2), NotePoint(2.0, 2))
         val (d, e) = editor(hold)
