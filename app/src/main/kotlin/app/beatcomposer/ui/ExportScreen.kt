@@ -51,16 +51,26 @@ fun ExportScreen(vm: ExportViewModel, onBack: () -> Unit) {
         ) {
             Text(
                 "Writes a mod song folder (info.json, chart.bundle, audio.bundle, artwork.bundle) for the Beatstar and " +
-                    "Beatclone mods, which both read /sdcard/beatstar/songs.",
+                    "Beatclone mods, which both read beatstar/songs on the phone's storage.",
                 style = MaterialTheme.typography.bodySmall,
             )
+            // Android only lets the app write there once the folder has been picked; the app remembers it.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    vm.songsFolderName?.let { "Songs folder: $it" } ?: "Choose the beatstar/songs folder once to export.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (vm.songsFolderName == null) MaterialTheme.colorScheme.error else androidx.compose.ui.graphics.Color.Unspecified,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = { pickSongs.launch(null) }) { Text(if (vm.songsFolderName == null) "Choose" else "Change") }
+            }
             Text(
                 "${input.chart.notes.size} notes, ${input.chart.sections.size} stages, ${formatNumber(input.bpm)} BPM",
                 style = MaterialTheme.typography.bodyMedium,
             )
 
             // Title, artist, id, cover, difficulty and Deluxe belong to the project: set them in Project settings.
-            Text("1. Song", style = MaterialTheme.typography.titleMedium)
+            Text("Song", style = MaterialTheme.typography.titleMedium)
             Text(
                 (vm.title.ifBlank { "No title" }) + (vm.artist.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""),
                 style = MaterialTheme.typography.bodyLarge,
@@ -101,20 +111,6 @@ fun ExportScreen(vm: ExportViewModel, onBack: () -> Unit) {
                 )
             }
 
-            Text("2. Songs folder", style = MaterialTheme.typography.titleMedium)
-            OutlinedButton(onClick = { pickSongs.launch(null) }) { Text(vm.songsFolderName ?: "Choose beatstar/songs") }
-            Text("Pick the folder beatstar/songs on the phone's storage. The app remembers it.", style = MaterialTheme.typography.bodySmall)
-
-            Text("3. Game (for Export & play)", style = MaterialTheme.typography.titleMedium)
-            var choosingGame by remember { mutableStateOf(false) }
-            OutlinedButton(onClick = { choosingGame = true }) { Text(vm.game?.label ?: "Choose the game app") }
-            Text(
-                "Export & play writes the song, then opens this app. If the game was already open, tap " +
-                    "Support in its menu to reload the songs.",
-                style = MaterialTheme.typography.bodySmall,
-            )
-            if (choosingGame) GameDialog(vm, onDismiss = { choosingGame = false })
-
             vm.error?.let { Text(it, color = Palette.miss) }
             vm.status?.let { Text(it, color = if (vm.busy) Palette.great else Palette.perfectPlus) }
             vm.warnings.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
@@ -122,9 +118,18 @@ fun ExportScreen(vm: ExportViewModel, onBack: () -> Unit) {
             Button(onClick = vm::export, enabled = vm.canExport, modifier = Modifier.fillMaxWidth()) {
                 Text(if (vm.busy) "Exporting..." else "Export")
             }
-            OutlinedButton(onClick = vm::exportAndPlay, enabled = vm.canExportAndPlay, modifier = Modifier.fillMaxWidth()) {
-                Text("Export & play" + (vm.game?.let { " in ${it.label}" } ?: ""))
+            var choosingGame by remember { mutableStateOf(false) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(onClick = vm::exportAndPlay, enabled = vm.canExportAndPlay, modifier = Modifier.weight(1f)) {
+                    Text("Export & play" + (vm.game?.let { " in ${it.label}" } ?: ""))
+                }
+                OutlinedButton(onClick = { choosingGame = true }) { Text(if (vm.game == null) "Choose game" else "Change game") }
             }
+            Text(
+                "If the game was already open, tap Support in its menu to reload the songs.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            if (choosingGame) GameDialog(vm, onDismiss = { choosingGame = false })
 
         }
     }
