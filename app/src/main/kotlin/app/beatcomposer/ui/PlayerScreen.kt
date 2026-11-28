@@ -451,7 +451,7 @@ private val INFO_ROW_HEIGHT = 48.dp
 private val MODE_AREA_HEIGHT = INFO_ROW_HEIGHT + EDITOR_CONTROLS_HEIGHT
 
 /** Test and Record's hit line: lower than the editor's, close to where the game has it. */
-private const val PLAY_HIT_LINE = 0.95f
+private const val PLAY_HIT_LINE = 0.89f
 
 /** Background of the panels floating over the track: the track shows through. */
 private val PANEL = Palette.background.copy(alpha = 0.6f)
