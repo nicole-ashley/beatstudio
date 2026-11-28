@@ -185,7 +185,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private var lastChartUri: Uri? = null
 
     /** Seconds on screen at speed 1.0 right now: the editor has its own zoom. */
-    private val viewScale: Double get() = if (isEditing) editScale else scrollScale
+    private val viewScale: Double get() = if (mode == PlayMode.Edit) editScale else scrollScale
 
     /** Paused in edit mode: the manual editor takes the touches. */
     val isEditing: Boolean get() = mode == PlayMode.Edit && !isPlaying

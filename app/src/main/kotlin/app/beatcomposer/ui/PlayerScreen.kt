@@ -188,6 +188,8 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
             },
             topInset = topInset,
             bottomInset = bottomInset,
+            // Test and Record: the hit line sits low, just above the controls, as in the game.
+            hitLine = if (editMode) HIT_LINE else PLAY_HIT_LINE,
         )
         Column(Modifier.fillMaxSize()) {
             // Header (and settings when open). Only the header row's height counts for the track,
@@ -204,7 +206,6 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
                             "Stage ${playfield.stageAt(vm.songSeconds) + 1} of ${playfield.chart.sections.size.coerceAtLeast(1)}  ·  ${formatTime(vm.songSeconds)} / ${formatTime(vm.lengthSeconds)}",
                             style = MaterialTheme.typography.bodySmall,
                         )
-                        vm.projectError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Palette.miss, maxLines = 2) }
                     }
                     Box {
                         TextButton(onClick = { showExportMenu = true }) { Text("Export") }
@@ -226,6 +227,10 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
                         }
                     }
                     TextButton(onClick = onOpenProject) { Text("Project") }
+                }
+                // Under the measured row, so an error showing up does not move the hit line.
+                vm.projectError?.let {
+                    Text(it, Modifier.padding(horizontal = 16.dp, vertical = 2.dp), style = MaterialTheme.typography.bodySmall, color = Palette.miss, maxLines = 2)
                 }
             }
 
@@ -256,7 +261,6 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
                 }
                 if (vm.mode == PlayMode.Test) vm.session?.let { s ->
                     if (vm.frame >= 0) {
-                        val c = s.counts
                         Column(
                             Modifier.align(Alignment.TopEnd).padding(8.dp).background(PANEL, RoundedCornerShape(8.dp))
                                 .padding(horizontal = 10.dp, vertical = 6.dp),
@@ -267,37 +271,96 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
                                 Text("x${g.multiplier}  ·  streak ${g.streak}", style = MaterialTheme.typography.bodyMedium, color = Palette.accent)
                             }
                             Text("Combo ${s.combo}  ·  max ${s.maxCombo}", style = MaterialTheme.typography.bodySmall)
-                            Text(
-                                "P+ ${c[Judgement.PerfectPlus]}  P ${c[Judgement.Perfect]}  G ${c[Judgement.Great]}  M ${c[Judgement.Miss]}",
-                                style = MaterialTheme.typography.bodySmall,
-                            )
                         }
                     }
                 }
             }
 
-            // Transport and editor controls.
+            // Hint, the mode's controls, then the scrub bar and transport at the bottom. Edit has the
+            // most controls. Test and Record share one shorter height, so the hit line sits lower,
+            // closer to where it is in the game, and does not move between them. Nothing moves
+            // within a mode or between edit tools, and the transport row never moves because the
+            // panel only grows or shrinks above it.
+            val modeAreaHeight = if (editMode) MODE_AREA_HEIGHT else INFO_ROW_HEIGHT
             Column(
                 Modifier.fillMaxWidth().background(PANEL).blockTouches().onSizeChanged { bottomInset = it.height.toFloat() },
             ) {
-                if ((recording || editMode) && vm.editVersion >= 0) {
-                    // The selected note's problem, if it has one, replaces the tool's hint.
-                    val selectedIssue = vm.editor?.selected?.takeIf { editing }?.let { vm.issuesOf(it).firstOrNull()?.message }
+                // Always two lines tall, whatever the hint says; the loading spinner takes its place.
+                val loading = vm.waveformLoading || vm.audioConverting
+                // The selected note's problem, if it has one, replaces the tool's hint.
+                val selectedIssue = vm.editor?.selected?.takeIf { editing && vm.editVersion >= 0 }?.let { vm.issuesOf(it).firstOrNull()?.message }
+                Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
                     Text(
                         when {
+                            loading -> ""
                             live -> "Tap, hold, slide or swipe along the music"
                             recording && vm.isPlaying -> "Listening: press the red button to record"
                             recording -> "Press the red button to record, or play to listen"
+                            vm.mode == PlayMode.Test && vm.isPlaying -> "Tap, hold and swipe the notes as they reach the line"
+                            vm.mode == PlayMode.Test -> "Play to start. Drag the track to scroll"
                             vm.isPlaying -> "Listening: pause to go back"
                             else -> selectedIssue ?: editHint(vm.editTool)
                         },
-                        Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (selectedIssue != null && editing) Palette.miss else Color.Unspecified,
+                        color = if (selectedIssue != null) Palette.miss else Color.Unspecified,
+                        minLines = 2,
                         maxLines = 2,
                     )
+                    WaveformLoading(vm, Modifier.align(Alignment.CenterStart))
                 }
-                WaveformLoading(vm, Modifier.padding(horizontal = 16.dp))
+                // The mode's own controls, at a fixed height for each mode.
+                Column(Modifier.fillMaxWidth().height(modeAreaHeight)) {
+                    if (recording || editMode) {
+                        val draft = vm.draft
+                        Row(
+                            Modifier.fillMaxWidth().height(INFO_ROW_HEIGHT).padding(horizontal = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            // Reading editVersion refreshes this row after every edit.
+                            val canUndo = vm.editVersion >= 0 && draft?.canUndo == true
+                            IconButton(onClick = vm::undo, enabled = canUndo) { Icon(Icons.AutoMirrored.Filled.Undo, "Undo") }
+                            IconButton(onClick = vm::redo, enabled = draft?.canRedo == true) { Icon(Icons.AutoMirrored.Filled.Redo, "Redo") }
+                            Text(
+                                "${playfield.chart.notes.size} notes · stats" + when {
+                                    vm.projectError != null -> " · not saved"
+                                    vm.projectUri != null -> if (vm.projectSaving) " · saving..." else " · saved"
+                                    draft?.isDirty == true -> " · not saved"
+                                    else -> ""
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (vm.projectError != null) Palette.miss else Color.Unspecified,
+                                maxLines = 1,
+                                // Tap the note count for the chart's statistics.
+                                modifier = Modifier.weight(1f).clickable(enabled = vm.stats != null) { showStats = true }.padding(vertical = 8.dp),
+                            )
+                            if (editMode && vm.issues.isNotEmpty()) {
+                                // Jumps to the next problem and says what it is.
+                                val n = vm.issues.size
+                                TextButton(onClick = vm::nextIssue) {
+                                    Text("⚠ $n issue" + if (n == 1) "" else "s", color = Palette.miss, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                                }
+                            }
+                            Text("Snap ${vm.snap.label}", style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                        }
+                        val stats = vm.stats
+                        if (showStats && stats != null) {
+                            ChartStatsDialog(
+                                stats,
+                                vm.songDifficulty,
+                                CheckLimits.of(vm.songDifficulty).maxNotesPerSecond,
+                                onDismiss = { showStats = false },
+                            )
+                        }
+                        if (editMode) {
+                            Column(Modifier.fillMaxWidth().height(EDITOR_CONTROLS_HEIGHT).padding(horizontal = 6.dp, vertical = 2.dp)) {
+                                EditorControls(vm, enabled = editing)
+                            }
+                        }
+                    } else {
+                        TestResults(vm)
+                    }
+                }
                 Box(Modifier.padding(horizontal = 12.dp)) {
                     val range = vm.lengthSeconds.toFloat().coerceAtLeast(1f)
                     vm.waveform?.let { WaveformBackdrop(it, range.toDouble(), Modifier.matchParentSize()) }
@@ -312,7 +375,7 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
                     )
                 }
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+                    Modifier.fillMaxWidth().height(TRANSPORT_ROW_HEIGHT).padding(horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
@@ -333,54 +396,30 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
                         }
                     }
                 }
-                if (recording || editMode) {
-                    val draft = vm.draft
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        // Reading editVersion refreshes this row after every edit.
-                        val canUndo = vm.editVersion >= 0 && draft?.canUndo == true
-                        IconButton(onClick = vm::undo, enabled = canUndo) { Icon(Icons.AutoMirrored.Filled.Undo, "Undo") }
-                        IconButton(onClick = vm::redo, enabled = draft?.canRedo == true) { Icon(Icons.AutoMirrored.Filled.Redo, "Redo") }
-                        Text(
-                            "${playfield.chart.notes.size} notes · stats" + when {
-                                vm.projectError != null -> " · not saved"
-                                vm.projectUri != null -> if (vm.projectSaving) " · saving..." else " · saved"
-                                draft?.isDirty == true -> " · not saved"
-                                else -> ""
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (vm.projectError != null) Palette.miss else Color.Unspecified,
-                            // Tap the note count for the chart's statistics.
-                            modifier = Modifier.weight(1f).clickable(enabled = vm.stats != null) { showStats = true }.padding(vertical = 8.dp),
-                        )
-                        if (editMode && vm.issues.isNotEmpty()) {
-                            // Jumps to the next problem and says what it is.
-                            val n = vm.issues.size
-                            TextButton(onClick = vm::nextIssue) {
-                                Text("⚠ $n issue" + if (n == 1) "" else "s", color = Palette.miss, style = MaterialTheme.typography.bodySmall)
-                            }
-                        }
-                        Text("Snap ${vm.snap.label}", style = MaterialTheme.typography.bodySmall)
-                    }
-                    val stats = vm.stats
-                    if (showStats && stats != null) {
-                        ChartStatsDialog(
-                            stats,
-                            vm.songDifficulty,
-                            CheckLimits.of(vm.songDifficulty).maxNotesPerSecond,
-                            onDismiss = { showStats = false },
-                        )
-                    }
-                    // Fixed height, so the hit line never moves when the controls change.
-                    if (editMode) {
-                        Column(Modifier.fillMaxWidth().height(EDITOR_CONTROLS_HEIGHT).padding(horizontal = 6.dp, vertical = 2.dp)) {
-                            EditorControls(vm, enabled = editing)
-                        }
-                    }
-                }
+            }
+        }
+    }
+}
+
+/** Test mode's share of the controls area: how many notes got each judgement. */
+@Composable
+private fun TestResults(vm: PlayerViewModel) {
+    val s = vm.session ?: return
+    if (vm.frame < 0) return // reading frame refreshes the counts as the song plays
+    val c = s.counts
+    // One row as tall as Record's info row, so Test and Record panels match.
+    Row(Modifier.fillMaxWidth().height(INFO_ROW_HEIGHT).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        for ((label, j) in listOf("P+" to Judgement.PerfectPlus, "Perfect" to Judgement.Perfect, "Great" to Judgement.Great, "Miss" to Judgement.Miss)) {
+            Box(
+                Modifier.weight(1f).height(38.dp).padding(2.dp).background(Palette.surface, RoundedCornerShape(8.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    "$label ${c[j]}",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (j == Judgement.Miss) Palette.miss else Color.Unspecified,
+                    maxLines = 1,
+                )
             }
         }
     }
@@ -388,9 +427,9 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
 
 private fun editHint(tool: EditTool): String = when (tool) {
     EditTool.Select -> "Tap a note to select it, drag it to move it, long press to select several. Drag elsewhere to scroll"
-    EditTool.Tap -> "Tap to add a tap. Drag to scroll"
-    EditTool.Hold -> "Tap where the hold starts, then where it ends"
-    EditTool.Rail -> "Tap each point of the rail, then Done"
+    EditTool.Tap -> "Tap to add a tap. Drag a note to move it, elsewhere to scroll"
+    EditTool.Hold -> "Tap where the hold starts, then where it ends. Drag a note to move it"
+    EditTool.Rail -> "Tap each point of the rail, then Done. Drag the new rail to move it"
     EditTool.Mark -> "Tap a line to edit it, or an empty spot to add a stage end, speed, perfect or effect"
     EditTool.Erase -> "Tap a note to delete it"
     EditTool.Suggest -> "Ghost notes are on strong hits of the music: tap one to add it"
@@ -409,6 +448,14 @@ private val Swipe.arrow: String
     }
 
 private val EDITOR_CONTROLS_HEIGHT = 126.dp
+private val TRANSPORT_ROW_HEIGHT = 56.dp
+private val INFO_ROW_HEIGHT = 48.dp
+
+/** Room for the mode's own controls: the info row and the editor's tools, the tallest mode. */
+private val MODE_AREA_HEIGHT = INFO_ROW_HEIGHT + EDITOR_CONTROLS_HEIGHT
+
+/** Test and Record's hit line: lower than the editor's, close to where the game has it. */
+private const val PLAY_HIT_LINE = 0.89f
 
 /** Background of the panels floating over the track: the track shows through. */
 private val PANEL = Palette.background.copy(alpha = 0.6f)
