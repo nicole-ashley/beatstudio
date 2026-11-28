@@ -18,6 +18,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
@@ -113,6 +114,7 @@ fun ExportScreen(vm: ExportViewModel, onBack: () -> Unit) {
 
             vm.error?.let { Text(it, color = Palette.miss) }
             vm.status?.let { Text(it, color = if (vm.busy) Palette.great else Palette.perfectPlus) }
+            if (vm.busy) LinearProgressIndicator(progress = { vm.progress }, modifier = Modifier.fillMaxWidth())
             vm.warnings.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
 
             Button(onClick = vm::export, enabled = vm.canExport, modifier = Modifier.fillMaxWidth()) {
