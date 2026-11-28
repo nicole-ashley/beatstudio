@@ -222,7 +222,14 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
                         TextButton(onClick = { showExportMenu = true }) { Text("Export") }
                         DropdownMenu(expanded = showExportMenu, onDismissRequest = { showExportMenu = false }) {
                             DropdownMenuItem(
-                                text = { Text("Chart (.chart)") },
+                                text = { Text("Beatstar (mod song folder)") },
+                                onClick = {
+                                    showExportMenu = false
+                                    onExport()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Moonscraper .chart") },
                                 onClick = {
                                     showExportMenu = false
                                     val issues = vm.moonscraperIssues()
@@ -231,13 +238,6 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
                                     } else {
                                         chartWarning = issues
                                     }
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Beatstar (mod song folder)") },
-                                onClick = {
-                                    showExportMenu = false
-                                    onExport()
                                 },
                             )
                         }
