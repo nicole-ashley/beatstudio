@@ -10,13 +10,16 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.changedToUp
@@ -24,6 +27,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.sp
@@ -332,10 +336,28 @@ fun PlayfieldCanvas(
         // How far ahead to draw: up to the screen edge the future comes from.
         val ahead = if (reversed) unitsBelow else unitsAbove
 
-        // Lanes
+        // Backdrop, then glassy lanes that fade out towards the top, where the notes come from.
+        drawRect(Palette.backdrop)
         for (i in 0 until laneCount) {
-            drawRect(if (i % 2 == 0) Palette.laneA else Palette.laneB, Offset(i * laneW, 0f), Size(laneW, size.height))
-            if (i > 0) drawLine(Palette.laneLine, Offset(i * laneW, 0f), Offset(i * laneW, size.height), 2f)
+            val fill = if (i % 2 == 0) Palette.laneA else Palette.laneB
+            drawRect(
+                Brush.verticalGradient(0f to fill.copy(alpha = 0f), 0.35f to fill, 1f to fill, startY = 0f, endY = size.height),
+                Offset(i * laneW, 0f), Size(laneW, size.height),
+            )
+            if (i > 0) {
+                val x = i * laneW
+                // A soft glow around a thin divider.
+                drawLine(Palette.laneLine.copy(alpha = 0.12f), Offset(x, 0f), Offset(x, size.height), 10f)
+                drawLine(Palette.laneLine, Offset(x, 0f), Offset(x, size.height), 2f)
+            }
+        }
+        // Neon edges along both sides of the track.
+        for (x in listOf(1.5f, size.width - 1.5f)) {
+            drawLine(Palette.trackEdge.copy(alpha = 0.18f), Offset(x, 0f), Offset(x, size.height), 14f)
+            drawLine(
+                Brush.verticalGradient(0f to Palette.trackEdge.copy(alpha = 0f), 0.4f to Palette.trackEdge, 1f to Palette.trackEdge.copy(alpha = 0.6f)),
+                Offset(x, 0f), Offset(x, size.height), 3f,
+            )
         }
 
         // The music's waveform along the track, centred, behind the grid and notes.
@@ -353,14 +375,17 @@ fun PlayfieldCanvas(
                     val half = waveform.peakBetween(t, t + dt) * maxHalf
                     if (half < 1f) continue
                     val y = (hitY - direction * playfield.positionOf(t + dt / 2, songSeconds) * unit).toFloat()
-                    drawLine(Palette.accent.copy(alpha = 0.14f), Offset(mid - half, y), Offset(mid + half, y), bar)
+                    drawLine(Palette.accentAlt.copy(alpha = 0.14f), Offset(mid - half, y), Offset(mid + half, y), bar)
                 }
             }
         }
 
         // Lanes with a finger down (record mode).
         for (lane in pressedLanes) {
-            drawRect(Palette.accent.copy(alpha = 0.18f), Offset((lane - 1) * laneW, 0f), Size(laneW, size.height))
+            drawRect(
+                Brush.verticalGradient(0f to Color.Transparent, 1f to Palette.accentAlt.copy(alpha = 0.3f), startY = 0f, endY = hitY),
+                Offset((lane - 1) * laneW, 0f), Size(laneW, size.height),
+            )
         }
 
         // Beat grid (record mode): bar lines, beat lines and fainter grid steps.
@@ -389,16 +414,40 @@ fun PlayfieldCanvas(
         for (note in playfield.visibleNotes(songSeconds, behindSeconds = recentWindow)) {
             val start = playfield.timing.secondsAt(note.startBeat)
             if (songSeconds - start in 0.0..recentWindow) {
-                val alpha = (1 - (songSeconds - start) / recentWindow).toFloat() * 0.35f
-                drawRect(Palette.accent.copy(alpha = alpha), Offset((note.lane - 1) * laneW, 0f), Size(laneW, size.height))
+                val fade = (1 - (songSeconds - start) / recentWindow).toFloat()
+                // A beam of light rising from the hit line, and a burst where the note was hit.
+                val left = (note.lane - 1) * laneW
+                drawRect(
+                    Brush.verticalGradient(0f to Color.Transparent, 1f to Palette.accentAlt.copy(alpha = 0.45f * fade), startY = hitY - size.height * 0.45f, endY = hitY),
+                    Offset(left, hitY - size.height * 0.45f), Size(laneW, size.height * 0.45f),
+                )
+                val centre = Offset(left + laneW / 2, hitY)
+                val radius = laneW * (0.35f + 0.35f * (1 - fade))
+                drawCircle(
+                    Brush.radialGradient(listOf(Color.White.copy(alpha = 0.7f * fade), Palette.accentAlt.copy(alpha = 0.35f * fade), Color.Transparent), centre, radius),
+                    radius, centre,
+                )
             }
         }
 
         // Perfect band and hit line
         val beatNow = playfield.timing.beatAt(songSeconds)
         val bandH = size.height * 0.06f * playfield.perfectSizes.at(beatNow).toFloat()
-        drawRect(Palette.perfectBand, Offset(0f, hitY - bandH / 2), Size(size.width, bandH))
-        drawLine(Palette.hitLine.copy(alpha = 0.8f), Offset(0f, hitY), Offset(size.width, hitY), 3f)
+        // The perfect band: a glow that is brightest at the hit line, with faint edges at its limits.
+        drawRect(
+            Brush.verticalGradient(
+                0f to Palette.perfectBand.copy(alpha = 0.12f), 0.5f to Palette.perfectBand, 1f to Palette.perfectBand.copy(alpha = 0.12f),
+                startY = hitY - bandH / 2, endY = hitY + bandH / 2,
+            ),
+            Offset(0f, hitY - bandH / 2), Size(size.width, bandH),
+        )
+        for (edge in listOf(hitY - bandH / 2, hitY + bandH / 2)) {
+            drawLine(Palette.perfectGlow.copy(alpha = 0.35f), Offset(0f, edge), Offset(size.width, edge), 1.5f)
+        }
+        // The hit line: a wide soft glow under a bright core.
+        drawLine(Palette.perfectGlow.copy(alpha = 0.18f), Offset(0f, hitY), Offset(size.width, hitY), 22f)
+        drawLine(Palette.perfectGlow.copy(alpha = 0.45f), Offset(0f, hitY), Offset(size.width, hitY), 9f)
+        drawLine(Palette.hitLine, Offset(0f, hitY), Offset(size.width, hitY), 3f)
 
         // Notes, far ones first so near ones draw on top.
         val tileW = laneW * 0.84f
@@ -543,9 +592,16 @@ fun PlayfieldCanvas(
                 Judgement.Great -> "GREAT" to Palette.great
                 Judgement.Miss -> "MISS" to Palette.miss
             }
-            val style = TextStyle(color = color, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+            // Heavy italic letters with a coloured glow, popping in slightly larger and settling.
+            val glow = Shadow(color = color.copy(alpha = 0.9f), blurRadius = 18f)
+            val base = TextStyle(fontSize = 32.sp, fontWeight = FontWeight.Black, fontStyle = FontStyle.Italic, letterSpacing = 1.5.sp, shadow = glow)
+            val style = if (ev.judgement == Judgement.PerfectPlus) base.copy(brush = Palette.perfectPlusText) else base.copy(color = color)
             val layout = textMeasurer.measure(text, style)
-            drawText(layout, topLeft = Offset((size.width - layout.size.width) / 2, size.height * 0.35f))
+            val age = ((songSeconds - ev.songSeconds) / 0.12).coerceIn(0.0, 1.0).toFloat()
+            val pop = 1.25f - 0.25f * age
+            val topLeft = Offset((size.width - layout.size.width) / 2, size.height * 0.35f)
+            val pivot = topLeft + Offset(layout.size.width / 2f, layout.size.height / 2f)
+            scale(pop, pivot) { drawText(layout, topLeft = topLeft) }
         }
     }
 }
@@ -599,33 +655,51 @@ private fun DrawScope.drawHandle(center: Offset, radius: Float, filled: Boolean)
     drawCircle(Color.White, radius * 0.35f, center)
 }
 
+/** A note tile: a bright white pad with a violet glow, a tap mark or a swipe arrow in the middle. */
 private fun DrawScope.drawTile(cx: Float, cy: Float, w: Float, h: Float, swipe: Swipe?) {
     val topLeft = Offset(cx - w / 2, cy - h / 2)
-    drawRoundRect(Palette.tile, topLeft, Size(w, h), CornerRadius(h * 0.18f))
-    drawRoundRect(Palette.tileEdge, topLeft, Size(w, h), CornerRadius(h * 0.18f), style = Stroke(width = 3f))
+    val corner = h * 0.28f
+    // Glow: a few widening, fading outlines.
+    for (i in 1..3) {
+        val pad = h * 0.07f * i
+        drawRoundRect(
+            Palette.tileGlow.copy(alpha = 0.22f / i), Offset(topLeft.x - pad, topLeft.y - pad), Size(w + pad * 2, h + pad * 2),
+            CornerRadius(corner + pad),
+        )
+    }
+    // Body: white at the top shading to lavender at the bottom, with a shine across the top half.
+    drawRoundRect(
+        Brush.verticalGradient(listOf(Palette.tile, Palette.tileShade), startY = topLeft.y, endY = topLeft.y + h),
+        topLeft, Size(w, h), CornerRadius(corner),
+    )
+    drawRoundRect(
+        Color.White.copy(alpha = 0.55f), Offset(topLeft.x + w * 0.06f, topLeft.y + h * 0.08f), Size(w * 0.88f, h * 0.32f),
+        CornerRadius(h * 0.16f),
+    )
+    drawRoundRect(Palette.tileEdge, topLeft, Size(w, h), CornerRadius(corner), style = Stroke(width = 2f))
     if (swipe == null) {
-        drawLine(Palette.accent, Offset(cx - w * 0.3f, cy), Offset(cx + w * 0.3f, cy), h * 0.12f, StrokeCap.Round)
+        drawLine(Palette.tileMark, Offset(cx - w * 0.22f, cy), Offset(cx + w * 0.22f, cy), h * 0.14f, StrokeCap.Round)
     } else {
-        drawArrow(Offset(cx, cy), h * 0.36f, swipe)
+        drawArrow(Offset(cx, cy), h * 0.36f, swipe, Palette.tileMark)
     }
 }
 
-private fun DrawScope.drawArrow(center: Offset, half: Float, swipe: Swipe) {
+private fun DrawScope.drawArrow(center: Offset, half: Float, swipe: Swipe, color: Color = Palette.swipe) {
     val len = sqrt((swipe.dx * swipe.dx + swipe.dy * swipe.dy).toFloat())
     val ux = swipe.dx / len
     val uy = swipe.dy / len
     val tip = Offset(center.x + ux * half, center.y + uy * half)
     val tail = Offset(center.x - ux * half, center.y - uy * half)
     val stroke = half * 0.32f
-    drawLine(Palette.swipe, tail, tip, stroke, StrokeCap.Round)
+    drawLine(color, tail, tip, stroke, StrokeCap.Round)
     // Arrow head: two lines at ±135° from the direction.
     val head = half * 0.65f
     val c = -0.7071f
     val s = 0.7071f
     val left = Offset(tip.x + (ux * c - uy * s) * head, tip.y + (ux * s + uy * c) * head)
     val right = Offset(tip.x + (ux * c + uy * s) * head, tip.y + (-ux * s + uy * c) * head)
-    drawLine(Palette.swipe, tip, left, stroke, StrokeCap.Round)
-    drawLine(Palette.swipe, tip, right, stroke, StrokeCap.Round)
+    drawLine(color, tip, left, stroke, StrokeCap.Round)
+    drawLine(color, tip, right, stroke, StrokeCap.Round)
 }
 
 private fun DrawScope.drawRail(
@@ -646,10 +720,19 @@ private fun DrawScope.drawRail(
         if (started && p.beat <= beatNow) continue
         path.lineTo(laneX(p.lane.toDouble()), yOf(p.beat))
     }
-    drawPath(path, Palette.rail, style = Stroke(width = laneW * 0.42f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-    drawPath(path, Palette.railCore, style = Stroke(width = laneW * 0.06f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    // A glowing ribbon: a wide cyan halo, a soft white body and a bright core.
+    fun stroke(width: Float) = Stroke(width = width, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    drawPath(path, Palette.railGlow.copy(alpha = 0.18f), style = stroke(laneW * 0.62f))
+    drawPath(path, Palette.railGlow.copy(alpha = 0.35f), style = stroke(laneW * 0.46f))
+    drawPath(path, Palette.rail.copy(alpha = 0.85f), style = stroke(laneW * 0.34f))
+    drawPath(path, Palette.railCore, style = stroke(laneW * 0.08f))
     val head = if (started) Offset(laneX(note.laneAt(beatNow)), hitY) else Offset(laneX(note.lane.toDouble()), yOf(note.startBeat))
-    drawCircle(Palette.railCore, radius = laneW * 0.07f, center = head)
+    if (started) {
+        // Held: a burst of light where the rail meets the hit line.
+        val r = laneW * 0.32f
+        drawCircle(Brush.radialGradient(listOf(Color.White, Palette.railGlow.copy(alpha = 0.6f), Color.Transparent), head, r), r, head)
+    }
+    drawCircle(Palette.tileMark, radius = laneW * 0.06f, center = head)
     note.swipe?.let { drawArrow(Offset(laneX(note.points.last().lane.toDouble()), yOf(note.endBeat)), tileH * 0.55f, it) }
     // The head is a full-size tile, the same as a tap.
     if (!started) drawTile(head.x, head.y, tileW, tileH, null)

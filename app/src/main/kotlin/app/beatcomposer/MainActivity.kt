@@ -4,6 +4,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -14,6 +15,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -21,6 +23,7 @@ import app.beatcomposer.export.ExportViewModel
 import app.beatcomposer.player.PlayerViewModel
 import app.beatcomposer.ui.BeatComposerTheme
 import app.beatcomposer.ui.ExportScreen
+import app.beatcomposer.ui.HistoryScreen
 import app.beatcomposer.ui.LoadScreen
 import app.beatcomposer.ui.LoadStep
 import app.beatcomposer.ui.Palette
@@ -29,7 +32,7 @@ import app.beatcomposer.ui.ProjectScreen
 import app.beatcomposer.ui.TempoScreen
 
 /** The app's pages, in the order of the guided flow. */
-private enum class Page { Choose, Music, Preparing, Tempo, Editor, Project, Export }
+private enum class Page { Choose, Music, Preparing, Tempo, Editor, Project, History, Export }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -37,7 +40,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             BeatComposerTheme {
-                Surface(Modifier.fillMaxSize(), color = Palette.background) {
+                Surface(Modifier.fillMaxSize().background(Palette.backdrop), color = Color.Transparent, contentColor = Palette.onSurface) {
                     Box(Modifier.safeDrawingPadding()) {
                         val vm: PlayerViewModel = viewModel()
                         val exportVm: ExportViewModel = viewModel()
@@ -87,7 +90,7 @@ class MainActivity : ComponentActivity() {
                         // After the app was killed, the view model is empty: start again.
                         val current = when {
                             page == Page.Export && exportVm.input == null -> Page.Choose
-                            (page == Page.Editor || page == Page.Tempo || page == Page.Project) && vm.playfield == null -> Page.Choose
+                            (page == Page.Editor || page == Page.Tempo || page == Page.Project || page == Page.History) && vm.playfield == null -> Page.Choose
                             (page == Page.Music || page == Page.Preparing) && vm.loaded == null -> Page.Choose
                             else -> page
                         }
@@ -143,6 +146,12 @@ class MainActivity : ComponentActivity() {
                                     tempoFromSettings = true
                                     page = Page.Tempo
                                 },
+                                onOpenHistory = { page = Page.History },
+                            )
+                            Page.History -> HistoryScreen(
+                                vm,
+                                onBack = { page = Page.Project },
+                                onRestored = { page = Page.Editor },
                             )
                             Page.Export -> ExportScreen(exportVm, onBack = {
                                 // The export's default-tables choice goes into the project.

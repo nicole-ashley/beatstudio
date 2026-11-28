@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Splash screen icon (Android 12+): three glowing note tiles drop in one after another,
+  stepping down the lanes, the last landing on the hit line. Sized to fill the round area Android shows.
+-->
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt">
+    <aapt:attr name="android:drawable">
+        <vector
+            android:width="108dp"
+            android:height="108dp"
+            android:viewportWidth="108"
+            android:viewportHeight="108">
+            <path android:fillColor="#3366D9FF" android:pathData="M0,59h108v10h-108z" />
+            <path android:fillColor="#8066D9FF" android:pathData="M0,61.5h108v5h-108z" />
+            <path android:fillColor="#FFFFFFFF" android:pathData="M0,63.2h108v1.6h-108z" />
+            <group android:name="tile1" android:translateY="-100">
+                <path android:fillColor="#2EA56BFF" android:pathData="M28.0,30.0h12.0a7.5,7.5 0,0 1,7.5 7.5v5.0a7.5,7.5 0,0 1,-7.5 7.5h-12.0a7.5,7.5 0,0 1,-7.5 -7.5v-5.0a7.5,7.5 0,0 1,7.5 -7.5z" />
+                <path android:fillColor="#4DA56BFF" android:pathData="M28.0,32.0h12.0a5.5,5.5 0,0 1,5.5 5.5v5.0a5.5,5.5 0,0 1,-5.5 5.5h-12.0a5.5,5.5 0,0 1,-5.5 -5.5v-5.0a5.5,5.5 0,0 1,5.5 -5.5z" />
+                <path android:pathData="M28.0,34.0h12.0a3.5,3.5 0,0 1,3.5 3.5v5.0a3.5,3.5 0,0 1,-3.5 3.5h-12.0a3.5,3.5 0,0 1,-3.5 -3.5v-5.0a3.5,3.5 0,0 1,3.5 -3.5z">
+                    <aapt:attr name="android:fillColor">
+                        <gradient
+                            android:type="linear"
+                            android:startX="34.0"
+                            android:startY="34.0"
+                            android:endX="34.0"
+                            android:endY="46.0">
+                            <item android:offset="0" android:color="#FFFFFFFF" />
+                            <item android:offset="0.45" android:color="#FFFFFFFF" />
+                            <item android:offset="1" android:color="#FFD8CCFF" />
+                        </gradient>
+                    </aapt:attr>
+                </path>
+                <path android:fillColor="#8CFFFFFF" android:pathData="M27.75,35.08h12.5a1.92,1.92 0,0 1,1.92 1.92v0.0a1.92,1.92 0,0 1,-1.92 1.92h-12.5a1.92,1.92 0,0 1,-1.92 -1.92v-0.0a1.92,1.92 0,0 1,1.92 -1.92z" />
+                <path android:fillColor="#FF5A2BB8" android:pathData="M30.33,38.92h7.34a1.08,1.08 0,0 1,1.08 1.08v0.0a1.08,1.08 0,0 1,-1.08 1.08h-7.34a1.08,1.08 0,0 1,-1.08 -1.08v-0.0a1.08,1.08 0,0 1,1.08 -1.08z" />
+            </group>
+            <group android:name="tile2" android:translateY="-100">
+                <path android:fillColor="#2EA56BFF" android:pathData="M48.0,42.0h12.0a7.5,7.5 0,0 1,7.5 7.5v5.0a7.5,7.5 0,0 1,-7.5 7.5h-12.0a7.5,7.5 0,0 1,-7.5 -7.5v-5.0a7.5,7.5 0,0 1,7.5 -7.5z" />
+                <path android:fillColor="#4DA56BFF" android:pathData="M48.0,44.0h12.0a5.5,5.5 0,0 1,5.5 5.5v5.0a5.5,5.5 0,0 1,-5.5 5.5h-12.0a5.5,5.5 0,0 1,-5.5 -5.5v-5.0a5.5,5.5 0,0 1,5.5 -5.5z" />
+                <path android:pathData="M48.0,46.0h12.0a3.5,3.5 0,0 1,3.5 3.5v5.0a3.5,3.5 0,0 1,-3.5 3.5h-12.0a3.5,3.5 0,0 1,-3.5 -3.5v-5.0a3.5,3.5 0,0 1,3.5 -3.5z">
+                    <aapt:attr name="android:fillColor">
+                        <gradient
+                            android:type="linear"
+                            android:startX="54.0"
+                            android:startY="46.0"
+                            android:endX="54.0"
+                            android:endY="58.0">
+                            <item android:offset="0" android:color="#FFFFFFFF" />
+                            <item android:offset="0.45" android:color="#FFFFFFFF" />
+                            <item android:offset="1" android:color="#FFD8CCFF" />
+                        </gradient>
+                    </aapt:attr>
+                </path>
+                <path android:fillColor="#8CFFFFFF" android:pathData="M47.75,47.08h12.5a1.92,1.92 0,0 1,1.92 1.92v0.0a1.92,1.92 0,0 1,-1.92 1.92h-12.5a1.92,1.92 0,0 1,-1.92 -1.92v-0.0a1.92,1.92 0,0 1,1.92 -1.92z" />
+                <path android:fillColor="#FF5A2BB8" android:pathData="M50.33,50.92h7.34a1.08,1.08 0,0 1,1.08 1.08v0.0a1.08,1.08 0,0 1,-1.08 1.08h-7.34a1.08,1.08 0,0 1,-1.08 -1.08v-0.0a1.08,1.08 0,0 1,1.08 -1.08z" />
+            </group>
+            <group android:name="tile3" android:translateY="-100">
+                <path android:fillColor="#2EA56BFF" android:pathData="M68.0,54.0h12.0a7.5,7.5 0,0 1,7.5 7.5v5.0a7.5,7.5 0,0 1,-7.5 7.5h-12.0a7.5,7.5 0,0 1,-7.5 -7.5v-5.0a7.5,7.5 0,0 1,7.5 -7.5z" />
+                <path android:fillColor="#4DA56BFF" android:pathData="M68.0,56.0h12.0a5.5,5.5 0,0 1,5.5 5.5v5.0a5.5,5.5 0,0 1,-5.5 5.5h-12.0a5.5,5.5 0,0 1,-5.5 -5.5v-5.0a5.5,5.5 0,0 1,5.5 -5.5z" />
+                <path android:pathData="M68.0,58.0h12.0a3.5,3.5 0,0 1,3.5 3.5v5.0a3.5,3.5 0,0 1,-3.5 3.5h-12.0a3.5,3.5 0,0 1,-3.5 -3.5v-5.0a3.5,3.5 0,0 1,3.5 -3.5z">
+                    <aapt:attr name="android:fillColor">
+                        <gradient
+                            android:type="linear"
+                            android:startX="74.0"
+                            android:startY="58.0"
+                            android:endX="74.0"
+                            android:endY="70.0">
+                            <item android:offset="0" android:color="#FFFFFFFF" />
+                            <item android:offset="0.45" android:color="#FFFFFFFF" />
+                            <item android:offset="1" android:color="#FFD8CCFF" />
+                        </gradient>
+                    </aapt:attr>
+                </path>
+                <path android:fillColor="#8CFFFFFF" android:pathData="M67.75,59.08h12.5a1.92,1.92 0,0 1,1.92 1.92v0.0a1.92,1.92 0,0 1,-1.92 1.92h-12.5a1.92,1.92 0,0 1,-1.92 -1.92v-0.0a1.92,1.92 0,0 1,1.92 -1.92z" />
+                <path android:fillColor="#FF5A2BB8" android:pathData="M70.33,62.92h7.34a1.08,1.08 0,0 1,1.08 1.08v0.0a1.08,1.08 0,0 1,-1.08 1.08h-7.34a1.08,1.08 0,0 1,-1.08 -1.08v-0.0a1.08,1.08 0,0 1,1.08 -1.08z" />
+            </group>
+        </vector>
+    </aapt:attr>
+    <target android:name="tile1">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:propertyName="translateY"
+                android:valueFrom="-100"
+                android:valueTo="0"
+                android:valueType="floatType"
+                android:startOffset="0"
+                android:duration="420"
+                android:interpolator="@android:interpolator/decelerate_cubic" />
+        </aapt:attr>
+    </target>
+    <target android:name="tile2">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:propertyName="translateY"
+                android:valueFrom="-100"
+                android:valueTo="0"
+                android:valueType="floatType"
+                android:startOffset="150"
+                android:duration="420"
+                android:interpolator="@android:interpolator/decelerate_cubic" />
+        </aapt:attr>
+    </target>
+    <target android:name="tile3">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:propertyName="translateY"
+                android:valueFrom="-100"
+                android:valueTo="0"
+                android:valueType="floatType"
+                android:startOffset="300"
+                android:duration="420"
+                android:interpolator="@android:interpolator/decelerate_cubic" />
+        </aapt:attr>
+    </target>
+</animated-vector>
