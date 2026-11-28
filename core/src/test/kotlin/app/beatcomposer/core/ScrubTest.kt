@@ -6,7 +6,9 @@ import app.beatcomposer.core.audio.ScrubHead
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.sin
 
 class ScrubTest {
     private val rate = 1000
@@ -55,7 +57,7 @@ class ScrubTest {
     }
 
     /** Drags the track from [from] at [speed] song seconds per second for [seconds], one call per 5 ms chunk. */
-    private fun ScrubHead.dragAtSpeed(from: Double, speed: Double, seconds: Double): List<Float> {
+    private fun ScrubHead.dragAtSpeed(from: Double, speed: Double, seconds: Double, rate: Int = this@ScrubTest.rate): List<Float> {
         val chunk = rate / 200
         val buf = FloatArray(chunk)
         val out = ArrayList<Float>()
@@ -74,19 +76,40 @@ class ScrubTest {
         val head = ScrubHead(ramp, rate)
         val out = head.dragAtSpeed(from = 2.0, speed = 2.0, seconds = 1.0)
         // Settled: the head moves 2 song seconds per second, just behind the finger.
-        val a = secondsOf(out[700])
+        val a = secondsOf(out[300])
         val b = secondsOf(out[900])
-        assertEquals(2.0, (b - a) / 0.2, 0.1)
-        assertTrue(abs(b - (2.0 + 2.0 * 0.9)) < 0.3, "head at $b")
+        assertEquals(2.0, (b - a) / 0.6, 0.1)
+        assertTrue(abs(b - (2.0 + 2.0 * 0.9)) < 0.2, "head at $b")
     }
 
     @Test
     fun theTapeRunsBackwardsAndSlowly() {
         val head = ScrubHead(ramp, rate)
         val back = head.dragAtSpeed(from = 6.0, speed = -0.5, seconds = 1.0)
-        val a = secondsOf(back[700])
+        val a = secondsOf(back[300])
         val b = secondsOf(back[900])
-        assertEquals(-0.5, (b - a) / 0.2, 0.05)
+        assertEquals(-0.5, (b - a) / 0.6, 0.05)
+    }
+
+    /** How often [samples] cross zero upwards, per second. */
+    private fun frequency(samples: List<Float>, rate: Int): Double {
+        var ups = 0
+        for (i in 1 until samples.size) if (samples[i - 1] < 0f && samples[i] >= 0f) ups++
+        return ups * rate.toDouble() / samples.size
+    }
+
+    @Test
+    fun thePitchStaysTheSameAtEverySpeed() {
+        val audioRate = 8000
+        val tone = ScrubAudio(ShortArray(20 * audioRate) { i -> (sin(2 * PI * 200.0 * i / audioRate) * 20000).toInt().toShort() }, audioRate)
+        for (speed in listOf(0.3, 1.0, 3.0, -1.0)) {
+            val head = ScrubHead(tone, audioRate)
+            val out = head.dragAtSpeed(from = 10.0, speed = speed, seconds = 1.0, rate = audioRate)
+            val settled = out.subList(audioRate / 4, audioRate)
+            assertEquals(200.0, frequency(settled, audioRate), 12.0, "at speed $speed")
+            // And it is not quiet.
+            assertTrue(settled.maxOf { abs(it) } > 0.4f, "level at speed $speed")
+        }
     }
 
     @Test

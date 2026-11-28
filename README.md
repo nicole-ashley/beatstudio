@@ -66,8 +66,8 @@ The first page asks one question: **Open a chart or chart.bundle**, **Open a son
 4. The **editor**. **Edit** shows the chart and plays it by itself (see Editing below); **Test** plays it
    as in the game; **Record** records notes along the song.
    In every mode, while the music is paused, drag one finger on the track to scroll.
-   The music follows the finger like a tape: faster or slower, forwards or backwards, with the
-   pitch going up and down with the speed. Moving the position bar while paused plays short bits of
+   The music follows the finger like a tape: faster or slower, forwards or backwards, keeping
+   its pitch at every speed. Moving the position bar while paused plays short bits of
    the music from where the bar is. Both can be turned off with **Scrub sound** in Project settings.
    The position bar under the track shows the music's waveform, so loud and quiet parts are easy to find.
    Pause stays where the music is. The back button next to Play returns to where you last pressed

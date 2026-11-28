@@ -1,8 +1,12 @@
 package app.beatcomposer.core.audio
 
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 /**
  * What a play head over [audio] sounds like while the paused track is moved by hand, rendered
@@ -10,7 +14,10 @@ import kotlin.math.min
  *
  * - [drag] (dragging the track): like a tape under a finger. The head follows the dragged
  *   position with a little inertia, so the music plays at the speed the finger moves, forwards
- *   or backwards, higher and faster or lower and slower, and winds down when the finger stops.
+ *   or backwards, and fades when the finger stops. The pitch stays the same at every speed: the
+ *   sound is made of short overlapping grains played at normal speed from where the head is,
+ *   each placed where it best continues the one before (WSOLA), so slow drags do not sink
+ *   below hearing.
  * - [snippet] (moving the scrub bar): short bits of music at normal speed from where the bar
  *   is, one after another, like a CD player searching. Requests that come while a bit plays wait
  *   for it to finish, and only the latest is kept.
@@ -48,6 +55,17 @@ class ScrubHead(private val audio: ScrubAudio, private val outputRate: Int) {
 
     private val follow = 1.0 - exp(-1.0 / (SPEED_SMOOTHING_SECONDS * outputRate))
     private val gainStep = 1f / fadeLength
+
+    // Grains: each lasts [grainLength] output samples, a new one starts every [hop], so two
+    // always overlap. Periodic Hann windows at half overlap add up to exactly 1.
+    private val grainLength = ((GRAIN_SECONDS * outputRate).roundToInt() / 2 * 2).coerceAtLeast(2)
+    private val hop = grainLength / 2
+    private val window = FloatArray(grainLength) { (0.5 - 0.5 * cos(2 * PI * it / grainLength)).toFloat() }
+    /** Where (song seconds) the newer and the older grain start; NaN: none. */
+    private var grainNew = Double.NaN
+    private var grainOld = Double.NaN
+    /** Output samples into the current hop. */
+    private var hopIndex = 0
 
     /** True when nothing is sounding or waiting to sound: the output can stop. */
     val isIdle: Boolean
@@ -113,6 +131,9 @@ class ScrubHead(private val audio: ScrubAudio, private val outputRate: Int) {
                 head = dragTarget
                 speed = 0.0
                 gain = 0f
+                grainNew = Double.NaN
+                grainOld = Double.NaN
+                hopIndex = 0
                 queuedSnippet = Double.NaN
             }
             target = dragTarget
@@ -134,11 +155,65 @@ class ScrubHead(private val audio: ScrubAudio, private val outputRate: Int) {
         speed += (wanted - speed) * follow
         head += speed / outputRate
         if (abs(speed) < STILL_SPEED && abs(target - head) < STILL_DISTANCE) stillFor++ else stillFor = 0
-        // Quieter as the tape slows, so a stopping tape fades instead of rumbling; silent once still.
+        // Full level as soon as the tape moves; fades as it stops, silent once still.
         val level = if (stillFor > 0) 0f else min(1.0, abs(speed) / FULL_LEVEL_SPEED).toFloat()
         gain += (level - gain).coerceIn(-gainStep, gainStep)
-        if (stillFor > outputRate / 10 && gain <= 0f) mode = Mode.Idle
-        return audio.sampleAt(head) * gain
+        if (stillFor > outputRate / 10 && gain <= 0f) {
+            mode = Mode.Idle
+            return 0f
+        }
+        if (hopIndex == 0) startGrain()
+        val t = hopIndex.toDouble() / outputRate
+        var v = 0f
+        if (!grainNew.isNaN()) v += window[hopIndex] * audio.sampleAt(grainNew + t)
+        if (!grainOld.isNaN()) v += window[hopIndex + hop] * audio.sampleAt(grainOld + t + hop.toDouble() / outputRate)
+        if (++hopIndex == hop) hopIndex = 0
+        return v * gain
+    }
+
+    /**
+     * Starts a grain near the head. The older grain is now in its second half, playing on from
+     * [continuation]; the new grain starts where the music looks most like that, within
+     * [SEARCH_SECONDS] of the head, so the two blend without a beat or a gap.
+     */
+    private fun startGrain() {
+        val previous = grainNew
+        grainOld = previous
+        grainNew = if (previous.isNaN()) head else bestMatch(head, previous + hop.toDouble() / outputRate)
+    }
+
+    private fun bestMatch(around: Double, continuation: Double): Double {
+        val samples = audio.samples
+        val rate = audio.sampleRate
+        val length = (hop.toDouble() / outputRate * rate).toInt()
+        val reference = (continuation * rate).roundToInt()
+        val centre = (around * rate).roundToInt()
+        val reach = (SEARCH_SECONDS * rate).toInt()
+        if (reference < 0 || reference + length >= samples.size) return around
+        var best = around
+        var bestScore = Double.NEGATIVE_INFINITY
+        var offset = -reach
+        while (offset <= reach) {
+            val start = centre + offset
+            if (start >= 0 && start + length < samples.size) {
+                var dot = 0.0
+                var energy = 1.0
+                var k = 0
+                while (k < length) {
+                    val c = samples[start + k].toDouble()
+                    dot += c * samples[reference + k]
+                    energy += c * c
+                    k += MATCH_STRIDE
+                }
+                val score = dot / sqrt(energy)
+                if (score > bestScore) {
+                    bestScore = score
+                    best = start.toDouble() / rate
+                }
+            }
+            offset++
+        }
+        return best
     }
 
     private fun startSnippet(seconds: Double) {
@@ -171,13 +246,19 @@ class ScrubHead(private val audio: ScrubAudio, private val outputRate: Int) {
         /** Fade in and out of each bit, so they do not click. */
         const val FADE_SECONDS = 0.006
         /** The tape catches up with the finger in about this long. */
-        const val FOLLOW_SECONDS = 0.06
+        const val FOLLOW_SECONDS = 0.03
         /** How fast the tape's speed changes: its inertia. */
-        const val SPEED_SMOOTHING_SECONDS = 0.025
+        const val SPEED_SMOOTHING_SECONDS = 0.012
+        /** Length of each grain of the dragged sound; a new one starts every half of it. */
+        const val GRAIN_SECONDS = 0.04
+        /** How far from the head a grain may start to continue the one before smoothly. */
+        const val SEARCH_SECONDS = 0.008
+        /** Every how many samples the grain matching compares (faster, still accurate enough). */
+        private const val MATCH_STRIDE = 2
         /** Fastest the tape runs, either way. */
         const val MAX_SPEED = 6.0
-        /** Below this speed the tape gets quieter. */
-        const val FULL_LEVEL_SPEED = 0.25
+        /** Below this speed the tape gets quieter (the pitch stays: only the level falls). */
+        const val FULL_LEVEL_SPEED = 0.1
         /** A dragged position this far from the head is a jump, not a drag. */
         const val JUMP_SECONDS = 2.0
         private const val STILL_SPEED = 0.01
