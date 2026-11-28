@@ -303,15 +303,12 @@ project (set them in **Project settings**); the export page only shows them. The
   in time.
   Optionally the speeds and perfect sizes are replaced by the chosen difficulty's default tables.
 - `audio.bundle`: a Wwise bank holding one `.wem`, also written from scratch (byte for byte like the
-  site's). The audio comes from:
-  - the music loaded in the player: Wwise audio (an `audio.bundle`, or a `.wem` in Vorbis, ADPCM,
-    Opus or 48 kHz PCM) is reused as it is; any other file (MP3, OGG, FLAC, WAV...) is decoded, converted
-    to 48 kHz (the rate of the game's songs) and written as an uncompressed PCM `.wem`. That plays in
-    the game on Android, sometimes with a little crackling, but is not yet confirmed on iOS. ADPCM and
-    Opus `.wem` files we wrote ourselves did not play, so the app no longer offers them (it can still
-    load them). **Save the .wem only** writes that `.wem` alone for testing.
-  - a `.wem` made with Wwise (Vorbis Quality High), as for the converter site;
-  - the `audio.bundle` of another song folder.
+  site's). The audio is the music loaded in the player: Wwise audio (an `audio.bundle`, or a `.wem` in
+  Vorbis, ADPCM, Opus or 48 kHz PCM) is reused as it is; any other file (MP3, OGG, FLAC, WAV...) is
+  decoded, converted to 48 kHz (the rate of the game's songs) and written as an uncompressed PCM
+  `.wem`. That plays in the game on Android, sometimes with a little crackling, but is not yet
+  confirmed on iOS, and the export screen says so. ADPCM and Opus `.wem` files we wrote ourselves did
+  not play, so the app does not write them (it can still load them).
 - `artwork.bundle`: written from scratch (a Sprite and a 512 x 512 ETC1 Texture2D, byte for byte like the
   site's) from the project's cover, cropped to a square. Without a cover, the cover shows the title and artist.
 

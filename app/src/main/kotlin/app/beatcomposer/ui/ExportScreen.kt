@@ -31,7 +31,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import app.beatcomposer.export.AudioSource
 import app.beatcomposer.export.ExportViewModel
 import app.beatcomposer.export.GameApp
 
@@ -39,9 +38,7 @@ import app.beatcomposer.export.GameApp
 fun ExportScreen(vm: ExportViewModel, onBack: () -> Unit) {
     val input = vm.input ?: return
     BackHandler { onBack() }
-    val pickAudio = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::pickAudioFile) }
     val pickSongs = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let(vm::pickSongsFolder) }
-    val saveWem = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri -> uri?.let(vm::saveWem) }
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -58,8 +55,7 @@ fun ExportScreen(vm: ExportViewModel, onBack: () -> Unit) {
                 style = MaterialTheme.typography.bodySmall,
             )
             Text(
-                "${input.chart.notes.size} notes, ${input.chart.sections.size} stages, ${formatNumber(input.bpm)} BPM" +
-                    if (input.offsetSeconds != 0.0) ", audio offset ${Math.round(input.offsetSeconds * 1000)} ms (notes move to match)" else "",
+                "${input.chart.notes.size} notes, ${input.chart.sections.size} stages, ${formatNumber(input.bpm)} BPM",
                 style = MaterialTheme.typography.bodyMedium,
             )
 
@@ -95,27 +91,21 @@ fun ExportScreen(vm: ExportViewModel, onBack: () -> Unit) {
                 note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
             }
 
-            Text("2. Audio", style = MaterialTheme.typography.titleMedium)
-            AudioOption(vm, AudioSource.Music, "The music in the player" + (input.musicName?.let { " ($it)" } ?: " (none loaded)"))
-            AudioOption(vm, AudioSource.WemFile, "A .wem file made with Wwise")
-            AudioOption(vm, AudioSource.AudioBundle, "The audio.bundle of another song")
-            if (vm.audioSource != AudioSource.Music) {
-                OutlinedButton(onClick = { pickAudio.launch(arrayOf("*/*")) }) {
-                    Text(vm.audioFileName ?: if (vm.audioSource == AudioSource.WemFile) "Choose a .wem" else "Choose an audio.bundle")
-                }
+            if (input.musicUri == null) {
+                Text("Load the music in the player first.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            } else if (vm.musicNeedsConversion == true) {
+                Text(
+                    "The music will be converted to 48 kHz PCM. This works on Android, but is not yet confirmed on iOS.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
             }
-            Text(
-                "Wwise audio (an audio.bundle or a .wem) is reused as it is. Other music (MP3, OGG...) is converted " +
-                    "to uncompressed 48 kHz PCM: it works on Android, but is not yet confirmed on iOS.",
-                style = MaterialTheme.typography.bodySmall,
-            )
-            TextButton(onClick = { saveWem.launch(vm.wemName) }, enabled = !vm.busy) { Text("Save the .wem only") }
 
-            Text("3. Songs folder", style = MaterialTheme.typography.titleMedium)
+            Text("2. Songs folder", style = MaterialTheme.typography.titleMedium)
             OutlinedButton(onClick = { pickSongs.launch(null) }) { Text(vm.songsFolderName ?: "Choose beatstar/songs") }
             Text("Pick the folder beatstar/songs on the phone's storage. The app remembers it.", style = MaterialTheme.typography.bodySmall)
 
-            Text("4. Game (for Export & play)", style = MaterialTheme.typography.titleMedium)
+            Text("3. Game (for Export & play)", style = MaterialTheme.typography.titleMedium)
             var choosingGame by remember { mutableStateOf(false) }
             OutlinedButton(onClick = { choosingGame = true }) { Text(vm.game?.label ?: "Choose the game app") }
             Text(
@@ -167,14 +157,6 @@ private fun GameDialog(vm: ExportViewModel, onDismiss: () -> Unit) {
             if (!showAll) TextButton(onClick = { showAll = true }) { Text("Show all apps") }
         },
     )
-}
-
-@Composable
-private fun AudioOption(vm: ExportViewModel, source: AudioSource, label: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        RadioButton(selected = vm.audioSource == source, onClick = { vm.audioSource = source })
-        Text(label, style = MaterialTheme.typography.bodyMedium)
-    }
 }
 
 private fun formatNumber(v: Double) = if (v % 1.0 == 0.0) v.toLong().toString() else "%.2f".format(v)

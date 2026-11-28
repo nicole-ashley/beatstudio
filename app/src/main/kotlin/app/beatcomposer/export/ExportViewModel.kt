@@ -46,18 +46,6 @@ data class ExportInput(
     val useDefaultTimelines: Boolean? = null,
 )
 
-/** Where the song audio comes from. */
-enum class AudioSource {
-    /** The music loaded in the player: reused as is when it is Wwise audio, else converted to 48 kHz PCM. */
-    Music,
-
-    /** A .wem file made with Wwise (Wwise Vorbis, like the converter site expects). */
-    WemFile,
-
-    /** The audio.bundle of another song folder. */
-    AudioBundle,
-}
-
 /** An installed app that "Export & play" can open: the modded Beatstar or Beatclone. */
 data class GameApp(val packageName: String, val label: String)
 
@@ -76,9 +64,8 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
     /** The difficulty whose default tables the chart already has, or null if its values are its own. */
     var chartDefaults by mutableStateOf<Difficulty?>(null); private set
 
-    var audioSource by mutableStateOf(AudioSource.Music)
-    var audioFile by mutableStateOf<Uri?>(null); private set
-    var audioFileName by mutableStateOf<String?>(null); private set
+    /** True when the player's music is not Wwise audio, so the export converts it to PCM (null: not checked yet). */
+    var musicNeedsConversion by mutableStateOf<Boolean?>(null); private set
 
     var picture by mutableStateOf<Uri?>(null); private set
     var pictureName by mutableStateOf<String?>(null); private set
@@ -97,7 +84,7 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
     val id: Int? get() = idText.trim().toIntOrNull()?.takeIf { it > 0 }
     val canExport: Boolean
         get() = input != null && !busy && songsFolder != null && title.isNotBlank() && id != null &&
-            (audioSource == AudioSource.Music && input?.musicUri != null || audioSource != AudioSource.Music && audioFile != null)
+            input?.musicUri != null
 
     fun start(newInput: ExportInput) {
         input = newInput
@@ -111,7 +98,12 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
         pictureName = newInput.artworkUri?.let(::displayName)
         deluxe = newInput.deluxe ?: SongExport.needsDeluxe(newInput.chart)
         (newInput.difficulty ?: defaults)?.let { difficulty = it }
-        audioSource = AudioSource.Music
+        musicNeedsConversion = null
+        newInput.musicUri?.let { uri ->
+            viewModelScope.launch {
+                musicNeedsConversion = withContext(Dispatchers.IO) { runCatching { beatstarWem(uri) == null }.getOrNull() }
+            }
+        }
         if (game == null) game = defaultGame()
         status = null
         error = null
@@ -120,11 +112,6 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
 
     fun newId() {
         idText = SongDetails.randomId().toString()
-    }
-
-    fun pickAudioFile(uri: Uri) {
-        audioFile = uri
-        audioFileName = displayName(uri)
     }
 
     fun pickPicture(uri: Uri?) {
@@ -249,65 +236,35 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Writes only the .wem the export would use, for testing elsewhere. */
-    fun saveWem(target: Uri) {
-        val inp = input ?: return
-        busy = true
-        error = null
-        status = "Preparing the audio..."
-        viewModelScope.launch {
-            try {
-                withContext(Dispatchers.IO) {
-                    val wem = wem(inp, mutableListOf())
-                    write(target, wem)
-                }
-                status = "Saved the .wem"
-            } catch (e: Exception) {
-                status = null
-                error = "Could not save the .wem: ${e.message ?: e}"
-            } finally {
-                busy = false
-            }
-        }
-    }
-
     // --- work, off the main thread ---
 
     /** The last [wem] padded the audio with the offset (see [SongExport.wholeBeatAlignment]). */
     @Volatile
     private var audioAligned = false
 
-    private fun wem(inp: ExportInput, notes: MutableList<String>): ByteArray = when (audioSource.also { audioAligned = false }) {
-        AudioSource.WemFile -> read(requireNotNull(audioFile) { "Choose a .wem file" }).also {
-            require(WwiseBank.isWem(it)) { "This file is not a .wem" }
-            notes += "Audio: ${WwiseBank.codecName(it)} .wem from ${audioFileName ?: "file"}."
-        }
-        AudioSource.AudioBundle -> SoundBank.extractWem(read(requireNotNull(audioFile) { "Choose an audio.bundle" })).also {
-            notes += "Audio: ${WwiseBank.codecName(it)} from ${audioFileName ?: "audio.bundle"}."
-        }
-        AudioSource.Music -> {
-            val uri = requireNotNull(inp.musicUri) { "Load the music in the player first" }
-            val beatstar = beatstarWem(uri)
-            if (beatstar != null) {
-                notes += "Audio: ${WwiseBank.codecName(beatstar)} reused from ${inp.musicName ?: "the music file"}."
-                beatstar
-            } else {
-                val decoded = AudioDecoder.decode(getApplication(), uri) { p -> status = "Decoding the music... ${(p * 100).toInt()}%" }
-                notes += "Audio: PCM .wem, %.0f s, %s, from %d Hz to 48 kHz. Works on Android; not yet confirmed on iOS.".format(
-                    decoded.seconds, if (decoded.channels == 2) "stereo" else "mono", decoded.sampleRate,
-                )
-                status = "Converting to 48 kHz..."
-                val rate = Resampler.GAME_RATE
-                val resampled = Resampler.resample(decoded.pcm, decoded.channels, decoded.sampleRate, rate) { p ->
-                    status = "Converting to 48 kHz... ${(p * 100).toInt()}%"
-                }
-                // Audio we write ourselves takes the offset (a little silence in front), so the notes
-                // only move by whole beats and stay on the grid when the song is opened again.
-                val silence = SongExport.wholeBeatAlignment(inp.bpm, inp.offsetSeconds).second
-                audioAligned = true
-                val pcm = SongExport.padPcm(resampled, decoded.channels, rate, silence)
-                PcmWem.build(pcm, decoded.channels, rate)
+    private fun wem(inp: ExportInput, notes: MutableList<String>): ByteArray {
+        audioAligned = false
+        val uri = requireNotNull(inp.musicUri) { "Load the music in the player first" }
+        val beatstar = beatstarWem(uri)
+        return if (beatstar != null) {
+            notes += "Audio: ${WwiseBank.codecName(beatstar)} reused from ${inp.musicName ?: "the music file"}."
+            beatstar
+        } else {
+            val decoded = AudioDecoder.decode(getApplication(), uri) { p -> status = "Decoding the music... ${(p * 100).toInt()}%" }
+            notes += "Audio: PCM .wem, %.0f s, %s, from %d Hz to 48 kHz. Works on Android; not yet confirmed on iOS.".format(
+                decoded.seconds, if (decoded.channels == 2) "stereo" else "mono", decoded.sampleRate,
+            )
+            status = "Converting to 48 kHz..."
+            val rate = Resampler.GAME_RATE
+            val resampled = Resampler.resample(decoded.pcm, decoded.channels, decoded.sampleRate, rate) { p ->
+                status = "Converting to 48 kHz... ${(p * 100).toInt()}%"
             }
+            // Audio we write ourselves takes the offset (a little silence in front), so the notes
+            // only move by whole beats and stay on the grid when the song is opened again.
+            val silence = SongExport.wholeBeatAlignment(inp.bpm, inp.offsetSeconds).second
+            audioAligned = true
+            val pcm = SongExport.padPcm(resampled, decoded.channels, rate, silence)
+            PcmWem.build(pcm, decoded.channels, rate)
         }
     }
 
@@ -375,8 +332,6 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
     private fun rememberedId(title: String, artist: String): Int? =
         prefs.getInt(idKey(title, artist), 0).takeIf { it > 0 && title.isNotBlank() }
 
-    /** Suggested file name for [saveWem]. */
-    val wemName: String get() = (title.ifBlank { "song" }).replace(Regex("[\\\\/:*?\"<>|]"), "_") + ".wem"
 
     private companion object {
         const val KEY_SONGS = "songsFolder"
