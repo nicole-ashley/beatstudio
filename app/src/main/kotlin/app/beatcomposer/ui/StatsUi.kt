@@ -129,7 +129,7 @@ internal fun ChartStatsDialog(stats: ChartStats, difficulty: Difficulty, limit: 
                 )
                 stats.peakSeconds?.let { at ->
                     Text(
-                        "Busiest %.0f s: %.1f notes per second, from %s".format(stats.windowSeconds, stats.peakNotesPerSecond, formatClock(at)),
+                        "Busiest %.0f s: %.1f notes per second, from %s".format(stats.windowSeconds, stats.peakNotesPerSecond, formatMinutes(at)),
                         style = MaterialTheme.typography.bodyMedium,
                         color = densityColor(stats.peakNotesPerSecond, limit),
                     )
@@ -144,7 +144,7 @@ internal fun ChartStatsDialog(stats: ChartStats, difficulty: Difficulty, limit: 
                 for (s in stats.stages) {
                     StageRow(
                         "${s.index + 1}",
-                        "${formatClock(s.startSeconds)}–${formatClock(s.endSeconds)}",
+                        "${formatMinutes(s.startSeconds)}–${formatMinutes(s.endSeconds)}",
                         "${s.counts.total}",
                         "%.1f".format(s.notesPerSecond),
                         "%.1f".format(s.peakNotesPerSecond),
@@ -193,7 +193,7 @@ private fun kinds(c: NoteCounts): String = listOfNotNull(
 
 private fun plural(n: Int, word: String) = "$n $word" + if (n == 1) "" else "s"
 
-private fun formatClock(seconds: Double): String {
+private fun formatMinutes(seconds: Double): String {
     val s = seconds.coerceAtLeast(0.0).toInt()
     return "%d:%02d".format(s / 60, s % 60)
 }
