@@ -125,4 +125,21 @@ class AudioCodecsTest {
         assertEquals(packets.sumOf { it.size }, payload)
         assertEquals(312 + 100 * 960L - 312, lastGranule)
     }
+
+    @Test
+    fun `resampling a whole song is quick`() {
+        val frames = 44100 * 210 // 3.5 minutes, stereo
+        val pcm = ByteArray(frames * 4) { (it * 31).toByte() }
+        val start = System.nanoTime()
+        val out = Resampler.resample(pcm, 2, 44100, 48000)
+        val seconds = (System.nanoTime() - start) / 1e9
+        println("Resampled 3.5 min of stereo in %.2f s".format(seconds))
+        assertEquals(48000 * 210 * 4, out.size)
+        assertTrue(seconds < 20, "took $seconds s")
+        for (codec in AdpcmWem.Codec.entries) {
+            val t = System.nanoTime()
+            AdpcmWem.build(codec, out, 2, 48000)
+            println("Encoded 3.5 min as $codec in %.2f s".format((System.nanoTime() - t) / 1e9))
+        }
+    }
 }

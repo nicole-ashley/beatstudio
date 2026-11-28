@@ -23,7 +23,7 @@ object AdpcmWem {
     }
 
     /** @param pcm interleaved signed 16-bit little-endian samples */
-    fun build(codec: Codec, pcm: ByteArray, channels: Int, sampleRate: Int): ByteArray {
+    fun build(codec: Codec, pcm: ByteArray, channels: Int, sampleRate: Int, onProgress: (Float) -> Unit = {}): ByteArray {
         require(channels in 1..8) { "Unsupported channel count $channels" }
         val frames = pcm.size / (2 * channels)
         val blocks = (frames + codec.samplesPerBlock - 1) / codec.samplesPerBlock
@@ -41,6 +41,7 @@ object AdpcmWem {
                     Codec.Platinum -> encodePlatinum(samples, index, data, at)
                     Codec.Ima -> encodeIma(samples, index, data, at)
                 }
+                if (b and 0xff == 0) onProgress((c + b.toFloat() / blocks) / channels)
             }
         }
         val blockAlign = codec.blockSize * channels

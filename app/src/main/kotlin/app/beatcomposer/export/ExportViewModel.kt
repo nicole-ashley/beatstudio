@@ -311,7 +311,9 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
                 )
                 status = "Converting to 48 kHz..."
                 val rate = Resampler.GAME_RATE
-                val resampled = Resampler.resample(decoded.pcm, decoded.channels, decoded.sampleRate, rate)
+                val resampled = Resampler.resample(decoded.pcm, decoded.channels, decoded.sampleRate, rate) { p ->
+                    status = "Converting to 48 kHz... ${(p * 100).toInt()}%"
+                }
                 // Audio we write ourselves takes the offset (a little silence in front), so the notes
                 // only move by whole beats and stay on the grid when the song is opened again.
                 val silence = SongExport.wholeBeatAlignment(inp.bpm, inp.offsetSeconds).second
@@ -320,8 +322,10 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
                 status = "Encoding ${codec.label}..."
                 when (codec) {
                     MusicCodec.Pcm -> PcmWem.build(pcm, decoded.channels, rate)
-                    MusicCodec.PlatinumAdpcm -> AdpcmWem.build(AdpcmWem.Codec.Platinum, pcm, decoded.channels, rate)
-                    MusicCodec.ImaAdpcm -> AdpcmWem.build(AdpcmWem.Codec.Ima, pcm, decoded.channels, rate)
+                    MusicCodec.PlatinumAdpcm, MusicCodec.ImaAdpcm -> {
+                        val adpcm = if (codec == MusicCodec.PlatinumAdpcm) AdpcmWem.Codec.Platinum else AdpcmWem.Codec.Ima
+                        AdpcmWem.build(adpcm, pcm, decoded.channels, rate) { p -> status = "Encoding ${codec.label}... ${(p * 100).toInt()}%" }
+                    }
                     MusicCodec.Opus -> {
                         val opus = OpusEncoder.encode(pcm, decoded.channels) { p -> status = "Encoding Opus... ${(p * 100).toInt()}%" }
                         OpusWem.build(opus.packets, decoded.channels, pcm.size / (2L * decoded.channels), opus.preSkip)
