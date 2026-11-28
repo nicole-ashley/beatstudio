@@ -4,7 +4,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
@@ -55,16 +57,16 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.sqrt
 
-/** Where the hit line sits, as a fraction of the track's uncovered height (between the insets). */
-private const val HIT_LINE = 0.82f
+/** Where the hit line sits by default, as a fraction of the track's uncovered height (between the insets). */
+const val HIT_LINE = 0.82f
 
 /**
  * The hit line's y and the length of one track unit (hit line to the top of the uncovered
  * area), in pixels, for a track of [height] with UI drawn over [topInset] and [bottomInset].
  */
-private fun trackGeometry(height: Float, topInset: Float, bottomInset: Float): Pair<Float, Float> {
+private fun trackGeometry(height: Float, topInset: Float, bottomInset: Float, hitLine: Float): Pair<Float, Float> {
     val open = (height - topInset - bottomInset).coerceAtLeast(height * 0.2f)
-    val hitY = topInset + open * HIT_LINE
+    val hitY = topInset + open * hitLine
     return hitY to (hitY - topInset).coerceAtLeast(1f)
 }
 
@@ -138,8 +140,12 @@ fun PlayfieldCanvas(
     /** Pixels at the top and bottom covered by see-through UI; the track keeps going under them. */
     topInset: Float = 0f,
     bottomInset: Float = 0f,
+    /** Where the hit line sits, as a fraction of the uncovered height between the insets. */
+    hitLine: Float = HIT_LINE,
 ) {
     val textMeasurer = rememberTextMeasurer()
+    // The touch handlers outlive a recomposition, so they read the latest layout through these.
+    val trackLayout by rememberUpdatedState(Triple(topInset, bottomInset, hitLine))
     val anchors = remember(session) { HashMap<PointerId, Offset>() }
     // Recent positions of each finger in record mode: (uptime ms, position), for flick detection.
     val trails = remember { HashMap<PointerId, ArrayDeque<Pair<Long, Offset>>>() }
@@ -187,7 +193,7 @@ fun PlayfieldCanvas(
                     val laneWidth = size.width.toFloat() / playfield.laneCount
                     // A swipe is a quick flick; a slower slide across lanes makes a rail.
                     val swipeDistance = laneWidth * 0.5f
-                    val (hitY, unit) = trackGeometry(size.height.toFloat(), topInset, bottomInset)
+                    val (hitY, unit) = trackGeometry(size.height.toFloat(), trackLayout.first, trackLayout.second, trackLayout.third)
                     for (change in event.changes) {
                         val id = change.id
                         val laneX = (change.position.x / laneWidth + 0.5).toDouble()
@@ -228,7 +234,7 @@ fun PlayfieldCanvas(
             val laneCount = playfield.laneCount
             awaitEachGesture {
                 val laneWidth = size.width.toFloat() / laneCount
-                val (hitY, unit) = trackGeometry(size.height.toFloat(), topInset, bottomInset)
+                val (hitY, unit) = trackGeometry(size.height.toFloat(), trackLayout.first, trackLayout.second, trackLayout.third)
                 val slop = viewConfiguration.touchSlop
                 fun laneX(p: Offset) = (p.x / laneWidth + 0.5).toDouble()
                 fun position(p: Offset) = ((hitY - p.y) / unit).toDouble()
@@ -315,7 +321,7 @@ fun PlayfieldCanvas(
         if (frame < 0) return@Canvas // read the frame counter so every frame redraws
         val laneCount = playfield.laneCount
         val laneW = size.width / laneCount
-        val (hitY, unit) = trackGeometry(size.height, topInset, bottomInset)
+        val (hitY, unit) = trackGeometry(size.height, topInset, bottomInset, hitLine)
         // Track units from the hit line to the top and bottom edges of the screen.
         val unitsAbove = (hitY / unit).toDouble()
         val unitsBelow = ((size.height - hitY) / unit).toDouble()
