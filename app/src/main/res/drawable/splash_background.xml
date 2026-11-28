@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Window background (and the launch screen before Android 12): the backdrop gradient with the icon's tiles. -->
+<!-- Window background (and the launch screen before Android 12): the backdrop gradient with the three tiles. -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item>
         <shape android:shape="rectangle">
@@ -14,5 +14,5 @@
         android:width="180dp"
         android:height="180dp"
         android:gravity="center"
-        android:drawable="@drawable/ic_launcher_foreground" />
+        android:drawable="@drawable/splash_tiles" />
 </layer-list>

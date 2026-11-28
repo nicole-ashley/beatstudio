@@ -10,9 +10,9 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
     <!-- Hit line: soft cyan glow, then a bright core -->
-    <path android:fillColor="#3366D9FF" android:pathData="M22,49h64v10h-64z" />
-    <path android:fillColor="#8066D9FF" android:pathData="M22,51.5h64v5h-64z" />
-    <path android:fillColor="#FFFFFFFF" android:pathData="M22,53.2h64v1.6h-64z" />
+    <path android:fillColor="#3366D9FF" android:pathData="M0,49h108v10h-108z" />
+    <path android:fillColor="#8066D9FF" android:pathData="M0,51.5h108v5h-108z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M0,53.2h108v1.6h-108z" />
     <!-- Tile: violet glow, white-to-lavender body, shine and tap mark -->
     <path android:fillColor="#2EA56BFF" android:pathData="M42,37h24a12,12 0,0 1,12 12v10a12,12 0,0 1,-12 12h-24a12,12 0,0 1,-12 -12v-10a12,12 0,0 1,12 -12z" />
     <path android:fillColor="#4DA56BFF" android:pathData="M42,40h24a9,9 0,0 1,9 9v10a9,9 0,0 1,-9 9h-24a9,9 0,0 1,-9 -9v-10a9,9 0,0 1,9 -9z" />
