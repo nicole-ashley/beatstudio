@@ -42,7 +42,6 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.text.input.KeyboardType
@@ -273,17 +272,17 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
             }
 
             // Hint, the mode's controls, then the scrub bar and transport at the bottom. Edit has the
-            // most controls; Test and Record need less room, so their panel is shorter. The track
-            // always counts the panel at its Edit height, so the hit line stays put, and the
-            // transport row never moves because the panel only grows or shrinks above it.
+            // most controls; Test and Record need less room, so their panel is shorter and the hit
+            // line sits lower, closer to where it is in the game. Each mode's height is fixed, so
+            // nothing moves within a mode, and the transport row never moves because the panel only
+            // grows or shrinks above it.
             val modeAreaHeight = when (vm.mode) {
                 PlayMode.Edit -> MODE_AREA_HEIGHT
                 PlayMode.Record -> INFO_ROW_HEIGHT
                 PlayMode.Test -> TEST_RESULTS_HEIGHT
             }
-            val missingPx = with(LocalDensity.current) { (MODE_AREA_HEIGHT - modeAreaHeight).toPx() }
             Column(
-                Modifier.fillMaxWidth().background(PANEL).blockTouches().onSizeChanged { bottomInset = it.height + missingPx },
+                Modifier.fillMaxWidth().background(PANEL).blockTouches().onSizeChanged { bottomInset = it.height.toFloat() },
             ) {
                 // Always two lines tall, whatever the hint says; the loading spinner takes its place.
                 val loading = vm.waveformLoading || vm.audioConverting
