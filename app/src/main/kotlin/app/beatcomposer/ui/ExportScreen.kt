@@ -106,7 +106,8 @@ fun ExportScreen(vm: ExportViewModel, onBack: () -> Unit) {
                 Text("Load the music in the player first.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             } else if (vm.musicNeedsConversion == true) {
                 Text(
-                    "The music will be converted to 48 kHz PCM. This works on Android, but is not yet confirmed on iOS.",
+                    "The music will be converted to 48 kHz PCM. This works on Android, but is not yet confirmed on iOS. " +
+                        "To avoid this, convert the source audio on a PC using Wwise and select it from the project settings.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                 )
