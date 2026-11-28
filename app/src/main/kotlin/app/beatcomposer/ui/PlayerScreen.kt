@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.text.input.KeyboardType
@@ -271,10 +272,18 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
                 }
             }
 
-            // Transport and editor controls. Every part has the same height in every mode and with
-            // every tool, so the panel (and the hit line above it) never moves.
+            // Hint, the mode's controls, then the scrub bar and transport at the bottom. Edit has the
+            // most controls; Test and Record need less room, so their panel is shorter. The track
+            // always counts the panel at its Edit height, so the hit line stays put, and the
+            // transport row never moves because the panel only grows or shrinks above it.
+            val modeAreaHeight = when (vm.mode) {
+                PlayMode.Edit -> MODE_AREA_HEIGHT
+                PlayMode.Record -> INFO_ROW_HEIGHT
+                PlayMode.Test -> TEST_RESULTS_HEIGHT
+            }
+            val missingPx = with(LocalDensity.current) { (MODE_AREA_HEIGHT - modeAreaHeight).toPx() }
             Column(
-                Modifier.fillMaxWidth().background(PANEL).blockTouches().onSizeChanged { bottomInset = it.height.toFloat() },
+                Modifier.fillMaxWidth().background(PANEL).blockTouches().onSizeChanged { bottomInset = it.height + missingPx },
             ) {
                 // Always two lines tall, whatever the hint says; the loading spinner takes its place.
                 val loading = vm.waveformLoading || vm.audioConverting
@@ -299,43 +308,8 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
                     )
                     WaveformLoading(vm, Modifier.align(Alignment.CenterStart))
                 }
-                Box(Modifier.padding(horizontal = 12.dp)) {
-                    val range = vm.lengthSeconds.toFloat().coerceAtLeast(1f)
-                    vm.waveform?.let { WaveformBackdrop(it, range.toDouble(), Modifier.matchParentSize()) }
-                    // The chart's density over the waveform, coloured against the difficulty's limit.
-                    vm.stats?.takeIf { vm.editVersion >= 0 }?.let {
-                        DensityBackdrop(it, range.toDouble(), CheckLimits.of(vm.songDifficulty).maxNotesPerSecond, Modifier.matchParentSize())
-                    }
-                    Slider(
-                        value = vm.songSeconds.toFloat().coerceIn(0f, range),
-                        onValueChange = { vm.seekTo(it.toDouble()) },
-                        valueRange = 0f..range,
-                    )
-                }
-                Row(
-                    Modifier.fillMaxWidth().height(TRANSPORT_ROW_HEIGHT).padding(horizontal = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    IconButton(onClick = vm::restart) { Icon(Icons.Filled.Replay, "Restart") }
-                    IconButton(onClick = vm::togglePlay) {
-                        Icon(if (vm.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (vm.isPlaying) "Pause" else "Play")
-                    }
-                    FilterChip(selected = editMode, onClick = { vm.selectMode(PlayMode.Edit) }, label = { Text("Edit") })
-                    FilterChip(selected = vm.mode == PlayMode.Test, onClick = { vm.selectMode(PlayMode.Test) }, label = { Text("Test") })
-                    FilterChip(selected = recording, onClick = { vm.selectMode(PlayMode.Record) }, label = { Text("Record") })
-                    if (recording) {
-                        // Play only listens in record mode; this button records.
-                        IconButton(
-                            onClick = vm::toggleRecording,
-                            modifier = if (live) Modifier.background(RECORD_RED.copy(alpha = 0.25f), RoundedCornerShape(50)) else Modifier,
-                        ) {
-                            Icon(Icons.Filled.FiberManualRecord, if (live) "Stop recording" else "Record", tint = RECORD_RED)
-                        }
-                    }
-                }
-                // The mode's own controls, in a fixed-height area: the same in Edit, Record and Test.
-                Column(Modifier.fillMaxWidth().height(MODE_AREA_HEIGHT)) {
+                // The mode's own controls, at a fixed height for each mode.
+                Column(Modifier.fillMaxWidth().height(modeAreaHeight)) {
                     if (recording || editMode) {
                         val draft = vm.draft
                         Row(
@@ -385,6 +359,41 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
                         }
                     } else {
                         TestResults(vm)
+                    }
+                }
+                Box(Modifier.padding(horizontal = 12.dp)) {
+                    val range = vm.lengthSeconds.toFloat().coerceAtLeast(1f)
+                    vm.waveform?.let { WaveformBackdrop(it, range.toDouble(), Modifier.matchParentSize()) }
+                    // The chart's density over the waveform, coloured against the difficulty's limit.
+                    vm.stats?.takeIf { vm.editVersion >= 0 }?.let {
+                        DensityBackdrop(it, range.toDouble(), CheckLimits.of(vm.songDifficulty).maxNotesPerSecond, Modifier.matchParentSize())
+                    }
+                    Slider(
+                        value = vm.songSeconds.toFloat().coerceIn(0f, range),
+                        onValueChange = { vm.seekTo(it.toDouble()) },
+                        valueRange = 0f..range,
+                    )
+                }
+                Row(
+                    Modifier.fillMaxWidth().height(TRANSPORT_ROW_HEIGHT).padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    IconButton(onClick = vm::restart) { Icon(Icons.Filled.Replay, "Restart") }
+                    IconButton(onClick = vm::togglePlay) {
+                        Icon(if (vm.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (vm.isPlaying) "Pause" else "Play")
+                    }
+                    FilterChip(selected = editMode, onClick = { vm.selectMode(PlayMode.Edit) }, label = { Text("Edit") })
+                    FilterChip(selected = vm.mode == PlayMode.Test, onClick = { vm.selectMode(PlayMode.Test) }, label = { Text("Test") })
+                    FilterChip(selected = recording, onClick = { vm.selectMode(PlayMode.Record) }, label = { Text("Record") })
+                    if (recording) {
+                        // Play only listens in record mode; this button records.
+                        IconButton(
+                            onClick = vm::toggleRecording,
+                            modifier = if (live) Modifier.background(RECORD_RED.copy(alpha = 0.25f), RoundedCornerShape(50)) else Modifier,
+                        ) {
+                            Icon(Icons.Filled.FiberManualRecord, if (live) "Stop recording" else "Record", tint = RECORD_RED)
+                        }
                     }
                 }
             }
@@ -438,6 +447,9 @@ private val INFO_ROW_HEIGHT = 48.dp
 
 /** Room for the mode's own controls: the info row and the editor's tools, the tallest mode. */
 private val MODE_AREA_HEIGHT = INFO_ROW_HEIGHT + EDITOR_CONTROLS_HEIGHT
+
+/** Test mode's controls area: one row of judgement counts. */
+private val TEST_RESULTS_HEIGHT = 56.dp
 
 /** Background of the panels floating over the track: the track shows through. */
 private val PANEL = Palette.background.copy(alpha = 0.6f)
