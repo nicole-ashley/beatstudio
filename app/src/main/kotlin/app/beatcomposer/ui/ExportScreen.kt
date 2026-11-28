@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -17,7 +16,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -36,7 +34,6 @@ import androidx.compose.ui.unit.dp
 import app.beatcomposer.export.AudioSource
 import app.beatcomposer.export.ExportViewModel
 import app.beatcomposer.export.GameApp
-import app.beatcomposer.export.MusicCodec
 
 @Composable
 fun ExportScreen(vm: ExportViewModel, onBack: () -> Unit) {
@@ -107,24 +104,9 @@ fun ExportScreen(vm: ExportViewModel, onBack: () -> Unit) {
                     Text(vm.audioFileName ?: if (vm.audioSource == AudioSource.WemFile) "Choose a .wem" else "Choose an audio.bundle")
                 }
             }
-            if (vm.audioSource == AudioSource.Music) {
-                Text("Format for other music (converted to 48 kHz):", style = MaterialTheme.typography.bodyMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-                    for (codec in MusicCodec.entries) {
-                        val enabled = codec != MusicCodec.Opus || vm.opusAvailable
-                        FilterChip(
-                            selected = vm.musicCodec == codec,
-                            onClick = { vm.musicCodec = codec },
-                            enabled = enabled,
-                            label = { Text(codec.label) },
-                        )
-                    }
-                }
-            }
             Text(
-                "Beatstar audio (an audio.bundle or a Wwise Vorbis .wem) is reused as it is. Other music (MP3, OGG...) " +
-                    "is encoded in the chosen format: ADPCM (Wwise 2019 and later), IMA ADPCM (older Wwise), Opus (Wwise " +
-                    "Opus, Android 10 or later) or PCM (no compression, large). These are tests: the game may refuse some.",
+                "Wwise audio (an audio.bundle or a .wem) is reused as it is. Other music (MP3, OGG...) is converted " +
+                    "to uncompressed 48 kHz PCM: it works on Android, but is not yet confirmed on iOS.",
                 style = MaterialTheme.typography.bodySmall,
             )
             TextButton(onClick = { saveWem.launch(vm.wemName) }, enabled = !vm.busy) { Text("Save the .wem only") }

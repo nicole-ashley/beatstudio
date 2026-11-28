@@ -4,8 +4,8 @@ An Android app to play, test, edit and create Beatstar custom charts, and export
 format the Beatstar mods (Beatstar replacement and Beatclone) load.
 
 Status: **step 4 of 4**. The chart format core, a chart player/tester, a live composer (record notes
-by tapping along the song) and direct export to a mod song folder work. PCM audio plays in the game (with occasional crackling);
-ADPCM and Opus are being tried.
+by tapping along the song) and direct export to a mod song folder work. Converted music is written as 48 kHz PCM, which
+plays in the game on Android (not yet confirmed on iOS).
 
 ## Modules
 
@@ -304,18 +304,12 @@ project (set them in **Project settings**); the export page only shows them. The
   Optionally the speeds and perfect sizes are replaced by the chosen difficulty's default tables.
 - `audio.bundle`: a Wwise bank holding one `.wem`, also written from scratch (byte for byte like the
   site's). The audio comes from:
-  - the music loaded in the player: Beatstar audio (an `audio.bundle` or a Wwise Vorbis `.wem`) is
-    reused as it is; any other file (MP3, OGG, FLAC...) is decoded, converted to 48 kHz (the rate of
-    the game's songs) and encoded as a `.wem` in the chosen format:
-    - **ADPCM**: Wwise's Platinum ADPCM (format 0x8311, Wwise 2019.1 and later), about 4 times smaller
-      than PCM;
-    - **IMA ADPCM**: Wwise's older IMA ADPCM (format 0x0002), about 4 times smaller;
-    - **Opus**: Wwise Opus (format 0x3041), encoded with the phone's Opus encoder (Android 10 and later);
-    - **PCM**: no compression. It plays in the game, with occasional crackling, and the song is slow to
-      select because the file is large.
-    These are experimental: the game's own banks describe the song sound as Wwise Vorbis, which cannot
-    be encoded on the phone. **Save the .wem only** writes that `.wem` alone for testing. Loading a mod
-    song folder plays all of these formats.
+  - the music loaded in the player: Wwise audio (an `audio.bundle`, or a `.wem` in Vorbis, ADPCM,
+    Opus or 48 kHz PCM) is reused as it is; any other file (MP3, OGG, FLAC, WAV...) is decoded, converted
+    to 48 kHz (the rate of the game's songs) and written as an uncompressed PCM `.wem`. That plays in
+    the game on Android, sometimes with a little crackling, but is not yet confirmed on iOS. ADPCM and
+    Opus `.wem` files we wrote ourselves did not play, so the app no longer offers them (it can still
+    load them). **Save the .wem only** writes that `.wem` alone for testing.
   - a `.wem` made with Wwise (Vorbis Quality High), as for the converter site;
   - the `audio.bundle` of another song folder.
 - `artwork.bundle`: written from scratch (a Sprite and a 512 x 512 ETC1 Texture2D, byte for byte like the

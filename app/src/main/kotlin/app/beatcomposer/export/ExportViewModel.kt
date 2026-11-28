@@ -11,11 +11,10 @@ import androidx.compose.runtime.setValue
 import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import app.beatcomposer.core.audio.AdpcmWem
-import app.beatcomposer.core.audio.OpusWem
 import app.beatcomposer.core.audio.PcmWem
 import app.beatcomposer.core.audio.Resampler
 import app.beatcomposer.core.audio.SoundBank
+import app.beatcomposer.core.audio.WemAudio
 import app.beatcomposer.core.audio.WwiseBank
 import app.beatcomposer.core.export.ArtworkBundle
 import app.beatcomposer.core.export.SongDetails
@@ -49,7 +48,7 @@ data class ExportInput(
 
 /** Where the song audio comes from. */
 enum class AudioSource {
-    /** The music loaded in the player: reused as is when it is Beatstar audio, else encoded as [MusicCodec]. */
+    /** The music loaded in the player: reused as is when it is Wwise audio, else converted to 48 kHz PCM. */
     Music,
 
     /** A .wem file made with Wwise (Wwise Vorbis, like the converter site expects). */
@@ -57,14 +56,6 @@ enum class AudioSource {
 
     /** The audio.bundle of another song folder. */
     AudioBundle,
-}
-
-/** How the export writes music that is not Beatstar audio already (all at 48 kHz, the game's rate). */
-enum class MusicCodec(val label: String) {
-    PlatinumAdpcm("ADPCM"),
-    ImaAdpcm("IMA ADPCM"),
-    Opus("Opus"),
-    Pcm("PCM"),
 }
 
 /** An installed app that "Export & play" can open: the modded Beatstar or Beatclone. */
@@ -86,9 +77,6 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
     var chartDefaults by mutableStateOf<Difficulty?>(null); private set
 
     var audioSource by mutableStateOf(AudioSource.Music)
-    /** How to write the music in the player when it is not Beatstar audio. */
-    var musicCodec by mutableStateOf(MusicCodec.PlatinumAdpcm)
-    val opusAvailable: Boolean by lazy { OpusEncoder.isAvailable() }
     var audioFile by mutableStateOf<Uri?>(null); private set
     var audioFileName by mutableStateOf<String?>(null); private set
 
@@ -305,9 +293,8 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
                 beatstar
             } else {
                 val decoded = AudioDecoder.decode(getApplication(), uri) { p -> status = "Decoding the music... ${(p * 100).toInt()}%" }
-                val codec = musicCodec
-                notes += "Audio: %s .wem (experimental), %.0f s, %s, from %d Hz to 48 kHz.".format(
-                    codec.label, decoded.seconds, if (decoded.channels == 2) "stereo" else "mono", decoded.sampleRate,
+                notes += "Audio: PCM .wem, %.0f s, %s, from %d Hz to 48 kHz. Works on Android; not yet confirmed on iOS.".format(
+                    decoded.seconds, if (decoded.channels == 2) "stereo" else "mono", decoded.sampleRate,
                 )
                 status = "Converting to 48 kHz..."
                 val rate = Resampler.GAME_RATE
@@ -319,32 +306,21 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
                 val silence = SongExport.wholeBeatAlignment(inp.bpm, inp.offsetSeconds).second
                 audioAligned = true
                 val pcm = SongExport.padPcm(resampled, decoded.channels, rate, silence)
-                status = "Encoding ${codec.label}..."
-                when (codec) {
-                    MusicCodec.Pcm -> PcmWem.build(pcm, decoded.channels, rate)
-                    MusicCodec.PlatinumAdpcm, MusicCodec.ImaAdpcm -> {
-                        val adpcm = if (codec == MusicCodec.PlatinumAdpcm) AdpcmWem.Codec.Platinum else AdpcmWem.Codec.Ima
-                        AdpcmWem.build(adpcm, pcm, decoded.channels, rate) { p -> status = "Encoding ${codec.label}... ${(p * 100).toInt()}%" }
-                    }
-                    MusicCodec.Opus -> {
-                        val opus = OpusEncoder.encode(pcm, decoded.channels) { p -> status = "Encoding Opus... ${(p * 100).toInt()}%" }
-                        OpusWem.build(opus.packets, decoded.channels, pcm.size / (2L * decoded.channels), opus.preSkip)
-                    }
-                }
+                PcmWem.build(pcm, decoded.channels, rate)
             }
         }
     }
 
     private fun audioBundle(inp: ExportInput, notes: MutableList<String>): ByteArray = WwiseBank.writeBundle(wem(inp, notes))
 
-    /** The .wem inside Beatstar audio (an audio bundle or a Wwise Vorbis .wem), or null for other files. */
+    /** The .wem inside Wwise audio (an audio bundle or any .wem), or null for other files. */
     private fun beatstarWem(uri: Uri): ByteArray? {
         val head = getApplication<Application>().contentResolver.openInputStream(uri)?.use { s ->
             ByteArray(24).also { b -> var n = 0; while (n < b.size) { val r = s.read(b, n, b.size - n); if (r < 0) break; n += r } }
         } ?: return null
         val tag = String(head, 0, 4, Charsets.US_ASCII)
         if (tag == "Unit") return SoundBank.extractWem(read(uri))
-        if (tag == "RIFF" && (head[20].toInt() and 0xff) == 0xff && (head[21].toInt() and 0xff) == 0xff) return read(uri)
+        if (tag == "RIFF") return WemAudio.forGame(read(uri))
         return null
     }
 

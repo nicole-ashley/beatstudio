@@ -10,6 +10,25 @@ object WemAudio {
         else -> PcmWem.toWav(wem)?.let { "wav" to it }
     }
 
+    /**
+     * The .wem to put in a song folder when [file] is already Wwise audio, or null when it has to be
+     * converted. Compressed Wwise codecs are kept as they are. 16-bit PCM at the game's rate is kept
+     * too, written with Wwise's fmt chunk; other PCM (a plain WAV at 44.1 kHz, 24-bit...) returns null.
+     */
+    fun forGame(file: ByteArray): ByteArray? {
+        if (!WwiseBank.isWem(file)) return null
+        val tag = WemRiff.formatTag(file)
+        if (tag != 0x0001 && tag != 0xFFFE) {
+            return file.takeIf { tag == 0xFFFF || OpusWem.isOpus(it) || AdpcmWem.codecOf(it) != null }
+        }
+        val wav = PcmWem.toWav(file) ?: return null
+        val channels = (wav[22].toInt() and 0xff) or ((wav[23].toInt() and 0xff) shl 8)
+        val rate = (wav[24].toInt() and 0xff) or ((wav[25].toInt() and 0xff) shl 8) or
+            ((wav[26].toInt() and 0xff) shl 16) or ((wav[27].toInt() and 0xff) shl 24)
+        if (rate != Resampler.GAME_RATE) return null
+        return PcmWem.build(wav.copyOfRange(44, wav.size), channels, rate)
+    }
+
     /** A plain 16-bit PCM WAV file. */
     fun wav(pcm: ByteArray, channels: Int, sampleRate: Int): ByteArray {
         val blockAlign = channels * 2

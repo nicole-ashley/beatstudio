@@ -2,10 +2,13 @@ package app.beatcomposer.core
 
 import app.beatcomposer.core.audio.AdpcmWem
 import app.beatcomposer.core.audio.OpusWem
+import app.beatcomposer.core.audio.PcmWem
 import app.beatcomposer.core.audio.Resampler
 import app.beatcomposer.core.audio.WemAudio
 import app.beatcomposer.core.audio.WwiseBank
+import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import kotlin.math.PI
@@ -141,5 +144,18 @@ class AudioCodecsTest {
             AdpcmWem.build(codec, out, 2, 48000)
             println("Encoded 3.5 min as $codec in %.2f s".format((System.nanoTime() - t) / 1e9))
         }
+    }
+
+    @Test
+    fun `Wwise audio is kept for the game and other audio is converted`() {
+        val pcm = music(4800, 48000)
+        val adpcm = AdpcmWem.build(AdpcmWem.Codec.Platinum, pcm, 2, 48000)
+        assertArrayEquals(adpcm, WemAudio.forGame(adpcm))
+        val pcmWem = PcmWem.build(pcm, 2, 48000)
+        assertArrayEquals(pcmWem, WemAudio.forGame(pcmWem))
+        // A plain 48 kHz WAV is rewritten with Wwise's fmt chunk; at 44.1 kHz it has to be converted.
+        assertArrayEquals(pcmWem, WemAudio.forGame(WemAudio.wav(pcm, 2, 48000)))
+        assertNull(WemAudio.forGame(WemAudio.wav(pcm, 2, 44100)))
+        assertNull(WemAudio.forGame("ID3 not a wave file".toByteArray()))
     }
 }
