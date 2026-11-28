@@ -98,7 +98,7 @@ fun TempoScreen(
     val segmentIndex = vm.tempoSegmentIndex
     val segment = timing.segments[segmentIndex.coerceIn(timing.segments.indices)]
 
-    Column(Modifier.fillMaxSize().background(Palette.background)) {
+    Column(Modifier.fillMaxSize().background(Palette.backdrop)) {
         // Header
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }

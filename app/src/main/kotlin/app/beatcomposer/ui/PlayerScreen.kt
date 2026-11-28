@@ -588,7 +588,7 @@ private fun MarkerControls(vm: PlayerViewModel, chart: BeatstarChart, marker: Ma
 @Composable
 fun ProjectScreen(vm: PlayerViewModel, onBack: () -> Unit, onOpenTempo: () -> Unit) {
     BackHandler { onBack() }
-    Column(Modifier.fillMaxSize().background(Palette.background)) {
+    Column(Modifier.fillMaxSize().background(Palette.backdrop)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
             Text("Project settings", style = MaterialTheme.typography.titleMedium)
