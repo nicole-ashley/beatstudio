@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Themed (monochrome) launcher icon: one white note tile on a cyan hit line, inside the 66dp safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M0,52h108v4h-108z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M42,43h24a6,6 0,0 1,6 6v10a6,6 0,0 1,-6 6h-24a6,6 0,0 1,-6 -6v-10a6,6 0,0 1,6 -6z" />
+</vector>
