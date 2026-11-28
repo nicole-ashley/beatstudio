@@ -49,6 +49,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -713,6 +714,24 @@ private fun ProjectSettings(vm: PlayerViewModel, onOpenTempo: () -> Unit) {
             // Deluxe charts can have rails and diagonal swipes.
             FilterChip(selected = vm.deluxe, onClick = { vm.changeDeluxe(!vm.deluxe) }, label = { Text("Deluxe") })
         }
+        // Exported charts can take the difficulty's default speeds and perfect sizes for every stage.
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(checked = vm.exportsDefaultTimelines, onCheckedChange = vm::changeUseDefaultTimelines)
+            Text(
+                "Export with the default speeds and perfect sizes of ${vm.songDifficulty.name} for each stage",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+        if (vm.exportsDefaultTimelines) {
+            val defaults = remember(vm.songDifficulty, vm.loaded) { vm.chartDefaultTimelines }
+            val note = when {
+                defaults == null -> "The chart's own speeds and perfect sizes will be replaced in the export."
+                defaults != vm.songDifficulty ->
+                    "The chart uses the ${defaults.name} defaults; the export uses the ${vm.songDifficulty.name} ones."
+                else -> null
+            }
+            note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+        }
         // Tempo, offset, tap tempo and tempo changes have their own page.
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -865,6 +884,9 @@ private fun ProjectSection(vm: PlayerViewModel) {
     val pickPicture = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) vm.changeCover(uri)
     }
+    val pickMusic = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) vm.changeMusic(uri)
+    }
     if (vm.projectUri == null) {
         Text("Not saved: choose a projects folder, and the song becomes a project that saves by itself.", style = MaterialTheme.typography.bodySmall, color = Palette.miss)
         OutlinedButton(onClick = { pickProjectsFolder.launch(null) }) { Text("Choose a projects folder") }
@@ -907,6 +929,17 @@ private fun ProjectSection(vm: PlayerViewModel) {
             Text("Cover", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
             TextButton(onClick = { pickPicture.launch(arrayOf("image/*")) }) { Text("Change") }
             TextButton(onClick = { vm.changeCover(null) }) { Text("None") }
+        }
+    }
+    // The music: Wwise audio (a .wem made on a PC) is exported as it is; anything else is converted to PCM.
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            if (vm.audioConverting) "Music: reading..." else "Music: ${vm.audioName ?: "none"}",
+            style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = { pickMusic.launch(arrayOf("audio/*", "application/octet-stream", "*/*")) }, enabled = !vm.audioConverting) {
+            Text(if (vm.audioName == null) "Choose" else "Change")
         }
     }
     Text(

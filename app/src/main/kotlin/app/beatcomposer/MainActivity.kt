@@ -22,7 +22,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import app.beatcomposer.export.ExportViewModel
 import app.beatcomposer.player.PlayerViewModel
 import app.beatcomposer.ui.BeatComposerTheme
-import app.beatcomposer.ui.ExportScreen
+import app.beatcomposer.ui.ExportDialog
 import app.beatcomposer.ui.HistoryScreen
 import app.beatcomposer.ui.LoadScreen
 import app.beatcomposer.ui.LoadStep
@@ -32,7 +32,7 @@ import app.beatcomposer.ui.ProjectScreen
 import app.beatcomposer.ui.TempoScreen
 
 /** The app's pages, in the order of the guided flow. */
-private enum class Page { Choose, Music, Preparing, Tempo, Editor, Project, History, Export }
+private enum class Page { Choose, Music, Preparing, Tempo, Editor, Project, History }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -66,14 +66,14 @@ class MainActivity : ComponentActivity() {
                             }
                         }
 
+                        // The export opens as a popup over the editor, which stays as it is underneath.
+                        var exporting by rememberSaveable { mutableStateOf(false) }
                         val openExport = {
-                            vm.stopPlayer() // keeps the edits in the loaded chart
+                            vm.pauseForExport()
                             val input = vm.exportInput()
                             if (input != null) {
                                 exportVm.start(input)
-                                page = Page.Export
-                            } else {
-                                page = Page.Choose
+                                exporting = true
                             }
                         }
 
@@ -89,7 +89,6 @@ class MainActivity : ComponentActivity() {
 
                         // After the app was killed, the view model is empty: start again.
                         val current = when {
-                            page == Page.Export && exportVm.input == null -> Page.Choose
                             (page == Page.Editor || page == Page.Tempo || page == Page.Project || page == Page.History) && vm.playfield == null -> Page.Choose
                             (page == Page.Music || page == Page.Preparing) && vm.loaded == null -> Page.Choose
                             else -> page
@@ -126,18 +125,21 @@ class MainActivity : ComponentActivity() {
                                     }
                                 },
                             )
-                            Page.Editor -> PlayerScreen(
-                                vm,
-                                onBack = {
-                                    vm.stopPlayer()
-                                    page = Page.Choose
-                                },
-                                onExport = openExport,
-                                onOpenProject = {
-                                    if (vm.isPlaying) vm.pause()
-                                    page = Page.Project
-                                },
-                            )
+                            Page.Editor -> {
+                                PlayerScreen(
+                                    vm,
+                                    onBack = {
+                                        vm.stopPlayer()
+                                        page = Page.Choose
+                                    },
+                                    onExport = openExport,
+                                    onOpenProject = {
+                                        if (vm.isPlaying) vm.pause()
+                                        page = Page.Project
+                                    },
+                                )
+                                if (exporting && exportVm.input != null) ExportDialog(exportVm, onDismiss = { exporting = false })
+                            }
                             Page.Project -> ProjectScreen(
                                 vm,
                                 onBack = { page = Page.Editor },
@@ -153,11 +155,6 @@ class MainActivity : ComponentActivity() {
                                 onBack = { page = Page.Project },
                                 onRestored = { page = Page.Editor },
                             )
-                            Page.Export -> ExportScreen(exportVm, onBack = {
-                                // The export's default-tables choice goes into the project.
-                                vm.updateFromExport(exportVm.useDefaultTimelines)
-                                openChart(backTo = Page.Choose)
-                            })
                         }
                     }
                 }

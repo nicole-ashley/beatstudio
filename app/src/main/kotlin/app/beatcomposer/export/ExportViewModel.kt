@@ -60,9 +60,7 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
     /** Deluxe chart (diagonal swipes, rails); info.json type `Promode`. */
     var deluxe by mutableStateOf(false); private set
     /** Replace the chart's speeds and perfect sizes with the defaults of [difficulty]. */
-    var useDefaultTimelines by mutableStateOf(false)
-    /** The difficulty whose default tables the chart already has, or null if its values are its own. */
-    var chartDefaults by mutableStateOf<Difficulty?>(null); private set
+    var useDefaultTimelines by mutableStateOf(false); private set
 
     /** True when the player's music is not Wwise audio, so the export converts it to PCM (null: not checked yet). */
     var musicNeedsConversion by mutableStateOf<Boolean?>(null); private set
@@ -94,7 +92,6 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
         artist = newInput.artist.orEmpty()
         idText = (newInput.songId ?: rememberedId(title, artist) ?: SongDetails.randomId()).toString()
         val defaults = SongExport.defaultTimelinesOf(newInput.chart)
-        chartDefaults = defaults
         useDefaultTimelines = newInput.useDefaultTimelines ?: (defaults != null)
         picture = newInput.artworkUri
         pictureName = newInput.artworkUri?.let(::displayName)

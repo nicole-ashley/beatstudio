@@ -289,6 +289,52 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * Project settings: replaces the project's music while the editor is open. The old music keeps
+     * playing until the new one is ready, and stays if the new file cannot be read.
+     */
+    fun changeMusic(uri: Uri) {
+        val name = loader.displayName(uri)
+        if (isPlaying) pause()
+        audioConverting = true
+        viewModelScope.launch {
+            try {
+                val prepared = withContext(Dispatchers.IO) { loader.prepareAudio(uri) }
+                audioName = name
+                audioSourceUri = uri
+                musicRemoved = false
+                audioUri = prepared
+                waveform = null
+                if (playfield != null) swapPlayerAudio(prepared)
+                readWaveform(prepared)
+                saveProject()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                message = "Could not read the audio: ${e.message ?: e}"
+            } finally {
+                audioConverting = false
+            }
+        }
+    }
+
+    /** Gives the open player new music, keeping the position. */
+    private fun swapPlayerAudio(uri: Uri) {
+        val position = songSeconds
+        player?.release()
+        val p = buildPlayer().apply {
+            setMediaItem(MediaItem.fromUri(uri))
+            prepare()
+        }
+        player = p
+        clock = PlaybackClock { p.currentPosition - musicDelayMs }
+        clock.rate = rate
+        p.playbackParameters = PlaybackParameters(rate.toFloat())
+        audioDurationSeconds = null
+        metronome = false
+        seekTo(position)
+    }
+
     /** Reads the waveform in the background. Without one, the scrub bar is a plain slider. */
     private fun readWaveform(uri: Uri) {
         waveformJob?.cancel()
@@ -1163,15 +1209,22 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Before the export popup opens: the music stops and the edits so far are saved. */
+    fun pauseForExport() {
+        if (isPlaying) pause()
+        saveProject()
+    }
+
     /**
-     * What the Beatstar export needs, or null without a chart or BPM. Call after [stopPlayer].
+     * What the Beatstar export needs, with the edits so far, or null without a chart or BPM.
      * The game has one BPM per song, so tempo changes are flattened to the first BPM here.
      */
     fun exportInput(): ExportInput? {
         val l = loaded ?: return null
         val t = timing ?: return null
+        val chart = draft?.toChart(songBeats()) ?: l.chart
         return ExportInput(
-            t.flatten(l.chart), t.bpm, t.offsetSeconds, l.title, l.artist, audioSourceUri, audioName, songDifficulty, deluxe,
+            t.flatten(chart), t.bpm, t.offsetSeconds, l.title, l.artist, audioSourceUri, audioName, songDifficulty, deluxe,
             songId = songId, artworkUri = artworkUri, useDefaultTimelines = useDefaultTimelines,
         )
     }
@@ -1197,7 +1250,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The song id of the last export, the export's default-tables choice, and the cover: kept in the project. */
     var songId by mutableStateOf<Int?>(null); private set
-    var useDefaultTimelines: Boolean? = null; private set
+    var useDefaultTimelines by mutableStateOf<Boolean?>(null); private set
     /** The cover picture: the project's copy, or a picture picked on the export page. */
     var artworkUri by mutableStateOf<Uri?>(null); private set
 
@@ -1424,9 +1477,17 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** The cover's file name, for Project settings. */
     var artworkName by mutableStateOf<String?>(null); private set
 
-    /** Called when the export page closes: its default-tables choice goes into the project. */
-    fun updateFromExport(defaultTimelines: Boolean) {
-        useDefaultTimelines = defaultTimelines
+    /** Whether the export uses the default tables: the project's choice, else yes when the chart already has a difficulty's defaults. */
+    val exportsDefaultTimelines: Boolean
+        get() = useDefaultTimelines ?: (loaded?.chart?.let(SongExport::defaultTimelinesOf) != null)
+
+    /** The difficulty whose default tables the chart has now, or null if its values are its own. */
+    val chartDefaultTimelines: Difficulty?
+        get() = (draft?.toChart(songBeats()) ?: loaded?.chart)?.let(SongExport::defaultTimelinesOf)
+
+    /** Project settings: export with the difficulty's default speeds and perfect sizes. */
+    fun changeUseDefaultTimelines(value: Boolean) {
+        useDefaultTimelines = value
         saveProject()
     }
 

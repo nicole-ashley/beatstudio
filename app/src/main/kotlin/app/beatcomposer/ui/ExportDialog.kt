@@ -1,27 +1,21 @@
 package app.beatcomposer.ui
 
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -32,24 +26,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import app.beatcomposer.export.ExportViewModel
 import app.beatcomposer.export.GameApp
 
+/** The Beatstar export, as a popup over the editor. */
 @Composable
-fun ExportScreen(vm: ExportViewModel, onBack: () -> Unit) {
+fun ExportDialog(vm: ExportViewModel, onDismiss: () -> Unit) {
     val input = vm.input ?: return
-    BackHandler { onBack() }
     val pickSongs = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let(vm::pickSongsFolder) }
 
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
-            Text("Export to Beatstar", style = MaterialTheme.typography.titleMedium)
-        }
+    // Closing is blocked while the export runs, so it cannot be left half written.
+    Dialog(onDismissRequest = { if (!vm.busy) onDismiss() }) {
+        Surface(shape = MaterialTheme.shapes.extraLarge, tonalElevation = 6.dp) {
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            Text("Export to Beatstar", style = MaterialTheme.typography.titleLarge)
             Text(
                 "Writes a mod song folder (info.json, chart.bundle, audio.bundle, artwork.bundle) for the Beatstar and " +
                     "Beatclone mods, which both read beatstar/songs on the phone's storage.",
@@ -83,25 +77,10 @@ fun ExportScreen(vm: ExportViewModel, onBack: () -> Unit) {
             )
             Text(
                 if (vm.title.isBlank()) "Give the song a title in the editor's Project settings first."
-                else "Change these in the editor's Project settings. Export again with the same id to update the song in the game.",
+                else "Change these in Project settings.",
                 style = MaterialTheme.typography.bodySmall,
                 color = if (vm.title.isBlank()) Palette.miss else androidx.compose.ui.graphics.Color.Unspecified,
             )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = vm.useDefaultTimelines, onCheckedChange = { vm.useDefaultTimelines = it })
-                Text("Use the default speeds and perfect sizes of ${vm.difficulty.name} for each stage", style = MaterialTheme.typography.bodyMedium)
-            }
-            val chartDefaults = vm.chartDefaults
-            if (vm.useDefaultTimelines) {
-                val note = when {
-                    chartDefaults == null -> "The chart's own speeds and perfect sizes will be replaced."
-                    chartDefaults != vm.difficulty ->
-                        "The chart uses the ${chartDefaults.name} defaults; they will be replaced by the ${vm.difficulty.name} ones."
-                    else -> null
-                }
-                note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
-            }
-
             if (input.musicUri == null) {
                 Text("Load the music in the player first.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             } else if (vm.musicNeedsConversion == true) {
@@ -133,7 +112,8 @@ fun ExportScreen(vm: ExportViewModel, onBack: () -> Unit) {
                 style = MaterialTheme.typography.bodySmall,
             )
             if (choosingGame) GameDialog(vm, onDismiss = { choosingGame = false })
-
+            TextButton(onClick = onDismiss, enabled = !vm.busy, modifier = Modifier.align(Alignment.End)) { Text("Close") }
+        }
         }
     }
 }

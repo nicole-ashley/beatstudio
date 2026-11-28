@@ -87,9 +87,10 @@ project is made as soon as the tempo page or the editor opens, with a copy of th
 Projects save by themselves every few seconds and when you leave the app (the bar under the
 transport says "saved"). In the editor, **Project** opens the **Project settings** page: the song title (the
 project's name; the folder is renamed after it when the page closes), the artist, the song's
-**unique id** (made with the project; **New id** picks another) and the cover picture, then the difficulty, tempo and the other settings. The export page uses the title, artist
-and cover. **Export** in the editor is a menu: **Chart** writes a Moonscraper `.chart` (with the
-tempo) for other tools, and **Beatstar** opens the export page below. Before writing a `.chart`, the
+**unique id** (made with the project; **New id** picks another), the cover picture and the music (**Change** swaps it
+while the editor stays open), then the difficulty, whether the export uses its default speeds and perfect sizes,
+the tempo and the other settings. The export uses the title, artist, cover and music. **Export** in the editor is a menu: **Chart** writes a Moonscraper `.chart` (with the
+tempo) for other tools, and **Beatstar** opens the export popup below. Before writing a `.chart`, the
 app warns when some notes would not come back the same: a note on the lane where a hold or rail
 started while it is still going (Moonscraper shortens the sustain), or a note the `.chart`
 conventions cannot tell apart from another (checked by writing the file and reading it back). The
@@ -102,7 +103,7 @@ A project folder holds:
 | `project.json` | What the chart cannot store: title, artist, tempo (BPM, offset, tempo changes), first beat of the bar, whether the tempo page was finished, difficulty, Deluxe, the song's unique id, the cover and the export's default-tables choice, and where the editor was (position, mode, snap, tool, zoom, music speed, metronome, hit sounds, tap delay). |
 | `chart.json` | The chart with exact beats (the game's format stores beats as 32-bit floats, Moonscraper rounds them to ticks). |
 | `music.*` | A copy of the music, with the picked file's extension (MP3, OGG, `audio.bundle`...). |
-| `artwork.*` | A copy of the cover picked on the export page. |
+| `artwork.*` | A copy of the cover picked in Project settings. |
 | `history/` | Earlier versions of the project (see **History** below), one `v-<time>-<kind>.json` file each. |
 
 The music delay and the metronome timing are not in the project: they depend on the phone and the
@@ -284,10 +285,10 @@ screen width.
 
 ## Exporting to Beatstar
 
-**Export to Beatstar** (on the first screen, or **Export** in the player) writes a mod song folder into
+**Export to Beatstar** (**Export > Beatstar** in the editor, a popup) writes a mod song folder into
 `beatstar/songs` (pick that folder once; the app remembers it). The Beatstar and Beatclone mod builds
 read the same folder. The title, artist, song id, cover, difficulty and Deluxe come from the
-project (set them in **Project settings**); the export page only shows them. The folder holds:
+project (set them in **Project settings**); the export popup only shows them. The folder holds:
 
 - `info.json`: title, artist, song id, difficulty, BPM, stage count, max score (the converter's rule),
   lane count, type (`Regular`, or `Promode` for a **Deluxe** chart; ticked by itself when the chart has
@@ -301,20 +302,20 @@ project (set them in **Project settings**); the export page only shows them. The
   offset and `info.json` gets an extra `"offset"` field (seconds), which the app reads back to load
   the folder with its real offset. Tempo changes are flattened to the first BPM without moving notes
   in time.
-  Optionally the speeds and perfect sizes are replaced by the chosen difficulty's default tables.
+  Optionally (Project settings) the speeds and perfect sizes are replaced by the difficulty's default tables.
 - `audio.bundle`: a Wwise bank holding one `.wem`, also written from scratch (byte for byte like the
   site's). The audio is the music loaded in the player: Wwise audio (an `audio.bundle`, or a `.wem` in
   Vorbis, ADPCM, Opus or 48 kHz PCM) is reused as it is; any other file (MP3, OGG, FLAC, WAV...) is
   decoded, converted to 48 kHz (the rate of the game's songs) and written as an uncompressed PCM
   `.wem`. That plays in the game on Android, sometimes with a little crackling, but is not yet
-  confirmed on iOS, and the export screen says so. ADPCM and Opus `.wem` files we wrote ourselves did
+  confirmed on iOS, and the export popup says so. ADPCM and Opus `.wem` files we wrote ourselves did
   not play, so the app does not write them (it can still load them).
 - `artwork.bundle`: written from scratch (a Sprite and a 512 x 512 ETC1 Texture2D, byte for byte like the
   site's) from the project's cover, cropped to a square. Without a cover, the cover shows the title and artist.
 
 **Export & play** does the same export, then opens the game so the song can be tried at once. The
 Beatstar replacement mod (package `com.spaceapegames.beatstar`) is chosen by itself when it is installed;
-otherwise choose the game app once (section 4 of the export page): the app lists installed apps with
+otherwise choose the game app once (**Choose game**, beside Export & play): the app lists installed apps with
 "beat" in their name or package (**Show all apps** lists every app). The game reads the songs folder
 when it starts: if it was already running, tap **Support** in its menu to reload the songs without
 restarting it. The mods have no known way to open a given song directly.
