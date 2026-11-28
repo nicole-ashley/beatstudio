@@ -409,7 +409,6 @@ private fun TestResults(vm: PlayerViewModel) {
             }
         }
     }
-    }
 }
 
 private fun editHint(tool: EditTool): String = when (tool) {
