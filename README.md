@@ -89,7 +89,11 @@ transport says "saved"). In the editor, **Project** opens the **Project settings
 project's name; the folder is renamed after it when the page closes), the artist, the song's
 **unique id** (made with the project; **New id** picks another) and the cover picture, then the difficulty, tempo and the other settings. The export page uses the title, artist
 and cover. **Export** in the editor is a menu: **Chart** writes a Moonscraper `.chart` (with the
-tempo) for other tools, and **Beatstar** opens the export page below.
+tempo) for other tools, and **Beatstar** opens the export page below. Before writing a `.chart`, the
+app warns when some notes would not come back the same: a note on the lane where a hold or rail
+started while it is still going (Moonscraper shortens the sustain), or a note the `.chart`
+conventions cannot tell apart from another (checked by writing the file and reading it back). The
+Beatstar export is not affected; **Export anyway** writes the file as it is.
 
 A project folder holds:
 
