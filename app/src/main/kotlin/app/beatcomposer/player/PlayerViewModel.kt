@@ -138,6 +138,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** Moving the paused track or the scrub bar plays the music under it (see [ScrubPlayer]). */
     var scrubSound by mutableStateOf(prefs.getBoolean(PREF_SCRUB_SOUND, true)); private set
     private var scrubber: ScrubPlayer? = null
+    private var scrubAudio: ScrubAudio? = null
 
     // Composer state
     /** The chart being edited. Every change rebuilds [playfield]. */
@@ -294,8 +295,14 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         waveformJob?.cancel()
         waveformLoading = true
         val job = viewModelScope.launch {
+            val self = coroutineContext[Job]
             try {
-                val outline = withContext(Dispatchers.Default) { WaveformReader.read(getApplication<Application>(), uri) }
+                val outline = withContext(Dispatchers.Default) {
+                    WaveformReader.read(getApplication<Application>(), uri) { partial ->
+                        // Scrubbing sounds from the first decoded second, while the rest is read.
+                        viewModelScope.launch { if (waveformJob === self && self?.isActive == true) setScrubAudio(partial) }
+                    }
+                }
                 waveform = outline.waveform
                 setScrubAudio(outline.scrubAudio)
                 if (loaded?.offsetBakedIn == true && !needsTempo) recoverBakedOffset()
@@ -312,6 +319,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The music as heard while scrubbing; null without music. The old player is let go. */
     private fun setScrubAudio(audio: ScrubAudio?) {
+        // The audio grows while it is read: the same object again keeps its player.
+        if (audio != null && audio === scrubAudio) return
+        scrubAudio = audio
         scrubber?.release()
         scrubber = audio?.let(::ScrubPlayer)
     }

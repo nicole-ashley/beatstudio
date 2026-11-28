@@ -183,19 +183,21 @@ class ScrubHead(private val audio: ScrubAudio, private val outputRate: Int) {
     }
 
     private fun bestMatch(around: Double, continuation: Double): Double {
+        // Size before samples: the array then holds at least that many (see [ScrubAudio]).
+        val size = audio.size
         val samples = audio.samples
         val rate = audio.sampleRate
         val length = (hop.toDouble() / outputRate * rate).toInt()
         val reference = (continuation * rate).roundToInt()
         val centre = (around * rate).roundToInt()
         val reach = (SEARCH_SECONDS * rate).toInt()
-        if (reference < 0 || reference + length >= samples.size) return around
+        if (reference < 0 || reference + length >= size) return around
         var best = around
         var bestScore = Double.NEGATIVE_INFINITY
         var offset = -reach
         while (offset <= reach) {
             val start = centre + offset
-            if (start >= 0 && start + length < samples.size) {
+            if (start >= 0 && start + length < size) {
                 var dot = 0.0
                 var energy = 1.0
                 var k = 0
