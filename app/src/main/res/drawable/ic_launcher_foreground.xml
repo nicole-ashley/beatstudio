@@ -1,32 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-  Launcher icon foreground: three glowing note tiles stepping down the lanes
-  to a cyan hit line. Everything stays inside the 66dp safe zone.
--->
+<!-- Launcher icon foreground: three white note tiles stepping down the lanes to a cyan hit line, inside the 66dp safe zone. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Hit line: soft glow, then a bright core -->
-    <path android:fillColor="#4066D9FF" android:pathData="M24,67h60v6h-60z" />
-    <path android:fillColor="#FFFFFFFF" android:pathData="M24,69.2h60v1.6h-60z" />
-
-    <!-- Tile glows -->
-    <path android:fillColor="#55A56BFF" android:pathData="M30,32h14a4,4 0,0 1,4 4v6a4,4 0,0 1,-4 4h-14a4,4 0,0 1,-4 -4v-6a4,4 0,0 1,4 -4z" />
-    <path android:fillColor="#55A56BFF" android:pathData="M49,46h14a4,4 0,0 1,4 4v6a4,4 0,0 1,-4 4h-14a4,4 0,0 1,-4 -4v-6a4,4 0,0 1,4 -4z" />
-    <path android:fillColor="#7766D9FF" android:pathData="M68,61h14a4,4 0,0 1,4 4v6a4,4 0,0 1,-4 4h-14a4,4 0,0 1,-4 -4v-6a4,4 0,0 1,4 -4z" />
-
-    <!-- Tiles (16 x 10, white with a lavender lower half) -->
-    <path android:fillColor="#FFFFFFFF" android:pathData="M31,34h12a3,3 0,0 1,3 3v4a3,3 0,0 1,-3 3h-12a3,3 0,0 1,-3 -3v-4a3,3 0,0 1,3 -3z" />
-    <path android:fillColor="#FFD8CCFF" android:pathData="M28,39h18v2a3,3 0,0 1,-3 3h-12a3,3 0,0 1,-3 -3z" />
-    <path android:fillColor="#FFFFFFFF" android:pathData="M50,48h12a3,3 0,0 1,3 3v4a3,3 0,0 1,-3 3h-12a3,3 0,0 1,-3 -3v-4a3,3 0,0 1,3 -3z" />
-    <path android:fillColor="#FFD8CCFF" android:pathData="M47,53h18v2a3,3 0,0 1,-3 3h-12a3,3 0,0 1,-3 -3z" />
-    <path android:fillColor="#FFFFFFFF" android:pathData="M69,63h12a3,3 0,0 1,3 3v4a3,3 0,0 1,-3 3h-12a3,3 0,0 1,-3 -3v-4a3,3 0,0 1,3 -3z" />
-    <path android:fillColor="#FFD8CCFF" android:pathData="M66,68h18v2a3,3 0,0 1,-3 3h-12a3,3 0,0 1,-3 -3z" />
-
-    <!-- Tap marks -->
-    <path android:fillColor="#FF5A2BB8" android:pathData="M33,38h8a1,1 0,0 1,0 2h-8a1,1 0,0 1,0 -2z" />
-    <path android:fillColor="#FF5A2BB8" android:pathData="M52,52h8a1,1 0,0 1,0 2h-8a1,1 0,0 1,0 -2z" />
-    <path android:fillColor="#FF5A2BB8" android:pathData="M71,67h8a1,1 0,0 1,0 2h-8a1,1 0,0 1,0 -2z" />
+    <path android:fillColor="#FF66D9FF" android:pathData="M24,62h60v3h-60z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M29.5,30h11.0a3.5,3.5 0,0 1,3.5 3.5v4.0a3.5,3.5 0,0 1,-3.5 3.5h-11.0a3.5,3.5 0,0 1,-3.5 -3.5v-4.0a3.5,3.5 0,0 1,3.5 -3.5z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M48.5,44h11.0a3.5,3.5 0,0 1,3.5 3.5v4.0a3.5,3.5 0,0 1,-3.5 3.5h-11.0a3.5,3.5 0,0 1,-3.5 -3.5v-4.0a3.5,3.5 0,0 1,3.5 -3.5z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M67.5,58h11.0a3.5,3.5 0,0 1,3.5 3.5v4.0a3.5,3.5 0,0 1,-3.5 3.5h-11.0a3.5,3.5 0,0 1,-3.5 -3.5v-4.0a3.5,3.5 0,0 1,3.5 -3.5z" />
 </vector>
