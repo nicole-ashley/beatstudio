@@ -246,6 +246,14 @@ three lanes, and notes after the last stage end. Gaps are measured in time, so t
 These limits are not from the game: they were set so that official charts raise almost no issues on
 their own difficulty. They live in `CheckLimits` in core.
 
+**Chart statistics**: the scrub bar draws the chart's density (notes per second over 4 s) over the
+waveform: blue while it is comfortable for the song's difficulty, orange from three quarters of the
+limit up, red over it; small white ticks mark the stage ends. Tap **N notes · stats** under the bar
+for the numbers: notes by kind (taps, swipes, holds, rails) and double notes, the average and the
+busiest 4 seconds, a larger density graph with the limit as a dashed line, and per stage its time,
+notes, average and peak notes per second. They come from `ChartStats` in core and use the same
+density measure as the "too dense" check.
+
 **Several notes**: with Select, long press a note to start a multi-selection; then taps add and
 remove notes, and a tap on an empty spot ends it. Drag a selected note to move them all, or use the
 buttons: one grid step earlier or later, one lane left or right, mirror, copy, paste (the first note
