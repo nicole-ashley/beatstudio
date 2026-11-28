@@ -11,7 +11,10 @@ import androidx.compose.runtime.setValue
 import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import app.beatcomposer.core.audio.AdpcmWem
+import app.beatcomposer.core.audio.OpusWem
 import app.beatcomposer.core.audio.PcmWem
+import app.beatcomposer.core.audio.Resampler
 import app.beatcomposer.core.audio.SoundBank
 import app.beatcomposer.core.audio.WwiseBank
 import app.beatcomposer.core.export.ArtworkBundle
@@ -46,7 +49,7 @@ data class ExportInput(
 
 /** Where the song audio comes from. */
 enum class AudioSource {
-    /** The music loaded in the player: reused as is when it is Beatstar audio, else written as PCM. */
+    /** The music loaded in the player: reused as is when it is Beatstar audio, else encoded as [MusicCodec]. */
     Music,
 
     /** A .wem file made with Wwise (Wwise Vorbis, like the converter site expects). */
@@ -54,6 +57,14 @@ enum class AudioSource {
 
     /** The audio.bundle of another song folder. */
     AudioBundle,
+}
+
+/** How the export writes music that is not Beatstar audio already (all at 48 kHz, the game's rate). */
+enum class MusicCodec(val label: String) {
+    PlatinumAdpcm("ADPCM"),
+    ImaAdpcm("IMA ADPCM"),
+    Opus("Opus"),
+    Pcm("PCM"),
 }
 
 /** An installed app that "Export & play" can open: the modded Beatstar or Beatclone. */
@@ -75,6 +86,9 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
     var chartDefaults by mutableStateOf<Difficulty?>(null); private set
 
     var audioSource by mutableStateOf(AudioSource.Music)
+    /** How to write the music in the player when it is not Beatstar audio. */
+    var musicCodec by mutableStateOf(MusicCodec.PlatinumAdpcm)
+    val opusAvailable: Boolean by lazy { OpusEncoder.isAvailable() }
     var audioFile by mutableStateOf<Uri?>(null); private set
     var audioFileName by mutableStateOf<String?>(null); private set
 
@@ -291,14 +305,28 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
                 beatstar
             } else {
                 val decoded = AudioDecoder.decode(getApplication(), uri) { p -> status = "Decoding the music... ${(p * 100).toInt()}%" }
-                notes += "Audio: PCM .wem (experimental), %.0f s, %d Hz, %s.".format(
-                    decoded.seconds, decoded.sampleRate, if (decoded.channels == 2) "stereo" else "mono",
+                val codec = musicCodec
+                notes += "Audio: %s .wem (experimental), %.0f s, %s, from %d Hz to 48 kHz.".format(
+                    codec.label, decoded.seconds, if (decoded.channels == 2) "stereo" else "mono", decoded.sampleRate,
                 )
+                status = "Converting to 48 kHz..."
+                val rate = Resampler.GAME_RATE
+                val resampled = Resampler.resample(decoded.pcm, decoded.channels, decoded.sampleRate, rate)
                 // Audio we write ourselves takes the offset (a little silence in front), so the notes
                 // only move by whole beats and stay on the grid when the song is opened again.
                 val silence = SongExport.wholeBeatAlignment(inp.bpm, inp.offsetSeconds).second
                 audioAligned = true
-                PcmWem.build(SongExport.padPcm(decoded.pcm, decoded.channels, decoded.sampleRate, silence), decoded.channels, decoded.sampleRate)
+                val pcm = SongExport.padPcm(resampled, decoded.channels, rate, silence)
+                status = "Encoding ${codec.label}..."
+                when (codec) {
+                    MusicCodec.Pcm -> PcmWem.build(pcm, decoded.channels, rate)
+                    MusicCodec.PlatinumAdpcm -> AdpcmWem.build(AdpcmWem.Codec.Platinum, pcm, decoded.channels, rate)
+                    MusicCodec.ImaAdpcm -> AdpcmWem.build(AdpcmWem.Codec.Ima, pcm, decoded.channels, rate)
+                    MusicCodec.Opus -> {
+                        val opus = OpusEncoder.encode(pcm, decoded.channels) { p -> status = "Encoding Opus... ${(p * 100).toInt()}%" }
+                        OpusWem.build(opus.packets, decoded.channels, pcm.size / (2L * decoded.channels), opus.preSkip)
+                    }
+                }
             }
         }
     }

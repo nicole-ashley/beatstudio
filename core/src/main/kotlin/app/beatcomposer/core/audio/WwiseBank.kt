@@ -78,7 +78,8 @@ object WwiseBank {
                 return when (val format = (wem[p + 8].toInt() and 0xff) or ((wem[p + 9].toInt() and 0xff) shl 8)) {
                     0xFFFF -> "Wwise Vorbis"
                     0x0001, 0xFFFE -> "PCM"
-                    0x0002 -> "ADPCM"
+                    0x0002 -> "IMA ADPCM"
+                    0x8311 -> "Platinum ADPCM"
                     0x3041, 0x3040 -> "Opus"
                     else -> "codec 0x%04x".format(format)
                 }

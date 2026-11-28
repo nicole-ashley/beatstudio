@@ -4,11 +4,11 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.documentfile.provider.DocumentFile
-import app.beatcomposer.core.audio.PcmWem
 import app.beatcomposer.core.export.SongDetails
 import app.beatcomposer.core.model.Difficulty
 import app.beatcomposer.core.audio.SoundBank
-import app.beatcomposer.core.audio.WwiseVorbis
+import app.beatcomposer.core.audio.WemAudio
+import app.beatcomposer.core.audio.WwiseBank
 import app.beatcomposer.core.bundle.ChartBundle
 import app.beatcomposer.core.model.BeatstarChart
 import app.beatcomposer.core.moonscraper.ConversionIssue
@@ -156,25 +156,20 @@ class SongLoader(private val context: Context) {
         val bytes = readBytes(uri)
         val fromBundle = bytes.startsWith("UnityFS")
         val wem = if (fromBundle) SoundBank.extractWem(bytes) else bytes
-        val isVorbis = wem.size > 22 && (wem[20].toInt() and 0xff) == 0xff && (wem[21].toInt() and 0xff) == 0xff
-        val isExtensible = wem.size > 22 && (wem[20].toInt() and 0xff) == 0xfe && (wem[21].toInt() and 0xff) == 0xff
-        // A PCM .wem (as our export writes) uses Wwise's extensible fmt chunk, which Android does not
-        // play: rewrite it as a plain WAV. An ordinary WAV file is played as it is.
-        val (ext, convert) = when {
-            isVorbis -> "ogg" to { WwiseVorbis(wem).toOgg() }
-            fromBundle || isExtensible -> {
-                val wav = PcmWem.toWav(wem) ?: throw IllegalArgumentException("Unsupported .wem codec (only Wwise Vorbis and 16-bit PCM)")
-                "wav" to { wav }
-            }
-            else -> return uri
-        }
+        // An ordinary WAV file is played as it is. A .wem (Wwise Vorbis, PCM with Wwise's extensible
+        // fmt chunk, ADPCM or Opus) is turned into an Ogg or a plain WAV that Android can play.
+        val isPlainWav = !fromBundle && wem.size > 22 && wem[20].toInt() == 1 && wem[21].toInt() == 0
+        if (isPlainWav) return uri
+        val codec = WwiseBank.codecName(wem)
         val dir = java.io.File(context.cacheDir, "audio").apply { mkdirs() }
+        val cached = dir.listFiles()?.firstOrNull { it.nameWithoutExtension == "%08x".format(wem.contentHashCode()) }
+        if (cached != null) return Uri.fromFile(cached)
+        val (ext, playable) = WemAudio.toPlayable(wem)
+            ?: if (fromBundle) throw IllegalArgumentException("Unsupported .wem codec ($codec)") else return uri
         val out = java.io.File(dir, "%08x.%s".format(wem.contentHashCode(), ext))
-        if (!out.exists()) {
-            val tmp = java.io.File(dir, out.name + ".tmp")
-            tmp.writeBytes(convert())
-            tmp.renameTo(out)
-        }
+        val tmp = java.io.File(dir, out.name + ".tmp")
+        tmp.writeBytes(playable)
+        tmp.renameTo(out)
         return Uri.fromFile(out)
     }
 
