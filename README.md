@@ -66,9 +66,14 @@ The first page asks one question: **Open a chart or chart.bundle**, **Open a son
 4. The **editor**. **Edit** shows the chart and plays it by itself (see Editing below); **Test** plays it
    as in the game; **Record** records notes along the song.
    In every mode, while the music is paused, drag one finger on the track to scroll.
+   The music follows the finger like a tape: faster or slower, forwards or backwards, keeping
+   its pitch at every speed. Moving the position bar while paused plays short bits of
+   the music from where the bar is. Both can be turned off with **Scrub sound** in Project settings.
    The position bar under the track shows the music's waveform, so loud and quiet parts are easy to find.
+   Pause stays where the music is. The back button next to Play returns to where you last pressed
+   play (to hear a section again); press it again to go to the start of the song.
    **Project** (Project settings): the song title, artist and cover, the tempo (**Edit** opens the Tempo page), music speed (50 to 100%), metronome and hit sounds (useful without
-   music), and scroll time. The metronome is on by default when no music is loaded.
+   music), scrub sound, and scroll time. The metronome is on by default when no music is loaded.
 
 ## Song projects
 
@@ -210,7 +215,8 @@ music's waveform runs along the track behind the notes.
 
 Choose **Edit**. The track runs as in the game, with the beat grid. Drag one finger on an empty spot
 to scroll, and pinch with two fingers to zoom (the editor's zoom is separate from the scroll time
-setting). Play listens from where you are without recording; pause comes back there.
+setting). Play listens from where you are without recording; pause stays where the music got to, and the
+back button returns to where you pressed play.
 
 The tools sit in one row: **Select**, **Tap**, **Hold**, **Rail**, **Mark**, **Erase**.
 

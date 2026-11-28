@@ -118,7 +118,7 @@ fun TempoScreen(
                 vm.waveform?.let { WaveformBackdrop(it, range.toDouble(), Modifier.matchParentSize(), markers = changeSeconds) }
                 Slider(
                     value = vm.songSeconds.toFloat().coerceIn(0f, range),
-                    onValueChange = { vm.seekTo(it.toDouble()) },
+                    onValueChange = { vm.scrubTo(it.toDouble()) },
                     valueRange = 0f..range,
                     modifier = Modifier.align(Alignment.Center),
                 )
