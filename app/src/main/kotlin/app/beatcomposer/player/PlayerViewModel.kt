@@ -42,6 +42,7 @@ import app.beatcomposer.core.moonscraper.RailMode
 import app.beatcomposer.core.moonscraper.SongMeta
 import app.beatcomposer.core.play.Cues
 import app.beatcomposer.core.audio.BeatAlign
+import app.beatcomposer.core.audio.ScrubAudio
 import app.beatcomposer.core.audio.Waveform
 import app.beatcomposer.core.compose.ChartCheck
 import app.beatcomposer.core.compose.ChartStats
@@ -104,7 +105,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     var needsTempo by mutableStateOf(false); private set
     /** On the tempo page: tempo edits move notes with their song time instead of their beat. */
     var notesKeepTime by mutableStateOf(false)
-    /** The tempo page is open: playing in edit mode does not jump back on pause. */
+    /** The tempo page is open: tap tempo starts the music, and it plays on past the chart's end. */
     private var onTempoPage = false
     var railMode by mutableStateOf(RailMode.StartLane)
     var error by mutableStateOf<String?>(null)
@@ -133,6 +134,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
      */
     var clickLeadMs by mutableIntStateOf(prefs.getInt(PREF_CLICK_LEAD, 0)); private set
     var hitSounds by mutableStateOf(false)
+    /** Moving the paused track or the scrub bar plays the music under it (see [ScrubPlayer]). */
+    var scrubSound by mutableStateOf(prefs.getBoolean(PREF_SCRUB_SOUND, true)); private set
+    private var scrubber: ScrubPlayer? = null
 
     // Composer state
     /** The chart being edited. Every change rebuilds [playfield]. */
@@ -157,8 +161,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     var stats by mutableStateOf<ChartStats?>(null); private set
     /** Seconds on screen at speed 1.0 in the editor; pinch to change it. Separate from [scrollScale]. */
     var editScale by mutableDoubleStateOf(2.4); private set
-    /** While edit mode plays: where it started, to go back there on pause. */
-    var previewStart by mutableStateOf<Double?>(null); private set
+    /**
+     * Where the music last started playing, for [back]. Pausing stays where the music is, so play
+     * can be used to find a place; [back] returns here to listen to the same section again.
+     */
+    var listenStart by mutableStateOf<Double?>(null); private set
     /** The editor scrolled without moving the audio; the audio seeks before it plays. */
     private var pendingSeek = false
     private var audioDurationSeconds: Double? = null
@@ -252,6 +259,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         audioUri = null
         audioName = null
         audioSourceUri = null
+        setScrubAudio(null)
     }
 
     /** The music question was answered with "no music": the metronome is the guide. */
@@ -264,6 +272,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         audioUri = null
         waveformJob?.cancel()
         waveform = null
+        setScrubAudio(null)
         audioName = name
         audioSourceUri = uri
         musicRemoved = false
@@ -289,7 +298,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         waveformLoading = true
         val job = viewModelScope.launch {
             try {
-                waveform = withContext(Dispatchers.Default) { WaveformReader.read(getApplication<Application>(), uri) }
+                val outline = withContext(Dispatchers.Default) { WaveformReader.read(getApplication<Application>(), uri) }
+                waveform = outline.waveform
+                setScrubAudio(outline.scrubAudio)
                 refreshSuggestions()
                 if (loaded?.offsetBakedIn == true && !needsTempo) recoverBakedOffset()
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -301,6 +312,18 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         waveformJob = job
+    }
+
+    /** The music as heard while scrubbing; null without music. The old player is let go. */
+    private fun setScrubAudio(audio: ScrubAudio?) {
+        scrubber?.release()
+        scrubber = audio?.let(::ScrubPlayer)
+    }
+
+    fun changeScrubSound(value: Boolean) {
+        scrubSound = value
+        if (!value) scrubber?.stop()
+        prefs.edit().putBoolean(PREF_SCRUB_SOUND, value).apply()
     }
 
     fun changeRailMode(newMode: RailMode) {
@@ -354,7 +377,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             tool = editTool
         }
         editScale = scrollScale
-        previewStart = null
+        listenStart = null
         pendingSeek = false
         session = newSession(chart, timing)
         cues = Cues(chart, timing)
@@ -440,7 +463,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         if (d != null && (d.isDirty || d.canUndo)) loaded = loaded?.copy(chart = d.toChart(songBeats()))
         draft = null
         editor = null
-        previewStart = null
+        listenStart = null
+        scrubber?.stop()
         recorder?.cancelAll()
         player?.release()
         player = null
@@ -475,10 +499,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun play() {
         if (playfield == null) return
         recordArmed = false
+        scrubber?.stop()
         if (pendingSeek) seekTo(songSeconds)
         editor?.cancel()
-        // In edit mode, playing is listening from here: pause comes back.
-        if (mode == PlayMode.Edit && !onTempoPage) previewStart = songSeconds
+        listenStart = songSeconds
         player?.play()
         clock.start()
         isPlaying = true
@@ -490,11 +514,20 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         player?.pause()
         clock.pause()
         isPlaying = false
-        // Playing in edit mode goes back to where it started.
-        val start = previewStart
-        previewStart = null
-        if (start != null) seekTo(start)
     }
+
+    /**
+     * The back button, like a CD player's: to where the music last started playing (playing or
+     * paused), or to the start of the song when it is already there.
+     */
+    fun back() {
+        val start = listenStart
+        if (start != null && kotlin.math.abs(songSeconds - start) > BACK_TO_SONG_START) seekTo(start) else seekTo(0.0)
+    }
+
+    /** True when [back] goes to where the music last started, not to the start of the song. */
+    val backGoesToListenStart: Boolean
+        get() = listenStart?.let { kotlin.math.abs(songSeconds - it) > BACK_TO_SONG_START } == true
 
     /**
      * Scrolls the paused track (in every mode): [units] is how far the finger moved down, in track units
@@ -505,6 +538,27 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         if (isPlaying) return
         val max = maxOf(lengthSeconds + 10.0, 30.0)
         val t = pf.secondsAtPosition(units, songSeconds).coerceIn(0.0, max)
+        movePaused(t)
+        // The music runs under the finger, like a tape.
+        if (scrubSound) scrubber?.drag(t)
+    }
+
+    /**
+     * The scrub bar moved. Playing, the music jumps there; paused, it plays a short bit from
+     * there (the audio player itself seeks only when it plays).
+     */
+    fun scrubTo(seconds: Double) {
+        if (isPlaying || playfield == null) {
+            seekTo(seconds)
+            return
+        }
+        val t = seconds.coerceAtLeast(0.0)
+        movePaused(t)
+        if (scrubSound) scrubber?.snippet(t)
+    }
+
+    /** Moves the paused track to [t] without seeking the audio player. */
+    private fun movePaused(t: Double) {
         clock.seek(t)
         songSeconds = t
         lastFrameSeconds = t
@@ -1653,6 +1707,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         private const val PREF_MUSIC_DELAY = "musicDelayMs"
         // A new key: the old setting compensated a delay that the click player now handles itself.
         private const val PREF_CLICK_LEAD = "clickTrimMs"
+        private const val PREF_SCRUB_SOUND = "scrubSound"
+        /** Seconds from where the music last started within which [back] goes to the song's start. */
+        private const val BACK_TO_SONG_START = 0.5
         /** Clicks are scheduled this far ahead (song seconds at normal speed); more than any audio delay. */
         private const val CUE_LOOKAHEAD = 0.6
         private const val AUTOSAVE_MS = 3000L
@@ -1661,6 +1718,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        scrubber?.release()
+        scrubber = null
         clicks?.release()
         clicks = null
         player?.release()

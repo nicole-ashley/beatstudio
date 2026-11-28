@@ -6,16 +6,25 @@ import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
+import app.beatcomposer.core.audio.ScrubAudio
+import app.beatcomposer.core.audio.ScrubAudioBuilder
 import app.beatcomposer.core.audio.Waveform
 import app.beatcomposer.core.audio.WaveformBuilder
 import java.nio.ByteOrder
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.ensureActive
 
-/** Decodes a song once, chunk by chunk, into a [Waveform] for the scrub bar. */
+/** What [WaveformReader] makes from one decoding of a song. */
+class SongOutline(val waveform: Waveform, val scrubAudio: ScrubAudio)
+
+/**
+ * Decodes a song once, chunk by chunk, into a [Waveform] for the scrub bar and a low-rate mono
+ * copy for the sound of scrubbing ([ScrubAudio]).
+ */
 object WaveformReader {
-    suspend fun read(context: Context, uri: Uri): Waveform {
+    suspend fun read(context: Context, uri: Uri): SongOutline {
         val builder = WaveformBuilder()
+        val scrub = ScrubAudioBuilder()
         val extractor = MediaExtractor()
         extractor.setDataSource(context, uri, null)
         try {
@@ -70,10 +79,12 @@ object WaveformReader {
                                 if (floats.size < n) floats = FloatArray(n)
                                 fb.get(floats, 0, n)
                                 builder.addFloat(floats, n, channels, sampleRate)
+                                scrub.addFloat(floats, n, channels, sampleRate)
                             } else {
                                 if (chunk.size < info.size) chunk = ByteArray(info.size)
                                 buffer.get(chunk, 0, info.size)
                                 builder.addPcm16(chunk, 0, info.size, channels, sampleRate)
+                                scrub.addPcm16(chunk, 0, info.size, channels, sampleRate)
                             }
                         }
                         codec.releaseOutputBuffer(index, false)
@@ -89,6 +100,6 @@ object WaveformReader {
         } finally {
             extractor.release()
         }
-        return builder.build()
+        return SongOutline(builder.build(), scrub.build())
     }
 }

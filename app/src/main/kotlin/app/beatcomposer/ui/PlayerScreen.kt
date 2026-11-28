@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -298,7 +299,7 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
                             recording -> "Press the red button to record, or play to listen"
                             vm.mode == PlayMode.Test && vm.isPlaying -> "Tap, hold and swipe the notes as they reach the line"
                             vm.mode == PlayMode.Test -> "Play to start. Drag the track to scroll"
-                            vm.isPlaying -> "Listening: pause to go back"
+                            vm.isPlaying -> "Listening. Back returns to where you pressed play"
                             else -> selectedIssue ?: editHint(vm.editTool)
                         },
                         style = MaterialTheme.typography.bodySmall,
@@ -370,7 +371,7 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
                     }
                     Slider(
                         value = vm.songSeconds.toFloat().coerceIn(0f, range),
-                        onValueChange = { vm.seekTo(it.toDouble()) },
+                        onValueChange = { vm.scrubTo(it.toDouble()) },
                         valueRange = 0f..range,
                     )
                 }
@@ -379,7 +380,11 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    IconButton(onClick = vm::restart) { Icon(Icons.Filled.Replay, "Restart") }
+                    // Back to where play was pressed, then (pressed again) to the start of the song.
+                    IconButton(onClick = vm::back) {
+                        if (vm.backGoesToListenStart) Icon(Icons.Filled.SkipPrevious, "Back to where you pressed play")
+                        else Icon(Icons.Filled.Replay, "Back to the start")
+                    }
                     IconButton(onClick = vm::togglePlay) {
                         Icon(if (vm.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (vm.isPlaying) "Pause" else "Play")
                     }
@@ -755,9 +760,10 @@ private fun ProjectSettings(vm: PlayerViewModel, onOpenTempo: () -> Unit) {
             TextButton(onClick = { vm.changeTapLatency(vm.tapLatencyMs + 10) }) { Text("+10") }
         }
         Text("Sounds", style = MaterialTheme.typography.labelLarge)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             FilterChip(selected = vm.metronome, onClick = { vm.metronome = !vm.metronome }, label = { Text("Metronome") })
             FilterChip(selected = vm.hitSounds, onClick = { vm.hitSounds = !vm.hitSounds }, label = { Text("Hit sounds") })
+            FilterChip(selected = vm.scrubSound, onClick = { vm.changeScrubSound(!vm.scrubSound) }, label = { Text("Scrub sound") })
         }
         Text("Scroll time: ${"%.1f".format(vm.scrollScale)} s at speed 1.0", style = MaterialTheme.typography.labelLarge)
         Slider(
