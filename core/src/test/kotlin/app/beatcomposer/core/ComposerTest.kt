@@ -241,6 +241,32 @@ class ComposerTest {
     }
 
     @Test
+    fun `a rail only covers the lane it is in, not the lane it started in`() {
+        // Lane 1 until beat 3, slides to lane 2 by beat 4, stays there until beat 8.
+        val rail = Note.Rail(listOf(NotePoint(2.0, 1), NotePoint(3.0, 1), NotePoint(4.0, 2), NotePoint(8.0, 2)))
+        val d = ChartDraft(ChartDraft.empty())
+        d.add(rail)
+        // A tap in the start lane after the rail has left it keeps the rail.
+        d.add(Note.Tap(6.0, 1))
+        assertEquals(listOf(rail, Note.Tap(6.0, 1)), d.notes)
+        // A tap in the start lane while the rail is still there replaces it.
+        d.add(Note.Tap(2.5, 1))
+        assertEquals(listOf(Note.Tap(2.5, 1), Note.Tap(6.0, 1)), d.notes)
+        d.undo()
+        // A tap in the lane the rail has moved to replaces it.
+        d.add(Note.Tap(7.0, 2))
+        assertEquals(listOf(Note.Tap(6.0, 1), Note.Tap(7.0, 2)), d.notes)
+        d.undo()
+        d.undo()
+        // A new rail replaces a tap on its path, but not one in its start lane after it left.
+        d.clear()
+        d.add(Note.Tap(5.0, 2))
+        d.add(Note.Tap(5.0, 1))
+        d.add(rail)
+        assertEquals(listOf(rail, Note.Tap(5.0, 1)), d.notes)
+    }
+
+    @Test
     fun `changing the tempo keeps notes at their song time`() {
         val d = ChartDraft(ChartDraft.empty().copy(sections = listOf(8.0)))
         d.add(Note.Tap(2.0, 1))
