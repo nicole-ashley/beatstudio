@@ -185,6 +185,8 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
             },
             topInset = topInset,
             bottomInset = bottomInset,
+            // Test and Record: the hit line sits low, just above the controls, as in the game.
+            hitLine = if (editMode) HIT_LINE else PLAY_HIT_LINE,
         )
         Column(Modifier.fillMaxSize()) {
             // Header (and settings when open). Only the header row's height counts for the track,
@@ -447,6 +449,9 @@ private val INFO_ROW_HEIGHT = 48.dp
 
 /** Room for the mode's own controls: the info row and the editor's tools, the tallest mode. */
 private val MODE_AREA_HEIGHT = INFO_ROW_HEIGHT + EDITOR_CONTROLS_HEIGHT
+
+/** Test and Record's hit line: lower than the editor's, close to where the game has it. */
+private const val PLAY_HIT_LINE = 0.95f
 
 /** Background of the panels floating over the track: the track shows through. */
 private val PANEL = Palette.background.copy(alpha = 0.6f)
