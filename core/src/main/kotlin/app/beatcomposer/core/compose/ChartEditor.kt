@@ -34,9 +34,14 @@ interface EditView {
  * Every method that changes the chart returns true, so the caller can redraw.
  *
  * A touch is either a [tap] (the finger lifts without moving), a [longPress], or a drag. A
- * drag that starts on a note with the select tool (or on the selected marker with the mark
+ * drag that starts on a note that can be selected (or on the selected marker with the mark
  * tool) moves it: [press] returns true, then [drag] and [release]. Any other drag scrolls the
  * track, which the caller handles.
+ *
+ * Selecting and moving go together: whatever a tool lets you select, it lets you drag (and
+ * reshape, for a hold's end or a rail's points), and a tool that cannot move notes keeps
+ * nothing selected. So the erase tool clears the selection, and the hold and rail tools clear
+ * it once a new note is under way (they need those taps for the new note).
  *
  * - [EditTool.Select]: tap a note to select it, drag it to move it (on the grid and across
  *   lanes). On the selected note, drag the end of a hold to change its length, or a rail point
@@ -54,7 +59,9 @@ interface EditView {
  * - [EditTool.Erase]: tap a note to delete it.
  *
  * With the tap, hold and rail tools, a new note is selected, so its swipe and size can be set
- * right away. With the tap and hold tools, tapping an existing note selects it.
+ * right away, and it can be dragged into place. With the tap and hold tools, touching an
+ * existing note selects it and a drag moves it; the rail tool moves only the selected note
+ * (its taps on other notes place rail points).
  */
 class ChartEditor(
     private val draft: ChartDraft,
@@ -73,7 +80,8 @@ class ChartEditor(
             pendingMarkerBeat = null
             rangeStart = null
             if (value != EditTool.Mark) selectedMarker = null
-            if (value == EditTool.Mark) clearSelection()
+            // Notes cannot be moved with these tools, so none stay selected.
+            if (value == EditTool.Mark || value == EditTool.Erase) clearSelection()
             field = value
         }
 
@@ -185,7 +193,10 @@ class ChartEditor(
     fun press(laneX: Double, position: Double, view: EditView): Boolean {
         cancel()
         when (tool) {
-            EditTool.Select -> Unit
+            EditTool.Select, EditTool.Tap -> Unit
+            // Once a hold or rail is under way, its taps place it instead.
+            EditTool.Hold -> if (holdStart != null) return false
+            EditTool.Rail -> if (railPointsList.isNotEmpty()) return false
             EditTool.Mark -> {
                 draft.materializeTimelines(songBeats)
                 val marker = selectedMarker ?: return false
@@ -193,7 +204,7 @@ class ChartEditor(
                 gesture = MovingMarker
                 return true
             }
-            else -> return false
+            EditTool.Erase -> return false
         }
         if (multiSelect) {
             val hit = view.noteAt(laneX, position) ?: return false
@@ -214,6 +225,8 @@ class ChartEditor(
             else -> Unit
         }
         val hit = view.noteAt(laneX, position) ?: return false
+        // The rail tool selects only the rails it makes; a tap on another note is a rail point.
+        if (tool == EditTool.Rail && hit != selected) return false
         select(hit)
         gesture = Moving(listOf(hit), beat(view, position), lane(laneX))
         return true
@@ -250,7 +263,13 @@ class ChartEditor(
             EditTool.Hold -> {
                 val start = holdStart
                 if (start == null) {
-                    if (hit != null) select(hit) else holdStart = point
+                    if (hit != null) {
+                        select(hit)
+                    } else {
+                        // The selection could not be moved while the hold is under way.
+                        clearSelection()
+                        holdStart = point
+                    }
                     return false
                 }
                 holdStart = null
@@ -259,6 +278,8 @@ class ChartEditor(
                 return addAndSelect(Note.Hold(NotePoint(from, start.lane), NotePoint(end, start.lane)))
             }
             EditTool.Rail -> {
+                // The selection could not be moved while the rail is under way.
+                clearSelection()
                 val existing = railPointsList.indexOfFirst { it == point }
                 if (existing >= 0) {
                     railPointsList.removeAt(existing)

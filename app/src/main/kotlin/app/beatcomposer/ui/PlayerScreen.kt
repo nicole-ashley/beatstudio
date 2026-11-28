@@ -385,9 +385,9 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
 
 private fun editHint(tool: EditTool): String = when (tool) {
     EditTool.Select -> "Tap a note to select it, drag it to move it, long press to select several. Drag elsewhere to scroll"
-    EditTool.Tap -> "Tap to add a tap. Drag to scroll"
-    EditTool.Hold -> "Tap where the hold starts, then where it ends"
-    EditTool.Rail -> "Tap each point of the rail, then Done"
+    EditTool.Tap -> "Tap to add a tap. Drag a note to move it, elsewhere to scroll"
+    EditTool.Hold -> "Tap where the hold starts, then where it ends. Drag a note to move it"
+    EditTool.Rail -> "Tap each point of the rail, then Done. Drag the new rail to move it"
     EditTool.Mark -> "Tap a line to edit it, or an empty spot to add a stage end, speed, perfect or effect"
     EditTool.Erase -> "Tap a note to delete it"
 }
