@@ -424,6 +424,36 @@ class EditorTest {
     }
 
     @Test
+    fun `a long press on a note starts a multi-selection with it`() {
+        val a = Note.Tap(1.0, 1)
+        val b = Note.Tap(2.0, 2)
+        val (d, e) = editor(a, b)
+        val v = view(d)
+        // As on the screen: the finger comes down (press), then the long press fires.
+        e.press(1.0, pos(1.0), v)
+        e.longPress(1.0, pos(1.0), v)
+        assertTrue(e.multiSelect)
+        assertEquals(listOf(a), e.selection)
+        // A long press on the note that was already selected keeps it.
+        e.clearSelection()
+        e.tap(1.0, pos(1.0), v)
+        e.press(1.0, pos(1.0), v)
+        e.longPress(1.0, pos(1.0), v)
+        assertEquals(listOf(a), e.selection)
+        // Another note joins the one selected before.
+        e.clearSelection()
+        e.tap(1.0, pos(1.0), v)
+        e.press(2.0, pos(2.0), v)
+        e.longPress(2.0, pos(2.0), v)
+        assertEquals(listOf(a, b), e.selection)
+        // In a multi-selection, a long press takes a note out again.
+        e.press(2.0, pos(2.0), v)
+        e.longPress(2.0, pos(2.0), v)
+        assertEquals(listOf(a), e.selection)
+        assertTrue(e.multiSelect)
+    }
+
+    @Test
     fun `group nudge, mirror, size, copy and paste`() {
         val a = Note.Tap(1.0, 1, Swipe.Left)
         val b = Note.Hold(NotePoint(2.0, 2), NotePoint(3.0, 2))

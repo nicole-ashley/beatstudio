@@ -192,6 +192,7 @@ class ChartEditor(
      */
     fun press(laneX: Double, position: Double, view: EditView): Boolean {
         cancel()
+        selectionBeforePress = null
         when (tool) {
             EditTool.Select, EditTool.Tap -> Unit
             // Once a hold or rail is under way, its taps place it instead.
@@ -227,6 +228,8 @@ class ChartEditor(
         val hit = view.noteAt(laneX, position) ?: return false
         // The rail tool selects only the rails it makes; a tap on another note is a rail point.
         if (tool == EditTool.Rail && hit != selected) return false
+        // The touch may turn out to be a long press, which builds on the selection from before it.
+        selectionBeforePress = selectionList
         select(hit)
         gesture = Moving(listOf(hit), beat(view, position), lane(laneX))
         return true
@@ -311,16 +314,30 @@ class ChartEditor(
     }
 
     /**
-     * A long press: with the select tool, starts a multi-selection or adds the touched note to
-     * it (or takes it out). Afterwards taps add and remove notes until the selection is cleared.
+     * The selection before [press] selected the touched note, so a long press (which starts
+     * with a press) adds the note to what was selected instead of starting from that note.
+     */
+    private var selectionBeforePress: List<Note>? = null
+
+    /**
+     * A long press: with the select tool, starts a multi-selection with the touched note (and
+     * the note selected before, if any), or, in a multi-selection, adds the touched note or
+     * takes it out. Afterwards taps add and remove notes until the selection is cleared.
      */
     fun longPress(laneX: Double, position: Double, view: EditView): Boolean {
         cancel()
+        val before = selectionBeforePress
+        selectionBeforePress = null
         if (tool != EditTool.Select) return false
         val hit = view.noteAt(laneX, position) ?: return false
-        val current = selectionList
+        val current = before ?: selectionList
+        val next = when {
+            !multiSelect -> if (hit in current) current else current + hit
+            hit in current -> current - hit
+            else -> current + hit
+        }
         multiSelect = true
-        selectAll(if (hit in current) current - hit else current + hit)
+        selectAll(next)
         if (selectionList.isEmpty()) clearSelection()
         return false
     }
