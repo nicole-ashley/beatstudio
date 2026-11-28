@@ -106,8 +106,9 @@ interface EditInput {
  * [frame] only exists to make the canvas redraw every frame.
  * In record mode, [composeInput] gets the touches, [grid] draws the beat grid and
  * [pressedLanes] lights the lanes with a finger down.
- * With [reversed], the track runs the other way: notes appear at the hit line and move up
- * as they pass, so recorded notes stay visible (used in record mode).
+ * The track always runs the same way, as in the game: notes come down from the top to the hit line.
+ * With [showPassed], notes that went past the hit line stay drawn below it, whole, so what was
+ * just recorded stays visible for a moment (record mode).
  * With [editor], the paused field shows the manual editor: every note (also below the hit
  * line), the selection, the note being drawn or moved, and the rail tool's points.
  * [editInput] gets its touches. [issues] are marked in red.
@@ -126,7 +127,7 @@ fun PlayfieldCanvas(
     /** The whole beat the bars start on (thicker grid lines). */
     barStart: Int = 0,
     pressedLanes: Set<Int> = emptySet(),
-    reversed: Boolean = false,
+    showPassed: Boolean = false,
     /** Diagonal swipes are Deluxe only; otherwise flicks snap to the four straight directions. */
     allowDiagonals: Boolean = true,
     /** Drawn along the track behind the notes (the editor), to see where the music is loud. */
@@ -186,7 +187,7 @@ fun PlayfieldCanvas(
             }
         }
     } else if (composeInput != null) {
-        Modifier.pointerInput(composeInput, playfield.laneCount, reversed, allowDiagonals) {
+        Modifier.pointerInput(composeInput, playfield.laneCount, allowDiagonals) {
             awaitPointerEventScope {
                 while (true) {
                     val event = awaitPointerEvent()
@@ -200,8 +201,7 @@ fun PlayfieldCanvas(
                         when {
                             change.changedToDown() -> {
                                 trails[id] = ArrayDeque<Pair<Long, Offset>>().apply { addLast(change.uptimeMillis to change.position) }
-                                val above = (hitY - change.position.y) / unit
-                                val position = if (reversed) -above else above
+                                val position = (hitY - change.position.y) / unit
                                 composeInput.down(id.value, laneX, position.toDouble())
                             }
                             change.changedToUp() -> {
@@ -326,19 +326,15 @@ fun PlayfieldCanvas(
         val unitsAbove = (hitY / unit).toDouble()
         val unitsBelow = ((size.height - hitY) / unit).toDouble()
         fun laneX(lane: Double) = ((lane - 0.5) * laneW).toFloat()
-        val direction = if (reversed) -1.0 else 1.0
-        fun yOf(beat: Double) = (hitY - direction * playfield.positionOfBeat(beat, songSeconds) * unit).toFloat()
+        fun yOf(beat: Double) = (hitY - playfield.positionOfBeat(beat, songSeconds) * unit).toFloat()
         val editing = editor != null
-        // How far back to draw: just past the hit line, the area below it in the editor,
-        // or the whole track when reversed.
+        // Passed notes stay drawn (whole) below the hit line in the editor and while recording.
+        val keepPassed = editing || showPassed
+        // How far back to draw: just past the hit line, or the whole area below it.
         val approach = playfield.approachSeconds(songSeconds)
-        val behind = when {
-            reversed -> approach * unitsAbove + 1
-            editing -> approach * unitsBelow + 0.3
-            else -> 0.3
-        }
-        // How far ahead to draw: up to the screen edge the future comes from.
-        val ahead = if (reversed) unitsBelow else unitsAbove
+        val behind = if (keepPassed) approach * unitsBelow + 0.3 else 0.3
+        // How far ahead to draw: up to the top of the screen, where the future comes from.
+        val ahead = unitsAbove
 
         // Backdrop, then glassy lanes that fade out towards the top, where the notes come from.
         drawRect(Palette.backdrop)
@@ -378,7 +374,7 @@ fun PlayfieldCanvas(
                     val t = from + i * dt
                     val half = waveform.peakBetween(t, t + dt) * maxHalf
                     if (half < 1f) continue
-                    val y = (hitY - direction * playfield.positionOf(t + dt / 2, songSeconds) * unit).toFloat()
+                    val y = (hitY - playfield.positionOf(t + dt / 2, songSeconds) * unit).toFloat()
                     drawLine(Palette.accentAlt.copy(alpha = 0.14f), Offset(mid - half, y), Offset(mid + half, y), bar)
                 }
             }
@@ -485,16 +481,16 @@ fun PlayfieldCanvas(
             val index = session?.noteIndex(note) ?: -1
             val done = session != null && index >= 0 && session.isDone(index)
             if (acceptInput && done) continue
-            if (!acceptInput && !reversed && !editing && songSeconds > playfield.timing.secondsAt(note.endBeat) + 0.05) continue
+            if (!acceptInput && !keepPassed && songSeconds > playfield.timing.secondsAt(note.endBeat) + 0.05) continue
             when (note) {
                 is Note.Tap -> drawTile(laneX(note.lane.toDouble()), yOf(note.beat), tileW, tileH, note.swipe)
                 // A hold looks like a rail that stays in one lane.
                 is Note.Hold -> drawRail(
                     Note.Rail(listOf(note.start, NotePoint(note.endBeat, note.lane)), note.lane, note.swipe),
-                    ::laneX, ::yOf, laneW, tileW, tileH, if (reversed || editing) Double.NEGATIVE_INFINITY else beatNow, hitY,
+                    ::laneX, ::yOf, laneW, tileW, tileH, if (keepPassed) Double.NEGATIVE_INFINITY else beatNow, hitY,
                 )
-                // Reversed or in the editor, rails are drawn whole (never clipped at the hit line).
-                is Note.Rail -> drawRail(note, ::laneX, ::yOf, laneW, tileW, tileH, if (reversed || editing) Double.NEGATIVE_INFINITY else beatNow, hitY)
+                // Passed notes kept (editor, record), rails are drawn whole (never clipped at the hit line).
+                is Note.Rail -> drawRail(note, ::laneX, ::yOf, laneW, tileW, tileH, if (keepPassed) Double.NEGATIVE_INFINITY else beatNow, hitY)
             }
         }
 

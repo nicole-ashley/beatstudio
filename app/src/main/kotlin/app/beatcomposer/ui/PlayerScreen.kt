@@ -120,8 +120,7 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
             override fun zoom(factor: Double) = vm.zoomBy(factor)
         }
     }
-    // Test and Record, paused: one finger scrolls the track, nothing else. The record view runs
-    // the other way, so the same drag goes the other way in time.
+    // Test and Record, paused: one finger scrolls the track, nothing else, the same way as in Edit.
     val scrollInput = remember(vm) {
         object : EditInput {
             override fun press(laneX: Double, position: Double) = false
@@ -130,7 +129,7 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
             override fun tap(laneX: Double, position: Double) {}
             override fun longPress(laneX: Double, position: Double) {}
             override fun cancel() {}
-            override fun scroll(units: Double) = vm.scrollBy(if (vm.mode == PlayMode.Record) -units else units)
+            override fun scroll(units: Double) = vm.scrollBy(units)
             override fun zoom(factor: Double) {}
         }
     }
@@ -173,7 +172,7 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
             grid = if (recording || editing) vm.snap else null,
             barStart = vm.barStartBeat,
             pressedLanes = if (live) vm.pressedLanes else emptySet(),
-            reversed = recording,
+            showPassed = recording,
             allowDiagonals = vm.deluxe,
             waveform = if (editMode) vm.waveform else null,
             previewNotes = if (live) vm.previewNotes() else emptyList(),

@@ -176,8 +176,9 @@ the Record chip plays and records (press it again, or pause, to stop).
   when it reaches the centre of the new lane (both snapped to the grid). A quick flick sideways without
   lifting is an instant step. Notes snap to
   the beat grid shown on the track.
-- In record mode the track runs the other way: new notes appear at the hit line and move up, so you see
-  what you just recorded. Edit scrolls as in the game.
+- The track runs the same way in every mode, as in the game: notes come down to the hit line, and
+  dragging the paused track down moves forward in the song. In record mode, notes you just recorded
+  stay visible below the hit line for a moment.
 - **Undo / Redo** under the transport (they also undo stage, speed, perfect and effect changes). **Edit** plays back what you recorded at any time.
 - Project settings: **snap** (1/1 to 1/8 of a beat, or off) and **tap delay**, subtracted from each touch if your
   notes land late. While you record, the app measures how far your touches are from the nearest beat
