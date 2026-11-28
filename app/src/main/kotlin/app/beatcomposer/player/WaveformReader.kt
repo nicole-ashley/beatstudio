@@ -19,12 +19,20 @@ class SongOutline(val waveform: Waveform, val scrubAudio: ScrubAudio)
 
 /**
  * Decodes a song once, chunk by chunk, into a [Waveform] for the scrub bar and a low-rate mono
- * copy for the sound of scrubbing ([ScrubAudio]).
+ * copy for the sound of scrubbing ([ScrubAudio]). [onScrubAudio] gets that copy as soon as the
+ * first samples are decoded (on the decoding thread), so scrubbing sounds while the rest is read.
  */
 object WaveformReader {
-    suspend fun read(context: Context, uri: Uri): SongOutline {
+    suspend fun read(context: Context, uri: Uri, onScrubAudio: (ScrubAudio) -> Unit = {}): SongOutline {
         val builder = WaveformBuilder()
         val scrub = ScrubAudioBuilder()
+        var announced = false
+        fun announce() {
+            if (announced) return
+            val audio = scrub.audio ?: return
+            announced = true
+            onScrubAudio(audio)
+        }
         val extractor = MediaExtractor()
         extractor.setDataSource(context, uri, null)
         try {
@@ -80,11 +88,13 @@ object WaveformReader {
                                 fb.get(floats, 0, n)
                                 builder.addFloat(floats, n, channels, sampleRate)
                                 scrub.addFloat(floats, n, channels, sampleRate)
+                                announce()
                             } else {
                                 if (chunk.size < info.size) chunk = ByteArray(info.size)
                                 buffer.get(chunk, 0, info.size)
                                 builder.addPcm16(chunk, 0, info.size, channels, sampleRate)
                                 scrub.addPcm16(chunk, 0, info.size, channels, sampleRate)
+                                announce()
                             }
                         }
                         codec.releaseOutputBuffer(index, false)

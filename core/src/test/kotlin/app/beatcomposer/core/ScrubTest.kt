@@ -33,8 +33,8 @@ class ScrubTest {
         b.addPcm16(pcm, 1204, pcm.size - 1204, channels = 2, sampleRate = 1000)
         val a = b.build()
         assertEquals(500, a.sampleRate)
-        assertEquals(500, a.samples.size)
-        assertTrue(a.samples.all { it.toInt() == 2000 })
+        assertEquals(500, a.size)
+        assertTrue(a.samples.take(a.size).all { it.toInt() == 2000 })
         assertEquals(1.0, a.seconds, 1e-9)
     }
 
@@ -44,8 +44,28 @@ class ScrubTest {
         b.addFloat(FloatArray(800) { 0.5f }, 800, channels = 1, sampleRate = 8000)
         val a = b.build()
         assertEquals(8000, a.sampleRate)
-        assertEquals(800, a.samples.size)
+        assertEquals(800, a.size)
         assertEquals(0.5f, a.sampleAt(0.05), 0.001f)
+    }
+
+    @Test
+    fun audioCanBeUsedWhileItIsStillDecoded() {
+        val b = ScrubAudioBuilder(targetRate = 1000)
+        assertEquals(null, b.audio)
+        b.addFloat(FloatArray(1000) { 0.5f }, 1000, channels = 1, sampleRate = 1000)
+        val live = b.audio!!
+        // The first second is there; later is silent until it is decoded.
+        assertEquals(0.5f, live.sampleAt(0.5), 0.001f)
+        assertEquals(0f, live.sampleAt(1.5))
+        // More than the first allocation, so the samples move to a bigger array.
+        b.addFloat(FloatArray(100_000) { 0.25f }, 100_000, channels = 1, sampleRate = 1000)
+        assertEquals(0.25f, live.sampleAt(1.5), 0.001f)
+        assertEquals(0.5f, live.sampleAt(0.5), 0.001f)
+        // The finished audio is the same object, now complete.
+        val done = b.build()
+        assertTrue(done === live)
+        assertEquals(101_000, done.size)
+        assertEquals(101_000, done.samples.size)
     }
 
     @Test
