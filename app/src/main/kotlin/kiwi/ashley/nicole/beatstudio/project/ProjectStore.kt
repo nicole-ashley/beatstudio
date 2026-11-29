@@ -16,7 +16,15 @@ import kiwi.ashley.nicole.beatstudio.core.project.ProjectSettings
 import kiwi.ashley.nicole.beatstudio.core.project.SongProject
 
 /** A project folder found in the projects folder, for the list on the first page. */
-data class ProjectEntry(val uri: Uri, val folderName: String, val title: String?, val artist: String?, val lastSaved: Long)
+data class ProjectEntry(
+    val uri: Uri,
+    val folderName: String,
+    val title: String?,
+    val artist: String?,
+    val lastSaved: Long,
+    /** Left out of the list unless hidden projects are shown (the folder stays as it is). */
+    val hidden: Boolean = false,
+)
 
 /** A project read from its folder. */
 data class OpenedProject(
@@ -45,6 +53,14 @@ class ProjectStore(private val context: Context) {
     /** The project open last, to offer it first. */
     val lastProject: Uri? get() = prefs.getString(KEY_LAST, null)?.let(Uri::parse)
 
+    /** The projects hidden from the first page, by folder uri. */
+    private val hidden: Set<String> get() = prefs.getStringSet(KEY_HIDDEN, null) ?: emptySet()
+
+    fun setHidden(uri: Uri, hide: Boolean) {
+        val key = uri.toString()
+        prefs.edit().putStringSet(KEY_HIDDEN, if (hide) hidden + key else hidden - key).apply()
+    }
+
     fun chooseProjectsFolder(tree: Uri) {
         keepAccess(tree)
         val name = DocumentFile.fromTreeUri(context, tree)?.name ?: tree.lastPathSegment
@@ -67,10 +83,11 @@ class ProjectStore(private val context: Context) {
     fun list(): List<ProjectEntry> {
         val root = projectsFolder?.let { DocumentFile.fromTreeUri(context, it) } ?: return emptyList()
         if (!root.isDirectory) return emptyList()
+        val hidden = hidden
         return root.listFiles().filter { it.isDirectory }.mapNotNull { folder ->
             val settingsFile = folder.findFile(SongProject.SETTINGS) ?: return@mapNotNull null
             val settings = try { SongProject.decodeSettings(readText(settingsFile.uri)) } catch (e: Exception) { null }
-            ProjectEntry(folder.uri, folder.name ?: "", settings?.title, settings?.artist, settingsFile.lastModified())
+            ProjectEntry(folder.uri, folder.name ?: "", settings?.title, settings?.artist, settingsFile.lastModified(), folder.uri.toString() in hidden)
         }.sortedByDescending { it.lastSaved }
     }
 
@@ -129,6 +146,11 @@ class ProjectStore(private val context: Context) {
         if (wanted == current) return null
         if (!dir.renameTo(wanted)) error("Cannot rename the folder to $wanted")
         prefs.edit().putString(KEY_LAST, dir.uri.toString()).apply()
+        // A hidden project stays hidden under its new name.
+        if (uri.toString() in hidden) {
+            setHidden(uri, false)
+            setHidden(dir.uri, true)
+        }
         return dir.uri
     }
 
@@ -263,5 +285,6 @@ class ProjectStore(private val context: Context) {
         const val KEY_FOLDER = "projectsFolder"
         const val KEY_FOLDER_NAME = "projectsFolderName"
         const val KEY_LAST = "lastProject"
+        const val KEY_HIDDEN = "hiddenProjects"
     }
 }
