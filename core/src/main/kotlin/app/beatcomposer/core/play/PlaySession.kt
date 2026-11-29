@@ -115,6 +115,8 @@ class PlaySession(
 
     fun isDone(index: Int) = states[index] is State.Done
     fun isHeld(index: Int) = states[index] is State.Holding
+    /** How the press of a hold or rail that is being held was judged, or null when it is not held. */
+    fun heldJudgement(index: Int): Judgement? = (states[index] as? State.Holding)?.startJudgement
     private val indexByNote = java.util.IdentityHashMap<Note, Int>().apply { notes.forEachIndexed { i, n -> put(n, i) } }
 
     /** Index of a note from the chart this session plays (by identity), or -1. */

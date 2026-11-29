@@ -488,9 +488,13 @@ fun PlayfieldCanvas(
                 is Note.Hold -> drawRail(
                     Note.Rail(listOf(note.start, NotePoint(note.endBeat, note.lane)), note.lane, note.swipe),
                     ::laneX, ::yOf, laneW, tileW, tileH, if (keepPassed) Double.NEGATIVE_INFINITY else beatNow, hitY,
+                    heldAccuracy(session, index), session != null && acceptInput,
                 )
                 // Passed notes kept (editor, record), rails are drawn whole (never clipped at the hit line).
-                is Note.Rail -> drawRail(note, ::laneX, ::yOf, laneW, tileW, tileH, if (keepPassed) Double.NEGATIVE_INFINITY else beatNow, hitY)
+                is Note.Rail -> drawRail(
+                    note, ::laneX, ::yOf, laneW, tileW, tileH, if (keepPassed) Double.NEGATIVE_INFINITY else beatNow, hitY,
+                    heldAccuracy(session, index), session != null && acceptInput,
+                )
             }
         }
 
@@ -687,6 +691,14 @@ private fun DrawScope.drawArrow(center: Offset, half: Float, swipe: Swipe, color
     drawLine(color, tip, right, stroke, StrokeCap.Round)
 }
 
+/** The accuracy colour of a hold or rail's press while it is held (Perfect+, Perfect or Great), else null. */
+private fun heldAccuracy(session: PlaySession?, index: Int): Color? = when (if (index >= 0) session?.heldJudgement(index) else null) {
+    Judgement.PerfectPlus -> Palette.perfectPlus
+    Judgement.Perfect -> Palette.perfect
+    Judgement.Great -> Palette.great
+    else -> null
+}
+
 private fun DrawScope.drawRail(
     note: Note.Rail,
     laneX: (Double) -> Float,
@@ -696,6 +708,10 @@ private fun DrawScope.drawRail(
     tileH: Float,
     beatNow: Double,
     hitY: Float,
+    // While playing: the accuracy colour of the press when the rail is held, else null.
+    heldColour: Color? = null,
+    // True while playing (a rail only turns white when it is held); false: it turns white at the hit line.
+    playing: Boolean = false,
 ) {
     val path = Path()
     // Once the rail reaches the hit line, start drawing from the current position on the line.
@@ -710,6 +726,7 @@ private fun DrawScope.drawRail(
     // turns white, with a black line and dot.
     val head = if (started) Offset(laneX(note.laneAt(beatNow)), hitY) else Offset(laneX(note.lane.toDouble()), yOf(note.startBeat))
     val tail = Offset(laneX(note.points.last().lane.toDouble()), yOf(note.endBeat))
+    val pressed = if (playing) heldColour != null else started
     val body = Path().apply {
         // The tile reaches a little past the head (towards the hit line) and the tail.
         moveTo(head.x, head.y + tileH * 0.45f)
@@ -723,16 +740,21 @@ private fun DrawScope.drawRail(
     }
     fun stroke(width: Float, cap: StrokeCap = StrokeCap.Butt) = Stroke(width = width, cap = cap, join = StrokeJoin.Round)
     val inset = maxOf(2f, tileH * 0.05f)
+    // Held: the lane lights up in the accuracy colour of the press, under the rail and below the hit line.
+    heldColour?.let { c ->
+        drawRect(Brush.verticalGradient(listOf(c, c.copy(alpha = 0.6f)), startY = hitY, endY = size.height), Offset(head.x - laneW / 2, hitY), Size(laneW, size.height - hitY))
+        drawPath(body, c, style = stroke(tileW + inset * 6))
+    }
     drawPath(body, Color.Black.copy(alpha = 0.3f), style = stroke(tileW + inset))
-    drawPath(body, if (started) Color(0xFFC9CED6) else Color(0xFF6A7680), style = stroke(tileW))
-    drawPath(body, if (started) Color.White else Color(0xFF1B2426), style = stroke(tileW - inset * 2))
+    drawPath(body, if (pressed) Color(0xFFC9CED6) else Color(0xFF6A7680), style = stroke(tileW))
+    drawPath(body, if (pressed) Color.White else Color(0xFF1B2426), style = stroke(tileW - inset * 2))
     val glow = Palette.tileGlow
-    if (!started) {
+    if (!pressed) {
         for (i in 4 downTo 1) drawPath(path, glow.copy(alpha = 0.14f), style = stroke(laneW * (0.03f + 0.035f * i), StrokeCap.Round))
     }
-    drawPath(path, if (started) Color.Black else Color.White, style = stroke(laneW * 0.035f, StrokeCap.Round))
+    drawPath(path, if (pressed) Color.Black else Color.White, style = stroke(laneW * 0.035f, StrokeCap.Round))
     val dot = laneW * 0.07f
-    if (!started) drawCircle(Brush.radialGradient(listOf(glow.copy(alpha = 0.8f), Color.Transparent), head, dot * 3f), dot * 3f, head)
-    drawCircle(if (started) Color.Black else Color.White, dot, head)
-    note.swipe?.let { drawArrow(tail, tileH * 0.45f, it, if (started) Color.Black else Color.White) }
+    if (!pressed) drawCircle(Brush.radialGradient(listOf(glow.copy(alpha = 0.8f), Color.Transparent), head, dot * 3f), dot * 3f, head)
+    drawCircle(if (pressed) Color.Black else Color.White, dot, head)
+    note.swipe?.let { drawArrow(tail, tileH * 0.45f, it, if (pressed) Color.Black else Color.White) }
 }
