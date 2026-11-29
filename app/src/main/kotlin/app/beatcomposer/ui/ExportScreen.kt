@@ -34,7 +34,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import app.beatcomposer.export.ExportViewModel
 import app.beatcomposer.export.GameApp
-import app.beatcomposer.export.VorbisEncoder
 
 @Composable
 fun ExportScreen(vm: ExportViewModel, onBack: () -> Unit, onEditProject: () -> Unit) {
@@ -78,18 +77,6 @@ fun ExportScreen(vm: ExportViewModel, onBack: () -> Unit, onEditProject: () -> U
             }
             if (input.musicUri == null) {
                 Text("Load the music in the player first.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-            } else if (vm.musicNeedsConversion == true) {
-                Text(
-                    if (VorbisEncoder.available) {
-                        "The music will be converted to Wwise Vorbis at 44.1 kHz, like the community WAV to WEM converter."
-                    } else {
-                        "The music will be converted to 48 kHz PCM. This works on Android, but is not yet confirmed on iOS. " +
-                            "To avoid this, convert the source audio on a PC using Wwise and select it from the project settings."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    // Vorbis plays in the game: only the PCM fallback is a warning.
-                    color = if (VorbisEncoder.available) androidx.compose.ui.graphics.Color.Unspecified else MaterialTheme.colorScheme.error,
-                )
             }
 
             vm.error?.let { Text(it, color = Palette.miss) }
@@ -118,7 +105,7 @@ fun ExportScreen(vm: ExportViewModel, onBack: () -> Unit, onEditProject: () -> U
     }
 }
 
-/** While the export runs: what it is doing and how far it is. It cannot be dismissed. */
+/** While the export runs: how far it is. It cannot be dismissed. */
 @Composable
 private fun ExportProgressDialog(vm: ExportViewModel) {
     AlertDialog(
@@ -127,7 +114,6 @@ private fun ExportProgressDialog(vm: ExportViewModel) {
         title = { Text("Exporting") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(vm.status ?: "Preparing...", style = MaterialTheme.typography.bodyMedium)
                 LinearProgressIndicator(progress = { vm.progress }, modifier = Modifier.fillMaxWidth())
             }
         },
