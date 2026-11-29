@@ -205,23 +205,23 @@ private fun StartDialog(
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Choice(
                     title = "From YouTube Music",
-                    detail = "Search a song and hear a preview: its audio becomes the music and its album cover the cover.",
+                    detail = "Search for a song, and use the audio and cover.",
                     primary = true,
                     onClick = onYouTube,
                 )
                 Choice(
                     title = "From a local audio file",
-                    detail = "MP3, OGG, FLAC... on the phone. The title, artist and cover come from its tags.",
+                    detail = "Use an audio file from your phone.",
                     onClick = onAudio,
                 )
                 Choice(
                     title = "From an existing chart or chart.bundle",
-                    detail = "A Moonscraper .chart file or a Beatstar chart.bundle. You pick the music next.",
+                    detail = "A .chart or chart.bundle. Pick the music next.",
                     onClick = onChart,
                 )
                 Choice(
                     title = "From a mod song folder",
-                    detail = "A folder with chart.bundle, info.json and audio.bundle: everything comes from the folder.",
+                    detail = "A folder with chart.bundle, info.json and audio.bundle.",
                     onClick = onFolder,
                 )
             }

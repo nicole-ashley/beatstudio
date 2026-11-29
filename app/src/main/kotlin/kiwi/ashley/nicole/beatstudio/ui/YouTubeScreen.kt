@@ -92,7 +92,7 @@ fun YouTubeScreen(vm: YouTubeViewModel, onDownloaded: (DownloadedVideo) -> Unit,
                 modifier = Modifier.fillMaxWidth(),
             )
             Text(
-                "Tap a song to hear it, then use it: its audio becomes the music and its album cover the project's cover.",
+                "Tap a song to preview it.",
                 style = MaterialTheme.typography.bodySmall,
             )
             vm.error?.let { Text(it, color = Palette.miss, style = MaterialTheme.typography.bodyMedium) }
