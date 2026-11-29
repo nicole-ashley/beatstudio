@@ -261,10 +261,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         lastChartUri = null
         clearAudio()
         applyLoaded(LoadedChart(ChartDraft.empty(), title, bpm = null, title = title, artist = artist))
-        if (cover != null) {
-            artworkUri = cover
-            artworkName = projects.displayName(cover)
-        }
+        // The same path as picking a cover by hand: it also gives the song a palette from it.
+        if (cover != null) changeCover(cover)
         openAudio(music, name = musicName)
     }
 
@@ -1500,7 +1498,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         songId = SongDetails.randomId()
     }
 
-    /** The cover picture (copied into the project on the next save), or null for none. */
+    /**
+     * Sets the cover picture (copied into the project on the next save), or null for none. Every
+     * new cover comes through here: picked by hand, from YouTube Music or from a file's tags.
+     */
     fun changeCover(picture: Uri?) {
         artworkUri = picture
         artworkName = picture?.let(projects::displayName)

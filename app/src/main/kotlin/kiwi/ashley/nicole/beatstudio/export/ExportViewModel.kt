@@ -107,11 +107,6 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
         idText = SongDetails.randomId().toString()
     }
 
-    fun pickPicture(uri: Uri?) {
-        picture = uri
-        pictureName = uri?.let(::displayName)
-    }
-
     fun pickSongsFolder(uri: Uri) {
         keepAccess(uri, write = true)
         songsFolder = uri
