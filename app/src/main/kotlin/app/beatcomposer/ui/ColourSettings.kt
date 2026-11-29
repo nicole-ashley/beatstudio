@@ -174,7 +174,7 @@ fun ColourEditorScreen(vm: PlayerViewModel, onBack: () -> Unit) {
                         }
                     }
                 }
-                PlayAreaPreview(c, previewLevel.coerceAtMost(levelCount - 1), shownStreaks[previewLevel.coerceAtMost(levelCount - 1)])
+                PlayAreaPreview(c, previewLevel.coerceAtMost(levelCount - 1) == levelCount - 1, shownStreaks[previewLevel.coerceAtMost(levelCount - 1)])
                 // BaseColor and DarkColor: the lights that move with the music (the ring around the score
                 // and the meters along the track), blending from one to the other.
                 GroupTitle("Lights that move with the music")
@@ -183,9 +183,24 @@ fun ColourEditorScreen(vm: PlayerViewModel, onBack: () -> Unit) {
                     Swatch("Second", c.dark, Modifier.weight(1f)) { picking = ColourPick("Music lights: second", it, false) { v -> set(c.copy(dark = v!!)) } } // DarkColor
                     Spacer(Modifier.weight(1f))
                 }
-                // ColorGradientInGame: the background once the multiplier is above x1 (pick a streak above 1 to see it).
-                GradientGroup("Background from x2", c.gradientInGame, linear = true, onPick = { i, title -> // ColorGradientInGame
-                    picking = ColourPick("While playing $title", c.gradientInGame[i].colour, false) { v -> set(c.copy(gradientInGame = c.gradientInGame.withColour(i, v!!))) }
+            }
+
+            // ColorGradientInGame: the results screen after the song, and the background at the top
+            // multiplier. Previewed as the results screen (title, badge, cover; no Deluxe band there).
+            SectionCard("Results and top streak") {
+                SongPreviewCard(
+                    title = vm.loaded?.title?.takeUnless { it == "New chart" } ?: "Song title",
+                    artist = vm.loaded?.artist ?: "Artist",
+                    difficulty = vm.songDifficulty,
+                    deluxe = false,
+                    cover = vm.artworkUri,
+                    facts = "",
+                    modifier = Modifier.widthIn(max = 300.dp).align(Alignment.CenterHorizontally).clip(RoundedCornerShape(16.dp)),
+                    colours = c.copy(gradient = c.gradientInGame),
+                    screen = true,
+                )
+                GradientGroup("Background", c.gradientInGame, linear = false, onPick = { i, title -> // ColorGradientInGame
+                    picking = ColourPick("Results $title", c.gradientInGame[i].colour, false) { v -> set(c.copy(gradientInGame = c.gradientInGame.withColour(i, v!!))) }
                 }, onCount = { set(c.copy(gradientInGame = c.gradientInGame.resized(it))) })
             }
 
@@ -253,17 +268,17 @@ private fun List<ColourStop>.resized(count: Int): List<ColourStop> {
 }
 
 /**
- * A sketch of the play area: the game's dark background at x1 and the song's in-game gradient from
- * x2 on ([level] counts from 0), the game's silver track (the song's colours do not change it), dark notes whose middle line glows in the
+ * A sketch of the play area: the game's dark background, and the song's in-game gradient at the
+ * [top] multiplier, the game's silver track (the song's colours do not change it), dark notes whose middle line glows in the
  * streak's note colour, the perfect bar in the streak's colour with its orange outline, the
  * "PERFECT" text, the sparkles at the track sides, and the lights that move with the music.
  */
 @Composable
-private fun PlayAreaPreview(c: SongColours, level: Int, streak: StreakColours) {
-    // At x1 the game shows its own dark background; once the multiplier goes up, the song's in-game
-    // gradient (top to bottom) replaces it. The track never changes.
+private fun PlayAreaPreview(c: SongColours, top: Boolean, streak: StreakColours) {
+    // The game shows its own dark background, until the top multiplier: then the song's in-game
+    // gradient replaces it. The track never changes.
     val stops = c.gradientInGame.sortedBy { it.time }.map { it.time.toFloat() to rgb(it.colour) }
-    val background = if (level == 0 || stops.size < 2) Brush.verticalGradient(listOf(Color(0xFF2A3342), Color(0xFF161C27)))
+    val background = if (!top || stops.size < 2) Brush.verticalGradient(listOf(Color(0xFF2A3342), Color(0xFF161C27)))
     else Brush.verticalGradient(*stops.toTypedArray())
     Box(Modifier.fillMaxWidth().height(260.dp).clip(RoundedCornerShape(12.dp)).background(background)) {
         Canvas(Modifier.matchParentSize()) {
