@@ -34,6 +34,7 @@ import kiwi.ashley.nicole.beatstudio.core.compose.TapTempo
 import kiwi.ashley.nicole.beatstudio.core.compose.TempoEdits
 import kiwi.ashley.nicole.beatstudio.core.compose.TempoEstimate
 import kiwi.ashley.nicole.beatstudio.core.model.Note
+import kiwi.ashley.nicole.beatstudio.core.online.VideoTitles
 import kiwi.ashley.nicole.beatstudio.core.model.NotePoint
 import kiwi.ashley.nicole.beatstudio.core.model.NoteSize
 import kiwi.ashley.nicole.beatstudio.core.model.Swipe
@@ -264,6 +265,54 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             artworkName = projects.displayName(cover)
         }
         openAudio(music, name = musicName)
+    }
+
+    /**
+     * Starts a new, empty chart for a song file on the phone: the title, artist and cover come
+     * from its tags (or the file name). The music is marked as converting until the tags are read,
+     * so the next page waits for them.
+     */
+    fun newChartFromAudio(uri: Uri) {
+        val fileName = loader.displayName(uri)
+        newChart()
+        audioConverting = true
+        viewModelScope.launch {
+            val tags = withContext(Dispatchers.IO) { readTags(uri) }
+            val fromName = VideoTitles.parse(fileName.substringBeforeLast('.'), null)
+            newChartFromSong(
+                title = tags.title ?: fromName.title,
+                artist = tags.artist ?: fromName.artist,
+                music = uri,
+                musicName = fileName,
+                cover = tags.cover?.let(Uri::fromFile),
+            )
+        }
+    }
+
+    private class AudioTags(val title: String?, val artist: String?, val cover: java.io.File?)
+
+    /** The song file's title and artist tags and its embedded picture (copied to the cache). */
+    private fun readTags(uri: Uri): AudioTags {
+        val retriever = android.media.MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(getApplication<Application>(), uri)
+            fun tag(key: Int) = retriever.extractMetadata(key)?.trim()?.takeIf { it.isNotEmpty() }
+            val picture = retriever.embeddedPicture
+            val cover = picture?.let { bytes ->
+                val png = bytes.size > 4 && bytes[0] == 0x89.toByte() && bytes[1] == 'P'.code.toByte()
+                val dir = java.io.File(getApplication<Application>().cacheDir, "covers").apply { mkdirs() }
+                java.io.File(dir, "%08x.%s".format(bytes.contentHashCode(), if (png) "png" else "jpg")).apply { writeBytes(bytes) }
+            }
+            AudioTags(
+                tag(android.media.MediaMetadataRetriever.METADATA_KEY_TITLE),
+                tag(android.media.MediaMetadataRetriever.METADATA_KEY_ARTIST) ?: tag(android.media.MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST),
+                cover,
+            )
+        } catch (e: Exception) {
+            AudioTags(null, null, null)
+        } finally {
+            retriever.release()
+        }
     }
 
     private fun clearAudio() {
