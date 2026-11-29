@@ -57,6 +57,20 @@ private fun ChartDraft.setList(kind: MarkerKind, list: List<TimedMultiplier>) =
 /** Beatstar charts have between 1 and this many stages. */
 const val MAX_STAGES = 5
 
+/** Why a new stage end cannot go at a beat, or null when it can. */
+enum class StageRefusal { Full, Taken, AtStart }
+
+/**
+ * Why no stage end can be added at [beat]: the chart already has [MAX_STAGES] stages (a new
+ * chart starts with that many default ones), a stage already ends there, or it is at the start.
+ */
+fun BeatstarChart.stageRefusal(beat: Double): StageRefusal? = when {
+    beat <= 0 -> StageRefusal.AtStart
+    sections.any { same(it, beat) } -> StageRefusal.Taken
+    sections.size >= MAX_STAGES -> StageRefusal.Full
+    else -> null
+}
+
 /**
  * Adds a marker of [kind] at [beat] in one undo step and returns it, or null when there can be
  * none there (a sixth stage, or a marker of that kind already on that beat). A new speed or
@@ -68,7 +82,7 @@ fun ChartDraft.addMarker(kind: MarkerKind, beat: Double): Marker? {
     if (beat < 0) return null
     when (kind) {
         MarkerKind.Stage -> {
-            if (b.sections.size >= MAX_STAGES || b.sections.any { same(it, beat) } || beat <= 0) return null
+            if (b.stageRefusal(beat) != null) return null
             setTimelines(sections = b.sections + beat)
         }
         MarkerKind.Speed, MarkerKind.Perfect -> {

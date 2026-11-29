@@ -591,6 +591,14 @@ class ChartEditor(
         return true
     }
 
+    /**
+     * Why a stage end cannot be added at the tapped beat, or null when it can (or nothing is
+     * tapped). A new chart already has [MAX_STAGES] default stages, so one must be moved or
+     * deleted before another can be added.
+     */
+    val pendingStageRefusal: StageRefusal?
+        get() = pendingMarkerBeat?.let { draft.toChart(songBeats).stageRefusal(it) }
+
     fun cancelMarker() {
         pendingMarkerBeat = null
     }

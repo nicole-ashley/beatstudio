@@ -6,6 +6,7 @@ import app.beatcomposer.core.compose.ChartEditor
 import app.beatcomposer.core.compose.EditTool
 import app.beatcomposer.core.compose.EditView
 import app.beatcomposer.core.compose.Marker
+import app.beatcomposer.core.compose.StageRefusal
 import app.beatcomposer.core.compose.MarkerKind
 import app.beatcomposer.core.compose.addMarker
 import app.beatcomposer.core.compose.effectsOf
@@ -377,6 +378,29 @@ class EditorTest {
         listOf(1.0, 2.0, 3.0, 4.0).forEach { d.addMarker(MarkerKind.Stage, it) }
         assertNull(d.addMarker(MarkerKind.Stage, 5.0))
         assertEquals(5, d.base.sections.size)
+    }
+
+    @Test
+    fun `a new chart's stages are full until one is moved or deleted`() {
+        // A new chart already has five default stages (ends on beats 4, 8, 12, 16 and 20).
+        val d = ChartDraft(ChartDraft.empty())
+        val e = ChartEditor(d)
+        val v = view(d)
+        e.tool = EditTool.Mark
+        e.tap(1.0, pos(2.0), v)
+        assertEquals(2.0, e.pendingMarkerBeat)
+        assertEquals(StageRefusal.Full, e.pendingStageRefusal)
+        assertFalse(e.createMarker(MarkerKind.Stage))
+        // Other markers can still be added there.
+        assertTrue(e.createMarker(MarkerKind.Effect))
+        // After deleting a stage end, a new one can be added.
+        e.tap(1.0, pos(4.0), v)
+        assertEquals(Marker(MarkerKind.Stage, 4.0), e.selectedMarker)
+        assertTrue(e.deleteMarker())
+        e.tap(1.0, pos(3.0), v)
+        assertNull(e.pendingStageRefusal)
+        assertTrue(e.createMarker(MarkerKind.Stage))
+        assertEquals(listOf(3.0, 8.0, 12.0, 16.0, 20.0), d.base.sections)
     }
 
     @Test
