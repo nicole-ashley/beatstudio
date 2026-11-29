@@ -1209,12 +1209,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Before the export popup opens: the music stops and the edits so far are saved. */
-    fun pauseForExport() {
-        if (isPlaying) pause()
-        saveProject()
-    }
-
     /**
      * What the Beatstar export needs, with the edits so far, or null without a chart or BPM.
      * The game has one BPM per song, so tempo changes are flattened to the first BPM here.

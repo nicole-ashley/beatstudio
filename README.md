@@ -90,7 +90,7 @@ project's name; the folder is renamed after it when the page closes), the artist
 **unique id** (made with the project; **New id** picks another), the cover picture and the music (**Change** swaps it
 while the editor stays open), then the difficulty, whether the export uses its default speeds and perfect sizes,
 the tempo and the other settings. The export uses the title, artist, cover and music. **Export** in the editor is a menu: **Chart** writes a Moonscraper `.chart` (with the
-tempo) for other tools, and **Beatstar** opens the export popup below. Before writing a `.chart`, the
+tempo) for other tools, and **Beatstar** opens the export page below. Before writing a `.chart`, the
 app warns when some notes would not come back the same: a note on the lane where a hold or rail
 started while it is still going (Moonscraper shortens the sustain), or a note the `.chart`
 conventions cannot tell apart from another (checked by writing the file and reading it back). The
@@ -285,10 +285,10 @@ screen width.
 
 ## Exporting to Beatstar
 
-**Export to Beatstar** (**Export > Beatstar** in the editor, a popup) writes a mod song folder into
+**Export to Beatstar** (**Export > Beatstar** in the editor) writes a mod song folder into
 `beatstar/songs` (pick that folder once; the app remembers it). The Beatstar and Beatclone mod builds
 read the same folder. The title, artist, song id, cover, difficulty and Deluxe come from the
-project (set them in **Project settings**); the export popup only shows them. The folder holds:
+project (set them in **Project settings**); the export page only shows them. The folder holds:
 
 - `info.json`: title, artist, song id, difficulty, BPM, stage count, max score (the converter's rule),
   lane count, type (`Regular`, or `Promode` for a **Deluxe** chart; ticked by itself when the chart has
@@ -308,7 +308,7 @@ project (set them in **Project settings**); the export popup only shows them. Th
   Vorbis, ADPCM, Opus or 48 kHz PCM) is reused as it is; any other file (MP3, OGG, FLAC, WAV...) is
   decoded, converted to 48 kHz (the rate of the game's songs) and written as an uncompressed PCM
   `.wem`. That plays in the game on Android, sometimes with a little crackling, but is not yet
-  confirmed on iOS, and the export popup says so. ADPCM and Opus `.wem` files we wrote ourselves did
+  confirmed on iOS, and the export page says so. ADPCM and Opus `.wem` files we wrote ourselves did
   not play, so the app does not write them (it can still load them).
 - `artwork.bundle`: written from scratch (a Sprite and a 512 x 512 ETC1 Texture2D, byte for byte like the
   site's) from the project's cover, cropped to a square. Without a cover, the cover shows the title and artist.

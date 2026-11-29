@@ -1,21 +1,26 @@
 package app.beatcomposer.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -26,24 +31,25 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import app.beatcomposer.export.ExportViewModel
 import app.beatcomposer.export.GameApp
 
-/** The Beatstar export, as a popup over the editor. */
 @Composable
-fun ExportDialog(vm: ExportViewModel, onDismiss: () -> Unit) {
+fun ExportScreen(vm: ExportViewModel, onBack: () -> Unit) {
     val input = vm.input ?: return
+    BackHandler { onBack() }
     val pickSongs = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let(vm::pickSongsFolder) }
 
-    // Closing is blocked while the export runs, so it cannot be left half written.
-    Dialog(onDismissRequest = { if (!vm.busy) onDismiss() }) {
-        Surface(shape = MaterialTheme.shapes.extraLarge, tonalElevation = 6.dp) {
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+            Text("Export to Beatstar", style = MaterialTheme.typography.titleMedium)
+        }
         Column(
-            Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("Export to Beatstar", style = MaterialTheme.typography.titleLarge)
             Text(
                 "Writes a mod song folder (info.json, chart.bundle, audio.bundle, artwork.bundle) for the Beatstar and " +
                     "Beatclone mods, which both read beatstar/songs on the phone's storage.",
@@ -77,7 +83,7 @@ fun ExportDialog(vm: ExportViewModel, onDismiss: () -> Unit) {
             )
             Text(
                 if (vm.title.isBlank()) "Give the song a title in the editor's Project settings first."
-                else "Change these in Project settings.",
+                else "Change these in the editor's Project settings.",
                 style = MaterialTheme.typography.bodySmall,
                 color = if (vm.title.isBlank()) Palette.miss else androidx.compose.ui.graphics.Color.Unspecified,
             )
@@ -93,8 +99,7 @@ fun ExportDialog(vm: ExportViewModel, onDismiss: () -> Unit) {
             }
 
             vm.error?.let { Text(it, color = Palette.miss) }
-            vm.status?.let { Text(it, color = if (vm.busy) Palette.great else Palette.perfectPlus) }
-            if (vm.busy) LinearProgressIndicator(progress = { vm.progress }, modifier = Modifier.fillMaxWidth())
+            if (!vm.busy) vm.status?.let { Text(it, color = Palette.perfectPlus) }
             vm.warnings.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
 
             Button(onClick = vm::export, enabled = vm.canExport, modifier = Modifier.fillMaxWidth()) {
@@ -112,10 +117,27 @@ fun ExportDialog(vm: ExportViewModel, onDismiss: () -> Unit) {
                 style = MaterialTheme.typography.bodySmall,
             )
             if (choosingGame) GameDialog(vm, onDismiss = { choosingGame = false })
-            TextButton(onClick = onDismiss, enabled = !vm.busy, modifier = Modifier.align(Alignment.End)) { Text("Close") }
-        }
+            if (vm.busy) ExportProgressDialog(vm)
+
         }
     }
+}
+
+/** While the export runs: what it is doing and how far it is. It cannot be dismissed. */
+@Composable
+private fun ExportProgressDialog(vm: ExportViewModel) {
+    AlertDialog(
+        onDismissRequest = {},
+        properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
+        title = { Text("Exporting") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(vm.status ?: "Preparing...", style = MaterialTheme.typography.bodyMedium)
+                LinearProgressIndicator(progress = { vm.progress }, modifier = Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = {},
+    )
 }
 
 /** Picks the game app: apps named like Beatstar first, or any app when it is not found. */
