@@ -6,6 +6,14 @@ import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import app.beatcomposer.core.export.SongColours
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
@@ -16,45 +24,49 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * The app's colours: a night-time rhythm game look, with a deep violet backdrop, glassy lanes,
- * bright white tiles with a coloured glow and neon pink and cyan accents.
+ * The app's colours: a night-time rhythm game look, with a dark backdrop, glassy lanes, bright
+ * white tiles with a coloured glow and bright accents. The backdrop, surfaces and accents follow
+ * the open project's colours ([ThemeColours]); the judgement colours stay the same.
  */
 object Palette {
-    // Backdrop: a vertical gradient from violet at the top to near black at the bottom.
-    val backgroundTop = Color(0xFF3A1170)
-    val backgroundMid = Color(0xFF1C0B3E)
-    val background = Color(0xFF0C0620)
-    val surface = Color(0xFF221545)
-    val surfaceHigh = Color(0xFF2E1D5A)
+    /** The colours that follow the open project (see [ThemeColours.fromSong]); the app's own look by default. */
+    var themed by mutableStateOf(ThemeColours.DEFAULT)
+
+    // Backdrop: a vertical gradient from the top colour to near black at the bottom.
+    val backgroundTop get() = themed.backgroundTop
+    val backgroundMid get() = themed.backgroundMid
+    val background get() = themed.background
+    val surface get() = themed.surface
+    val surfaceHigh get() = themed.surfaceHigh
     val onSurface = Color(0xFFF4EFFF)
-    val onSurfaceMuted = Color(0xFFB8ACD9)
-    val outline = Color(0xFF5B4A8C)
+    val onSurfaceMuted get() = themed.onSurfaceMuted
+    val outline get() = themed.outline
     /** Selected chips and segmented buttons. */
-    val selected = Color(0xFF6A35C9)
+    val selected get() = themed.selected
 
     // Track
     val laneA = Color(0x1AFFFFFF)
     val laneB = Color(0x0DFFFFFF)
     val laneLine = Color(0x40D9CCFF)
     /** The glowing edges at the left and right of the track. */
-    val trackEdge = Color(0xFFB77BFF)
+    val trackEdge get() = themed.trackEdge
 
     // Notes
     val tile = Color(0xFFFFFFFF)
-    val tileShade = Color(0xFFD8CCFF)
+    val tileShade get() = themed.tileShade
     val tileEdge = Color(0xFFFFFFFF)
-    val tileGlow = Color(0xFFA56BFF)
+    val tileGlow get() = themed.tileGlow
     /** The mark in the middle of a tap tile, and swipe arrows drawn on a tile. */
-    val tileMark = Color(0xFF5A2BB8)
-    val hold = Color(0xFF8C6BFF)
+    val tileMark get() = themed.tileMark
+    val hold get() = themed.hold
     val rail = Color(0xFFFFFFFF)
     val railGlow = Color(0xFF7FDBFF)
     val railCore = Color(0xFFCFF3FF)
     val swipe = Color(0xFFFFC94D)
 
     // Accents
-    val accent = Color(0xFFFF5FC8)
-    val accentAlt = Color(0xFF5CE1FF)
+    val accent get() = themed.accent
+    val accentAlt get() = themed.accentAlt
 
     // Hit line and judgements
     val hitLine = Color(0xFFFFFFFF)
@@ -66,7 +78,7 @@ object Palette {
     val miss = Color(0xFFFF4D6D)
 
     /** The full-screen backdrop behind every page. */
-    val backdrop: Brush = Brush.verticalGradient(
+    val backdrop: Brush get() = Brush.verticalGradient(
         0f to backgroundTop,
         0.45f to backgroundMid,
         1f to background,
@@ -76,10 +88,97 @@ object Palette {
     val perfectPlusText: Brush = Brush.linearGradient(listOf(Color(0xFFFFF3A0), perfectPlus, Color(0xFFFF9AD5)))
 }
 
+/** The part of the app's colours that a project's colours can change. Judgement colours stay fixed. */
+data class ThemeColours(
+    val backgroundTop: Color,
+    val backgroundMid: Color,
+    val background: Color,
+    val surface: Color,
+    val surfaceHigh: Color,
+    val onSurfaceMuted: Color,
+    val outline: Color,
+    val selected: Color,
+    val trackEdge: Color,
+    val tileShade: Color,
+    val tileGlow: Color,
+    val tileMark: Color,
+    val hold: Color,
+    val accent: Color,
+    val accentAlt: Color,
+) {
+    companion object {
+        /** The app's own night-time look: violet backdrop, neon pink and cyan accents. */
+        val DEFAULT = ThemeColours(
+            backgroundTop = Color(0xFF3A1170),
+            backgroundMid = Color(0xFF1C0B3E),
+            background = Color(0xFF0C0620),
+            surface = Color(0xFF221545),
+            surfaceHigh = Color(0xFF2E1D5A),
+            onSurfaceMuted = Color(0xFFB8ACD9),
+            outline = Color(0xFF5B4A8C),
+            selected = Color(0xFF6A35C9),
+            trackEdge = Color(0xFFB77BFF),
+            tileShade = Color(0xFFD8CCFF),
+            tileGlow = Color(0xFFA56BFF),
+            tileMark = Color(0xFF5A2BB8),
+            hold = Color(0xFF8C6BFF),
+            accent = Color(0xFFFF5FC8),
+            accentAlt = Color(0xFF5CE1FF),
+        )
+
+        /**
+         * The app's colours for a project: the backdrop from the in-game gradient (darkened so white
+         * text stays readable), surfaces from the main colour, accents from the main colour and the
+         * stage marker edge, brightened so they stand out on the dark backdrop. Null: [DEFAULT].
+         */
+        fun fromSong(c: SongColours?): ThemeColours {
+            if (c == null) return DEFAULT
+            fun rgb(v: Int) = Color(0xFF000000.toInt() or v)
+            val game = c.gradientInGame.sortedBy { it.time }.map { rgb(it.colour) }
+            val top = game.firstOrNull() ?: rgb(c.base)
+            val mid = game.getOrNull(game.size / 2) ?: rgb(c.dark)
+            val bottom = game.lastOrNull() ?: rgb(c.dark)
+            val main = rgb(c.base)
+            val accent = bright(main, 0.45f)
+            val accentAlt = bright(rgb(c.checkpointOutline), 0.55f)
+            return ThemeColours(
+                backgroundTop = dim(top, 0.45f),
+                backgroundMid = dim(mid, 0.7f),
+                background = dim(bottom, 0.88f),
+                surface = dim(main, 0.72f),
+                surfaceHigh = dim(main, 0.6f),
+                onSurfaceMuted = lerp(Color.White, main, 0.3f),
+                outline = lerp(dim(main, 0.3f), Color.Gray, 0.3f),
+                selected = dim(main, 0.25f),
+                trackEdge = accent,
+                tileShade = lerp(Color.White, main, 0.18f),
+                tileGlow = accent,
+                tileMark = dim(main, 0.3f),
+                hold = bright(rgb(c.dark), 0.4f),
+                accent = accent,
+                accentAlt = accentAlt,
+            )
+        }
+
+        private fun dim(c: Color, amount: Float) = lerp(c, Color.Black, amount)
+
+        /** Mixes toward white until the colour is at least [minLuminance] bright. */
+        private fun bright(c: Color, minLuminance: Float): Color {
+            var t = 0f
+            var out = c
+            while (out.luminance() < minLuminance && t < 1f) {
+                t += 0.05f
+                out = lerp(c, Color.White, t)
+            }
+            return out
+        }
+    }
+}
+
 private val Display = FontFamily.SansSerif
 
 /** Heavy, slightly italic headings and bold labels, like a game's menus. */
-private val AppTypography: Typography = Typography().let { t ->
+private fun appTypography(muted: Color): Typography = Typography().let { t ->
     fun TextStyle.heavy(weight: FontWeight, italic: Boolean = false, spacing: Float = 0f) =
         copy(fontFamily = Display, fontWeight = weight, fontStyle = if (italic) FontStyle.Italic else FontStyle.Normal, letterSpacing = spacing.sp)
     t.copy(
@@ -94,7 +193,7 @@ private val AppTypography: Typography = Typography().let { t ->
         titleSmall = t.titleSmall.heavy(FontWeight.Bold),
         bodyLarge = t.bodyLarge.copy(fontFamily = Display),
         bodyMedium = t.bodyMedium.copy(fontFamily = Display),
-        bodySmall = t.bodySmall.copy(fontFamily = Display, color = Palette.onSurfaceMuted),
+        bodySmall = t.bodySmall.copy(fontFamily = Display, color = muted),
         labelLarge = t.labelLarge.heavy(FontWeight.Bold, spacing = 0.6f),
         labelMedium = t.labelMedium.heavy(FontWeight.Bold, spacing = 0.6f),
         labelSmall = t.labelSmall.heavy(FontWeight.Bold, spacing = 0.6f),
@@ -109,36 +208,41 @@ private val AppShapes = Shapes(
     extraLarge = RoundedCornerShape(28.dp),
 )
 
+/** The app's theme; [colours] (the open project's) tint it, null keeps the app's own look. */
 @Composable
-fun BeatComposerTheme(content: @Composable () -> Unit) {
+fun BeatComposerTheme(colours: SongColours? = null, content: @Composable () -> Unit) {
+    val themed = remember(colours) { ThemeColours.fromSong(colours) }
+    // Pages read Palette directly: it is snapshot state, so they redraw with the new colours.
+    SideEffect { Palette.themed = themed }
+    val typography = remember(themed.onSurfaceMuted) { appTypography(themed.onSurfaceMuted) }
     MaterialTheme(
         colorScheme = darkColorScheme(
-            primary = Palette.accent,
-            onPrimary = Palette.background,
-            primaryContainer = Palette.surfaceHigh,
+            primary = themed.accent,
+            onPrimary = themed.background,
+            primaryContainer = themed.surfaceHigh,
             onPrimaryContainer = Palette.onSurface,
-            secondary = Palette.accentAlt,
-            onSecondary = Palette.background,
+            secondary = themed.accentAlt,
+            onSecondary = themed.background,
             // Selected chips and segmented buttons, and the empty part of sliders.
-            secondaryContainer = Palette.selected,
+            secondaryContainer = themed.selected,
             onSecondaryContainer = Palette.onSurface,
             tertiary = Palette.perfectPlus,
-            background = Palette.background,
+            background = themed.background,
             onBackground = Palette.onSurface,
-            surface = Palette.surface,
+            surface = themed.surface,
             onSurface = Palette.onSurface,
-            surfaceVariant = Palette.surfaceHigh,
-            onSurfaceVariant = Palette.onSurfaceMuted,
-            surfaceContainerLowest = Palette.background,
-            surfaceContainerLow = Palette.backgroundMid,
-            surfaceContainer = Palette.surface,
-            surfaceContainerHigh = Palette.surfaceHigh,
-            surfaceContainerHighest = Palette.surfaceHigh,
-            outline = Palette.outline,
-            outlineVariant = Palette.outline.copy(alpha = 0.5f),
+            surfaceVariant = themed.surfaceHigh,
+            onSurfaceVariant = themed.onSurfaceMuted,
+            surfaceContainerLowest = themed.background,
+            surfaceContainerLow = themed.backgroundMid,
+            surfaceContainer = themed.surface,
+            surfaceContainerHigh = themed.surfaceHigh,
+            surfaceContainerHighest = themed.surfaceHigh,
+            outline = themed.outline,
+            outlineVariant = themed.outline.copy(alpha = 0.5f),
             error = Palette.miss,
         ),
-        typography = AppTypography,
+        typography = typography,
         shapes = AppShapes,
         content = content,
     )

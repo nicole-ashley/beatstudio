@@ -322,7 +322,9 @@ project (set them in **Project settings**); the export page only shows them. The
   `CheckpointOutlineColour`, lane glow `TrackIntensityGlow`, effects `VFXColor` and `VFXAlternativeColor`).
   Each group is a card; gradients show as a strip with their colours side by side.
   It can also make the whole set from one colour or from the cover,
-  or import a `config.json`. Loading a song folder reads its `config.json`.
+  or import a `config.json`. Loading a song folder reads its `config.json`. The app itself takes the
+  project's colours too (`ThemeColours.fromSong` in `ui/Theme.kt`): the backdrop comes from the in-game
+  gradient, darkened, and the surfaces and accents from the main colour; judgement colours stay the same.
 - `artwork.bundle`: written from scratch (a Sprite and a 512 x 512 ETC1 Texture2D, byte for byte like the
   site's) from the project's cover, cropped to a square. Without a cover, the cover shows the title and artist.
 

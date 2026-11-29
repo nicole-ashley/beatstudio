@@ -41,10 +41,11 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            BeatComposerTheme {
+            val vm: PlayerViewModel = viewModel()
+            // The app's palette follows the open project's colours.
+            BeatComposerTheme(vm.songColours) {
                 Surface(Modifier.fillMaxSize().background(Palette.backdrop), color = Color.Transparent, contentColor = Palette.onSurface) {
                     Box(Modifier.safeDrawingPadding()) {
-                        val vm: PlayerViewModel = viewModel()
                         val exportVm: ExportViewModel = viewModel()
                         var page by rememberSaveable { mutableStateOf(Page.Choose) }
                         // The tempo page was opened from the editor's settings (not the load flow).
