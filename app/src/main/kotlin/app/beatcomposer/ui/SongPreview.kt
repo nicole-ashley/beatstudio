@@ -35,6 +35,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -181,8 +184,9 @@ private fun DifficultyBadge(difficulty: Difficulty, modifier: Modifier) {
     val icon = look.icon
     Row(
         modifier.height(20.dp).clip(RoundedCornerShape(10.dp)).background(look.badge)
-            .padding(start = if (icon != null) 3.dp else 16.dp, end = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+            // The letter spacing also follows the last letter: take it off the end padding to centre the word.
+            .padding(start = if (icon != null) 3.dp else 15.dp, end = 15.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
@@ -190,6 +194,17 @@ private fun DifficultyBadge(difficulty: Difficulty, modifier: Modifier) {
                 Icon(icon, contentDescription = null, tint = look.badge, modifier = Modifier.size(11.dp))
             }
         }
-        Text(difficulty.name.uppercase(), color = look.text, fontSize = 11.sp, letterSpacing = 1.sp)
+        // Without the font's extra top padding, so the capitals sit in the middle of the badge.
+        Text(
+            difficulty.name.uppercase(),
+            color = look.text,
+            style = TextStyle(
+                fontSize = 11.sp,
+                letterSpacing = 1.sp,
+                lineHeight = 11.sp,
+                platformStyle = PlatformTextStyle(includeFontPadding = false),
+                lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both),
+            ),
+        )
     }
 }

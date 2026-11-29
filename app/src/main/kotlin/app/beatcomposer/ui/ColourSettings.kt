@@ -22,6 +22,11 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import app.beatcomposer.core.export.ColourStop
@@ -280,6 +285,7 @@ private fun PlayAreaPreview(c: SongColours, top: Boolean, streak: StreakColours)
     val stops = c.gradientInGame.sortedBy { it.time }.map { it.time.toFloat() to rgb(it.colour) }
     val background = if (!top || stops.size < 2) Brush.verticalGradient(listOf(Color(0xFF2A3342), Color(0xFF161C27)))
     else Brush.verticalGradient(*stops.toTypedArray())
+    val perfectText = rememberTextMeasurer()
     Box(Modifier.fillMaxWidth().height(260.dp).clip(RoundedCornerShape(12.dp)).background(background)) {
         Canvas(Modifier.matchParentSize()) {
             val w = size.width
@@ -326,6 +332,19 @@ private fun PlayAreaPreview(c: SongColours, top: Boolean, streak: StreakColours)
             val bl = xAt(0f, barBot) + 4.dp.toPx(); val br = xAt(1f, barBot) - 4.dp.toPx()
             drawRoundRect(rgb(streak.perfectBar).copy(alpha = 0.9f), Offset(bl, barTop), Size(br - bl, barBot - barTop), CornerRadius(4.dp.toPx()))
             drawRoundRect(Color(0xFFF39A1E), Offset(bl, barTop), Size(br - bl, barBot - barTop), CornerRadius(4.dp.toPx()), style = Stroke(2.dp.toPx()))
+            // "- P E R F E C T -", centred in the bar (under the notes). Letter spacing also follows
+            // the last letter, so half of it is taken back to centre the visible text.
+            val spacing = 7.sp
+            val label = perfectText.measure(
+                "- PERFECT -",
+                TextStyle(
+                    color = if (streak.invertPerfectBar) Color.White else lerp(rgb(streak.perfectBar), Color.Black, 0.3f),
+                    fontSize = 10.sp,
+                    letterSpacing = spacing,
+                    platformStyle = PlatformTextStyle(includeFontPadding = false),
+                ),
+            )
+            drawText(label, topLeft = Offset((bl + br) / 2 - (label.size.width - spacing.toPx()) / 2, (barTop + barBot) / 2 - label.size.height / 2))
             // Notes: dark tiles with a white line glowing in the streak's note colour.
             listOf(0 to 0.34f, 2 to 0.45f, 0 to 0.58f).forEach { (lane, y) ->
                 val ty = h * y
@@ -348,12 +367,6 @@ private fun PlayAreaPreview(c: SongColours, top: Boolean, streak: StreakColours)
                 drawCircle(rgb(streak.vfx), r, Offset(xAt(1f, h * (1.15f - y)) + 8.dp.toPx(), h * (1.15f - y)))
             }
         }
-        Text(
-            "-  P E R F E C T  -",
-            color = if (streak.invertPerfectBar) Color.White else lerp(rgb(streak.perfectBar), Color.Black, 0.25f),
-            style = MaterialTheme.typography.labelSmall,
-            modifier = Modifier.align(BiasAlignment(0f, 0.5f)),
-        )
     }
 }
 
