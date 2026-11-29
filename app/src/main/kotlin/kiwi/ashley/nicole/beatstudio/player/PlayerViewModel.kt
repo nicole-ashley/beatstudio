@@ -1219,7 +1219,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun exportInput(): ExportInput? {
         val l = loaded ?: return null
         val t = timing ?: return null
-        val chart = draft?.toChart(songBeats()) ?: l.chart
+        val chart = draft?.toChart() ?: l.chart
         return ExportInput(
             t.flatten(chart), t.bpm, t.offsetSeconds, l.title, l.artist, audioSourceUri, audioName, songDifficulty, deluxe,
             songId = songId, artworkUri = artworkUri, useDefaultTimelines = useDefaultTimelines, colours = songColours,
@@ -1488,7 +1488,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The difficulty whose default tables the chart has now, or null if its values are its own. */
     val chartDefaultTimelines: Difficulty?
-        get() = (draft?.toChart(songBeats()) ?: loaded?.chart)?.let(SongExport::defaultTimelinesOf)
+        get() = (draft?.toChart() ?: loaded?.chart)?.let(SongExport::defaultTimelinesOf)
 
     /** Project settings: export with the difficulty's default speeds and perfect sizes. */
     fun changeUseDefaultTimelines(value: Boolean) {
