@@ -68,7 +68,7 @@ The first page asks one question: **Open a chart or chart.bundle**, **Open a son
    In every mode, while the music is paused, drag one finger on the track to scroll.
    The music follows the finger like a tape: faster or slower, forwards or backwards, keeping
    its pitch at every speed. Moving the position bar while paused plays short bits of
-   the music from where the bar is. Both can be turned off with **Scrub sound** in Project settings.
+   the music from where the bar is. Both can be turned off with **Scrub sound** in Editor settings (the gear in the editor).
    The position bar under the track shows the music's waveform, so loud and quiet parts are easy to find.
    Pause stays where the music is. The back button next to Play returns to where you last pressed
    play (to hear a section again); press it again to go to the start of the song.
@@ -185,7 +185,7 @@ the Record chip plays and records (press it again, or pause, to stop).
   dragging the paused track down moves forward in the song. In record mode, notes you just recorded
   stay visible below the hit line for a moment.
 - **Undo / Redo** under the transport (they also undo stage, speed, perfect and effect changes). **Edit** plays back what you recorded at any time.
-- Project settings: **snap** (1/1 to 1/8 of a beat, or off) and **tap delay**, subtracted from each touch if your
+- Editor settings (the gear): **snap** (1/1 to 1/8 of a beat, or off) and **tap delay**, subtracted from each touch if your
   notes land late. While you record, the app measures how far your touches are from the nearest beat
   (median of the last touches near a beat); when they are 20 ms or more off, **Correct** adds that to
   the tap delay. Late touches matter: with a 1/4 snap, a touch 70 ms late at 120 BPM snaps one step late. Lower music speed makes fast parts easier to record.
@@ -311,9 +311,12 @@ project (set them in **Project settings**); the export page only shows them. The
   confirmed on iOS, and the export page says so. ADPCM and Opus `.wem` files we wrote ourselves did
   not play, so the app does not write them (it can still load them).
 - `config.json`, when the project has colours (Project settings > Colours): the song's colours in the
-  `SongTemplate` format of the community config editor (`BaseColor`, `DarkColor`, `ColorGradient` for the
-  menus, `ColorGradientInGame`, `StreakConfig`...). A colour picked in the app makes the whole set; a
-  `config.json` from the editor can be imported as it is. Loading a song folder reads its `config.json`.
+  `SongTemplate` format of the community config editor. **Project settings > Colours > Edit** opens a
+  colour editor with every field, grouped like that editor: circle colours (`BaseColor` top, `DarkColor`
+  bottom), menu gradient (`ColorGradient`), game gradient (`ColorGradientInGame`), the four streak
+  multipliers (note glow, perfect bar, VFX, invert) and the additional colours (checkpoint outline,
+  track glow, VFX, VFX alternative). It can also make the whole set from one colour or from the cover,
+  or import a `config.json`. Loading a song folder reads its `config.json`.
 - `artwork.bundle`: written from scratch (a Sprite and a 512 x 512 ETC1 Texture2D, byte for byte like the
   site's) from the project's cover, cropped to a square. Without a cover, the cover shows the title and artist.
 
