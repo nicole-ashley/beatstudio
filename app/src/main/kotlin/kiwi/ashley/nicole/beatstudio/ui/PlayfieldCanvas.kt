@@ -452,7 +452,7 @@ fun PlayfieldCanvas(
         drawLine(Palette.hitLine, Offset(0f, hitY), Offset(size.width, hitY), 3f)
 
         // Notes, far ones first so near ones draw on top.
-        val tileW = laneW * 0.84f
+        val tileW = laneW * 0.8f
         val tileH = laneW * 0.55f
         // Taps are tall like the game's, but shrink (down to tileH) when another note in the lane is close.
         val tallH = laneW * 0.95f
@@ -480,7 +480,8 @@ fun PlayfieldCanvas(
             if (bottom > top) drawRect(Palette.accent.copy(alpha = 0.12f), Offset(0f, top), Size(size.width, bottom - top))
             drawLine(Palette.accent, Offset(0f, y), Offset(size.width, y), 4f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(18f, 12f)))
         }
-        val laneNotes = (visible + previewNotes + edited).filter { it !in hidden }.groupBy { it.lane }
+        // Every note of the chart, not only those on screen, so a tap keeps its height as notes scroll in and out.
+        val laneNotes = (playfield.chart.notes + previewNotes + edited).filter { it !in hidden }.groupBy { it.lane }
         fun tapHeight(tap: Note.Tap): Float {
             val y = yOf(tap.beat)
             var room = Float.MAX_VALUE
