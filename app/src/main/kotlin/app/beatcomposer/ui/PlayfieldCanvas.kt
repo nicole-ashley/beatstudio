@@ -510,12 +510,12 @@ fun PlayfieldCanvas(
                 is Note.Hold -> drawRail(
                     Note.Rail(listOf(note.start, NotePoint(note.endBeat, note.lane)), note.lane, note.swipe),
                     ::laneX, ::yOf, laneW, tileW, tileH, if (keepPassed) Double.NEGATIVE_INFINITY else beatNow, hitY,
-                    heldAccuracy(session, index), session != null && acceptInput, holdHead = true,
+                    heldAccuracy(session, index), playing = session != null && acceptInput, holdHead = true,
                 )
                 // Passed notes kept (editor, record), rails are drawn whole (never clipped at the hit line).
                 is Note.Rail -> drawRail(
                     note, ::laneX, ::yOf, laneW, tileW, tileH, if (keepPassed) Double.NEGATIVE_INFINITY else beatNow, hitY,
-                    heldAccuracy(session, index), session != null && acceptInput,
+                    heldAccuracy(session, index), playing = session != null && acceptInput,
                 )
             }
         }
