@@ -15,9 +15,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
@@ -31,113 +31,94 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import kiwi.ashley.nicole.beatstudio.export.AudioSource
+import androidx.compose.ui.window.DialogProperties
 import kiwi.ashley.nicole.beatstudio.export.ExportViewModel
 import kiwi.ashley.nicole.beatstudio.export.GameApp
 
 @Composable
-fun ExportScreen(vm: ExportViewModel, onBack: () -> Unit) {
+fun ExportScreen(vm: ExportViewModel, onBack: () -> Unit, onEditProject: () -> Unit) {
     val input = vm.input ?: return
     BackHandler { onBack() }
-    val pickAudio = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::pickAudioFile) }
     val pickSongs = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let(vm::pickSongsFolder) }
-    val saveWem = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri -> uri?.let(vm::saveWem) }
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
             Text("Export to Beatstar", style = MaterialTheme.typography.titleMedium)
         }
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+            // Title, artist, id, cover, difficulty and Deluxe belong to the project: set them in Project settings.
+            SongPreviewCard(
+                title = vm.title,
+                artist = vm.artist,
+                difficulty = vm.difficulty,
+                deluxe = vm.deluxe,
+                cover = vm.picture,
+                colours = input.colours,
+                facts = "${input.chart.notes.size} notes · ${input.chart.sections.size} stages · ${formatNumber(input.bpm)} BPM · id ${vm.idText}",
+            )
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(
-                "Writes a mod song folder (info.json, chart.bundle, audio.bundle, artwork.bundle) for the Beatstar and " +
-                    "Beatclone mods, which both read /sdcard/beatstar/songs.",
-                style = MaterialTheme.typography.bodySmall,
-            )
-            Text(
-                "${input.chart.notes.size} notes, ${input.chart.sections.size} stages, ${formatNumber(input.bpm)} BPM" +
-                    if (input.offsetSeconds != 0.0) ", audio offset ${Math.round(input.offsetSeconds * 1000)} ms (notes move to match)" else "",
-                style = MaterialTheme.typography.bodyMedium,
-            )
-
-            // Title, artist, id, cover, difficulty and Deluxe belong to the project: set them in Project settings.
-            Text("1. Song", style = MaterialTheme.typography.titleMedium)
-            Text(
-                (vm.title.ifBlank { "No title" }) + (vm.artist.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""),
-                style = MaterialTheme.typography.bodyLarge,
-            )
-            Text(
-                "Song id ${vm.idText} · ${vm.difficulty.name}" + (if (vm.deluxe) ", Deluxe" else "") +
-                    " · " + (if (vm.picture != null) "with its cover" else "no cover (the title and artist are drawn instead)"),
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            Text(
-                if (vm.title.isBlank()) "Give the song a title in the editor's Project settings first."
-                else "Change these in the editor's Project settings. Export again with the same id to update the song in the game.",
-                style = MaterialTheme.typography.bodySmall,
-                color = if (vm.title.isBlank()) Palette.miss else androidx.compose.ui.graphics.Color.Unspecified,
-            )
+            if (vm.title.isBlank()) {
+                Text("Give the song a title in Project settings first.", style = MaterialTheme.typography.bodySmall, color = Palette.miss)
+            }
+            TextButton(onClick = onEditProject, modifier = Modifier.align(Alignment.End)) { Text("Edit in Project settings") }
+            // Android only lets the app write there once the folder has been picked; the app remembers it.
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = vm.useDefaultTimelines, onCheckedChange = { vm.useDefaultTimelines = it })
-                Text("Use the default speeds and perfect sizes of ${vm.difficulty.name} for each stage", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    vm.songsFolderName?.let { "Songs folder: $it" } ?: "Choose the beatstar/songs folder once to export.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (vm.songsFolderName == null) MaterialTheme.colorScheme.error else androidx.compose.ui.graphics.Color.Unspecified,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = { pickSongs.launch(null) }) { Text(if (vm.songsFolderName == null) "Choose" else "Change") }
             }
-            val chartDefaults = vm.chartDefaults
-            if (vm.useDefaultTimelines) {
-                val note = when {
-                    chartDefaults == null -> "The chart's own speeds and perfect sizes will be replaced."
-                    chartDefaults != vm.difficulty ->
-                        "The chart uses the ${chartDefaults.name} defaults; they will be replaced by the ${vm.difficulty.name} ones."
-                    else -> null
-                }
-                note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+            if (input.musicUri == null) {
+                Text("Load the music in the player first.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             }
-
-            Text("2. Audio", style = MaterialTheme.typography.titleMedium)
-            AudioOption(vm, AudioSource.Music, "The music in the player" + (input.musicName?.let { " ($it)" } ?: " (none loaded)"))
-            AudioOption(vm, AudioSource.WemFile, "A .wem file made with Wwise")
-            AudioOption(vm, AudioSource.AudioBundle, "The audio.bundle of another song")
-            if (vm.audioSource != AudioSource.Music) {
-                OutlinedButton(onClick = { pickAudio.launch(arrayOf("*/*")) }) {
-                    Text(vm.audioFileName ?: if (vm.audioSource == AudioSource.WemFile) "Choose a .wem" else "Choose an audio.bundle")
-                }
-            }
-            Text(
-                "Beatstar audio (an audio.bundle or a Wwise Vorbis .wem) is reused as it is. Other music (MP3, OGG...) " +
-                    "is written as a PCM .wem: this is a test, the game may refuse it or play no sound.",
-                style = MaterialTheme.typography.bodySmall,
-            )
-            TextButton(onClick = { saveWem.launch(vm.wemName) }, enabled = !vm.busy) { Text("Save the .wem only") }
-
-            Text("3. Songs folder", style = MaterialTheme.typography.titleMedium)
-            OutlinedButton(onClick = { pickSongs.launch(null) }) { Text(vm.songsFolderName ?: "Choose beatstar/songs") }
-            Text("Pick the folder beatstar/songs on the phone's storage. The app remembers it.", style = MaterialTheme.typography.bodySmall)
-
-            Text("4. Game (for Export & play)", style = MaterialTheme.typography.titleMedium)
-            var choosingGame by remember { mutableStateOf(false) }
-            OutlinedButton(onClick = { choosingGame = true }) { Text(vm.game?.label ?: "Choose the game app") }
-            Text(
-                "Export & play writes the song, then opens this app. If the game was already open, tap " +
-                    "Support in its menu to reload the songs.",
-                style = MaterialTheme.typography.bodySmall,
-            )
-            if (choosingGame) GameDialog(vm, onDismiss = { choosingGame = false })
 
             vm.error?.let { Text(it, color = Palette.miss) }
-            vm.status?.let { Text(it, color = if (vm.busy) Palette.great else Palette.perfectPlus) }
+            if (!vm.busy) vm.status?.let { Text(it, color = Palette.perfectPlus) }
             vm.warnings.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
 
             Button(onClick = vm::export, enabled = vm.canExport, modifier = Modifier.fillMaxWidth()) {
                 Text(if (vm.busy) "Exporting..." else "Export")
             }
-            OutlinedButton(onClick = vm::exportAndPlay, enabled = vm.canExportAndPlay, modifier = Modifier.fillMaxWidth()) {
-                Text("Export & play" + (vm.game?.let { " in ${it.label}" } ?: ""))
+            var choosingGame by remember { mutableStateOf(false) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(onClick = vm::exportAndPlay, enabled = vm.canExportAndPlay, modifier = Modifier.weight(1f)) {
+                    Text("Export & play" + (vm.game?.let { " in ${it.label}" } ?: ""))
+                }
+                OutlinedButton(onClick = { choosingGame = true }) { Text(if (vm.game == null) "Choose game" else "Change game") }
             }
+            Text(
+                "If the game was already open, tap Support in its menu to reload the songs.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            if (choosingGame) GameDialog(vm, onDismiss = { choosingGame = false })
+            if (vm.busy) ExportProgressDialog(vm)
+        }
 
         }
     }
+}
+
+/** While the export runs: how far it is. It cannot be dismissed. */
+@Composable
+private fun ExportProgressDialog(vm: ExportViewModel) {
+    AlertDialog(
+        onDismissRequest = {},
+        properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
+        title = { Text("Exporting") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                LinearProgressIndicator(progress = { vm.progress }, modifier = Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = {},
+    )
 }
 
 /** Picks the game app: apps named like Beatstar first, or any app when it is not found. */
@@ -167,14 +148,6 @@ private fun GameDialog(vm: ExportViewModel, onDismiss: () -> Unit) {
             if (!showAll) TextButton(onClick = { showAll = true }) { Text("Show all apps") }
         },
     )
-}
-
-@Composable
-private fun AudioOption(vm: ExportViewModel, source: AudioSource, label: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        RadioButton(selected = vm.audioSource == source, onClick = { vm.audioSource = source })
-        Text(label, style = MaterialTheme.typography.bodyMedium)
-    }
 }
 
 private fun formatNumber(v: Double) = if (v % 1.0 == 0.0) v.toLong().toString() else "%.2f".format(v)

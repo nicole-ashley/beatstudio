@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.changedToUp
@@ -53,6 +54,7 @@ import kiwi.ashley.nicole.beatstudio.core.play.PlaySession
 import kiwi.ashley.nicole.beatstudio.core.play.Playfield
 import kiwi.ashley.nicole.beatstudio.core.play.classifySwipe
 import kiwi.ashley.nicole.beatstudio.core.audio.Waveform
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.sqrt
@@ -452,6 +454,8 @@ fun PlayfieldCanvas(
         // Notes, far ones first so near ones draw on top.
         val tileW = laneW * 0.84f
         val tileH = laneW * 0.55f
+        // Taps are tall like the game's, but shrink (down to tileH) when another note in the lane is close.
+        val tallH = laneW * 0.95f
         val visible = playfield.visibleNotes(songSeconds, behindSeconds = behind, aheadUnits = ahead)
         val hidden = editor?.hidden.orEmpty()
         val edited = editor?.previews.orEmpty()
@@ -476,6 +480,21 @@ fun PlayfieldCanvas(
             if (bottom > top) drawRect(Palette.accent.copy(alpha = 0.12f), Offset(0f, top), Size(size.width, bottom - top))
             drawLine(Palette.accent, Offset(0f, y), Offset(size.width, y), 4f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(18f, 12f)))
         }
+        val laneNotes = (visible + previewNotes + edited).filter { it !in hidden }.groupBy { it.lane }
+        fun tapHeight(tap: Note.Tap): Float {
+            val y = yOf(tap.beat)
+            var room = Float.MAX_VALUE
+            for (o in laneNotes[tap.lane].orEmpty()) {
+                if (o === tap) continue
+                room = minOf(
+                    room,
+                    if (o is Note.Tap) abs(yOf(o.beat) - y)
+                    // A hold or rail reaches a little below its head: leave that room too.
+                    else 2 * (minOf(abs(yOf(o.startBeat) - y), abs(yOf(o.endBeat) - y)) - tileH * 0.45f),
+                )
+            }
+            return (room - laneW * 0.08f).coerceIn(tileH, tallH)
+        }
         for (note in visible.asReversed() + previewNotes + edited) {
             if (note in hidden) continue
             val index = session?.noteIndex(note) ?: -1
@@ -483,14 +502,18 @@ fun PlayfieldCanvas(
             if (acceptInput && done) continue
             if (!acceptInput && !keepPassed && songSeconds > playfield.timing.secondsAt(note.endBeat) + 0.05) continue
             when (note) {
-                is Note.Tap -> drawTile(laneX(note.lane.toDouble()), yOf(note.beat), tileW, tileH, note.swipe)
+                is Note.Tap -> drawTile(laneX(note.lane.toDouble()), yOf(note.beat), tileW, tapHeight(note), note.swipe, tileH)
                 // A hold looks like a rail that stays in one lane.
                 is Note.Hold -> drawRail(
                     Note.Rail(listOf(note.start, NotePoint(note.endBeat, note.lane)), note.lane, note.swipe),
                     ::laneX, ::yOf, laneW, tileW, tileH, if (keepPassed) Double.NEGATIVE_INFINITY else beatNow, hitY,
+                    heldAccuracy(session, index), playing = session != null && acceptInput, holdHead = true,
                 )
                 // Passed notes kept (editor, record), rails are drawn whole (never clipped at the hit line).
-                is Note.Rail -> drawRail(note, ::laneX, ::yOf, laneW, tileW, tileH, if (keepPassed) Double.NEGATIVE_INFINITY else beatNow, hitY)
+                is Note.Rail -> drawRail(
+                    note, ::laneX, ::yOf, laneW, tileW, tileH, if (keepPassed) Double.NEGATIVE_INFINITY else beatNow, hitY,
+                    heldAccuracy(session, index), playing = session != null && acceptInput,
+                )
             }
         }
 
@@ -636,51 +659,155 @@ private fun DrawScope.drawHandle(center: Offset, radius: Float, filled: Boolean)
     drawCircle(Color.White, radius * 0.35f, center)
 }
 
-/** A note tile: a bright white pad with a violet glow, a tap mark or a swipe arrow in the middle. */
-private fun DrawScope.drawTile(cx: Float, cy: Float, w: Float, h: Float, swipe: Swipe?) {
+/**
+ * A note tile as the game draws it: a dark pad with a light bevelled edge, and in the middle a white
+ * line (or a swipe arrow) glowing in the note colour. [base] is the normal tile height: the line and
+ * the arrow keep their size when the tile is taller.
+ */
+private fun DrawScope.drawTile(cx: Float, cy: Float, w: Float, h: Float, swipe: Swipe?, base: Float = h) {
     val topLeft = Offset(cx - w / 2, cy - h / 2)
-    val corner = h * 0.28f
-    // Glow: a few widening, fading outlines.
-    for (i in 1..3) {
-        val pad = h * 0.07f * i
-        drawRoundRect(
-            Palette.tileGlow.copy(alpha = 0.22f / i), Offset(topLeft.x - pad, topLeft.y - pad), Size(w + pad * 2, h + pad * 2),
-            CornerRadius(corner + pad),
-        )
-    }
-    // Body: white at the top shading to lavender at the bottom, with a shine across the top half.
+    val corner = base * 0.16f
+    // A soft shadow under the tile, then the bevelled edge and the dark body.
+    drawRoundRect(Color.Black.copy(alpha = 0.35f), Offset(topLeft.x, topLeft.y + base * 0.05f), Size(w, h), CornerRadius(corner))
     drawRoundRect(
-        Brush.verticalGradient(listOf(Palette.tile, Palette.tileShade), startY = topLeft.y, endY = topLeft.y + h),
+        Brush.verticalGradient(listOf(Color(0xFF8A96A0), Color(0xFF3C464E)), startY = topLeft.y, endY = topLeft.y + h),
         topLeft, Size(w, h), CornerRadius(corner),
     )
+    val inset = maxOf(2f, base * 0.05f)
     drawRoundRect(
-        Color.White.copy(alpha = 0.55f), Offset(topLeft.x + w * 0.06f, topLeft.y + h * 0.08f), Size(w * 0.88f, h * 0.32f),
-        CornerRadius(h * 0.16f),
+        Brush.verticalGradient(listOf(Color(0xFF232E31), Color(0xFF151C1E)), startY = topLeft.y, endY = topLeft.y + h),
+        Offset(topLeft.x + inset, topLeft.y + inset), Size(w - inset * 2, h - inset * 2.4f), CornerRadius(corner * 0.8f),
     )
-    drawRoundRect(Palette.tileEdge, topLeft, Size(w, h), CornerRadius(corner), style = Stroke(width = 2f))
-    if (swipe == null) {
-        drawLine(Palette.tileMark, Offset(cx - w * 0.22f, cy), Offset(cx + w * 0.22f, cy), h * 0.14f, StrokeCap.Round)
-    } else {
-        drawArrow(Offset(cx, cy), h * 0.36f, swipe, Palette.tileMark)
+    if (swipe == null) drawNoteLine(Offset(cx, cy), w * 0.3f, base, Color.White, Palette.tileGlow)
+    else drawArrow(Offset(cx, cy), base * 0.34f, swipe, Color.White, glow = Palette.tileGlow)
+}
+
+/**
+ * The soft glow of a note's white line: a few wider, fading strokes of [path] in [colour], kept close
+ * to the line as in the game. One path per note, so the glow does not pile up where strokes meet.
+ */
+private fun DrawScope.drawGlow(path: Path, thick: Float, base: Float, colour: Color) {
+    for (i in 4 downTo 1) {
+        drawPath(path, colour.copy(alpha = 0.17f), style = Stroke(thick + base * 0.04f * i, cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
 }
 
-private fun DrawScope.drawArrow(center: Offset, half: Float, swipe: Swipe, color: Color = Palette.swipe) {
+/** The glowing white line across a tap tile, or at the head of a hold. */
+private fun DrawScope.drawNoteLine(c: Offset, half: Float, base: Float, color: Color, glow: Color?) {
+    val thick = base * 0.1f
+    if (glow != null) drawGlow(Path().apply { moveTo(c.x - half, c.y); lineTo(c.x + half, c.y) }, thick, base, glow)
+    drawLine(color, Offset(c.x - half, c.y), Offset(c.x + half, c.y), thick, StrokeCap.Round)
+}
+
+/**
+ * A swipe arrow as the game draws it: a thick shaft ending in the corner of a right-angled head whose
+ * arms are about half the arrow's length, with rounded ends and corners. [half] is half its length.
+ */
+private fun DrawScope.drawArrow(center: Offset, half: Float, swipe: Swipe, color: Color = Palette.swipe, widthScale: Float = 1f, glow: Color? = null) {
     val len = sqrt((swipe.dx * swipe.dx + swipe.dy * swipe.dy).toFloat())
     val ux = swipe.dx / len
     val uy = swipe.dy / len
-    val tip = Offset(center.x + ux * half, center.y + uy * half)
-    val tail = Offset(center.x - ux * half, center.y - uy * half)
-    val stroke = half * 0.32f
-    drawLine(color, tail, tip, stroke, StrokeCap.Round)
-    // Arrow head: two lines at ±135° from the direction.
-    val head = half * 0.65f
+    val stroke = half * 0.36f * widthScale
+    // Round caps and joins reach half a stroke past the path: pull both ends in so the arrow stays centred.
+    val reach = half - stroke / 2
+    val tip = Offset(center.x + ux * reach, center.y + uy * reach)
+    val tail = Offset(center.x - ux * reach, center.y - uy * reach)
+    // Arrow head: two arms at ±135° from the direction.
+    val arm = half * 0.95f
     val c = -0.7071f
     val s = 0.7071f
-    val left = Offset(tip.x + (ux * c - uy * s) * head, tip.y + (ux * s + uy * c) * head)
-    val right = Offset(tip.x + (ux * c + uy * s) * head, tip.y + (-ux * s + uy * c) * head)
-    drawLine(color, tip, left, stroke, StrokeCap.Round)
-    drawLine(color, tip, right, stroke, StrokeCap.Round)
+    val left = Offset(tip.x + (ux * c - uy * s) * arm, tip.y + (ux * s + uy * c) * arm)
+    val right = Offset(tip.x + (ux * c + uy * s) * arm, tip.y + (-ux * s + uy * c) * arm)
+    // One path with round ends and corners, so the glow (stroked from the same path) lines up with it.
+    val arrow = Path().apply {
+        moveTo(tail.x, tail.y); lineTo(tip.x, tip.y)
+        moveTo(left.x, left.y); lineTo(tip.x, tip.y); lineTo(right.x, right.y)
+    }
+    if (glow != null) drawGlow(arrow, stroke, half * 2.6f, glow)
+    drawPath(arrow, color, style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+}
+
+/** [points] without points closer than half a pixel to the one before. */
+private fun distinct(points: List<Offset>): List<Offset> =
+    points.fold(mutableListOf()) { out, p -> if (out.isEmpty() || (p - out.last()).getDistance() > 0.5f) out += p; out }
+
+/**
+ * A path through [points] whose corners are rounded with the radius that [radius] gives for each
+ * point's index (shortened where the segments are short). Open paths keep their end points.
+ */
+private fun roundedPath(points: List<Offset>, closed: Boolean, radius: (Int) -> Float): Path {
+    val n = points.size
+    val path = Path()
+    if (n < 2) return path
+    fun corner(i: Int): Pair<Offset, Offset> {
+        val p = points[i]; val a = points[(i - 1 + n) % n]; val c = points[(i + 1) % n]
+        val inLen = (p - a).getDistance(); val outLen = (c - p).getDistance()
+        val r = minOf(radius(i), inLen / 2, outLen / 2)
+        return (p + (a - p) * (r / inLen)) to (p + (c - p) * (r / outLen))
+    }
+    if (closed) {
+        val (start, _) = corner(0)
+        path.moveTo(start.x, start.y)
+        for (i in 0 until n) {
+            val (from, to) = corner(i)
+            path.lineTo(from.x, from.y)
+            path.quadraticTo(points[i].x, points[i].y, to.x, to.y)
+        }
+        path.close()
+    } else {
+        path.moveTo(points[0].x, points[0].y)
+        for (i in 1 until n - 1) {
+            val (from, to) = corner(i)
+            path.lineTo(from.x, from.y)
+            path.quadraticTo(points[i].x, points[i].y, to.x, to.y)
+        }
+        path.lineTo(points.last().x, points.last().y)
+    }
+    return path
+}
+
+/**
+ * The outline of a band [half] wide on each side of the polyline [points] (bottom to top), so it keeps
+ * the same width along slanted parts, as a rail does in the game. Its ends are cut square.
+ */
+private fun band(points: List<Offset>, half: Float, bendRadius: Float, endRadius: Float): Path {
+    val n = points.size
+    if (n < 2) return Path()
+    fun dir(i: Int): Offset { val d = points[i + 1] - points[i]; return d / d.getDistance() }
+    val left = ArrayList<Offset>(n)
+    val right = ArrayList<Offset>(n)
+    // Which side each bend turns towards: its inside corner stays sharp, as in the game.
+    val turn = FloatArray(n)
+    for (i in 0 until n) {
+        val dIn = dir(maxOf(i - 1, 0)); val dOut = dir(minOf(i, n - 2))
+        turn[i] = dIn.x * dOut.y - dIn.y * dOut.x
+        val nIn = Offset(-dIn.y, dIn.x); val nOut = Offset(-dOut.y, dOut.x)
+        val sum = nIn + nOut
+        val m = if (sum.getDistance() < 1e-3f) nOut else sum / sum.getDistance()
+        // Miter: as far out as needed to keep [half] from both segments, within reason.
+        val len = (half / maxOf(m.x * nIn.x + m.y * nIn.y, 0.35f))
+        left += points[i] + m * len
+        right += points[i] - m * len
+    }
+    val outline = left + right.asReversed()
+    val ends = setOf(0, n - 1, n, 2 * n - 1)
+    return roundedPath(outline, closed = true) {
+        // Outline index to centre point and side: left side first, then the right side backwards.
+        val inside = if (it < n) turn[it] > 0.01f else turn[2 * n - 1 - it] < -0.01f
+        when {
+            it in ends -> endRadius
+            inside -> 0f
+            else -> bendRadius
+        }
+    }
+}
+
+/** The accuracy colour of a hold or rail's press while it is held (Perfect+, Perfect or Great), else null. */
+private fun heldAccuracy(session: PlaySession?, index: Int): Color? = when (if (index >= 0) session?.heldJudgement(index) else null) {
+    Judgement.PerfectPlus -> Palette.perfectPlus
+    Judgement.Perfect -> Palette.perfect
+    Judgement.Great -> Palette.great
+    else -> null
 }
 
 private fun DrawScope.drawRail(
@@ -692,29 +819,72 @@ private fun DrawScope.drawRail(
     tileH: Float,
     beatNow: Double,
     hitY: Float,
+    // While playing: the accuracy colour of the press when the rail is held, else null.
+    heldColour: Color? = null,
+    // A hold (a rail that stays in its lane) starts with a line across instead of a dot.
+    holdHead: Boolean = false,
+    // True while playing (a rail only turns white when it is held); false: it turns white at the hit line.
+    playing: Boolean = false,
 ) {
-    val path = Path()
     // Once the rail reaches the hit line, start drawing from the current position on the line.
     val started = beatNow > note.startBeat
-    if (started) path.moveTo(laneX(note.laneAt(beatNow)), hitY) else path.moveTo(laneX(note.points[0].lane.toDouble()), yOf(note.points[0].beat))
-    for (p in note.points) {
-        if (started && p.beat <= beatNow) continue
-        path.lineTo(laneX(p.lane.toDouble()), yOf(p.beat))
-    }
-    // A glowing ribbon: a wide cyan halo, a soft white body and a bright core.
-    fun stroke(width: Float) = Stroke(width = width, cap = StrokeCap.Round, join = StrokeJoin.Round)
-    drawPath(path, Palette.railGlow.copy(alpha = 0.18f), style = stroke(laneW * 0.62f))
-    drawPath(path, Palette.railGlow.copy(alpha = 0.35f), style = stroke(laneW * 0.46f))
-    drawPath(path, Palette.rail.copy(alpha = 0.85f), style = stroke(laneW * 0.34f))
-    drawPath(path, Palette.railCore, style = stroke(laneW * 0.08f))
+    // As in the game: a long dark tile with a light bevelled edge along the rail, a white line
+    // glowing in the note colour down its middle and a glowing dot at the head. Once pressed it
+    // turns white, with a black line and dot.
     val head = if (started) Offset(laneX(note.laneAt(beatNow)), hitY) else Offset(laneX(note.lane.toDouble()), yOf(note.startBeat))
-    if (started) {
-        // Held: a burst of light where the rail meets the hit line.
-        val r = laneW * 0.32f
-        drawCircle(Brush.radialGradient(listOf(Color.White, Palette.railGlow.copy(alpha = 0.6f), Color.Transparent), head, r), r, head)
+    val tail = Offset(laneX(note.points.last().lane.toDouble()), yOf(note.endBeat))
+    val pressed = if (playing) heldColour != null else started
+    // The rail's centre line: straight between its points, as in the game, with small rounded bends.
+    val centre = distinct(
+        buildList {
+            add(head)
+            for (p in note.points) {
+                if (started && p.beat <= beatNow) continue
+                if (p.beat == note.startBeat) continue
+                add(Offset(laneX(p.lane.toDouble()), yOf(p.beat)))
+            }
+        },
+    )
+    // The tile, bottom to top: a little below the head (towards the hit line), along the rail, and
+    // past the tail (further when a swipe arrow sits at the top). It keeps the tile's width throughout.
+    val tailRoom = if (note.swipe != null) tileH * 0.8f else tileH * 0.3f
+    fun outline(below: Float, above: Float) =
+        distinct(listOf(Offset(head.x, head.y + below)) + centre + Offset(tail.x, tail.y - above))
+    val inset = maxOf(2f, tileH * 0.05f)
+    val corner = tileH * 0.16f
+    val bend = tileW * 0.22f
+    val glow = Palette.tileGlow
+    // Held: the lane lights up in the accuracy colour of the press, under the rail and below the hit line.
+    heldColour?.let { c ->
+        drawRect(Brush.verticalGradient(listOf(c, c.copy(alpha = 0.6f)), startY = hitY, endY = size.height), Offset(head.x - laneW / 2, hitY), Size(laneW, size.height - hitY))
+        drawPath(band(outline(tileH * 0.45f + inset * 3, tailRoom + inset * 3), tileW / 2 + inset * 3, bend, corner), c)
     }
-    drawCircle(Palette.tileMark, radius = laneW * 0.06f, center = head)
-    note.swipe?.let { drawArrow(Offset(laneX(note.points.last().lane.toDouble()), yOf(note.endBeat)), tileH * 0.55f, it) }
-    // The head is a full-size tile, the same as a tap.
-    if (!started) drawTile(head.x, head.y, tileW, tileH, null)
+    val tile = outline(tileH * 0.45f, tailRoom)
+    translate(top = tileH * 0.05f) { drawPath(band(tile, tileW / 2, bend, corner), Color.Black.copy(alpha = 0.35f)) }
+    drawPath(band(tile, tileW / 2, bend, corner), if (pressed) Color(0xFFC9CED6) else Color(0xFF6A7680))
+    drawPath(band(outline(tileH * 0.45f - inset * 1.4f, tailRoom - inset), tileW / 2 - inset, bend, corner * 0.8f), if (pressed) Color.White else Color(0xFF1B2426))
+    // The line along the rail: as thick as a tap's line. Its head (a line across for a hold, a dot
+    // for a rail) is part of the same path, so the glow does not pile up where they meet.
+    val thick = tileH * 0.1f
+    val ink = if (pressed) Color.Black else Color.White
+    val centrePath = roundedPath(centre, closed = false) { bend * 0.6f }
+    val dot = tileH * 0.13f
+    if (!pressed) {
+        val glowPath = Path().apply {
+            addPath(centrePath)
+            if (holdHead) {
+                moveTo(head.x - tileW * 0.3f, head.y); lineTo(head.x + tileW * 0.3f, head.y)
+            } else {
+                val r = maxOf(dot - thick / 2, 0.5f)
+                addOval(androidx.compose.ui.geometry.Rect(head, r))
+            }
+        }
+        drawGlow(glowPath, thick, tileH, glow)
+    }
+    drawPath(centrePath, ink, style = Stroke(thick, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    if (holdHead) drawLine(ink, Offset(head.x - tileW * 0.3f, head.y), Offset(head.x + tileW * 0.3f, head.y), thick, StrokeCap.Round)
+    else drawCircle(ink, dot, head)
+    note.swipe?.let {
+        drawArrow(Offset(tail.x, tail.y - tileH * 0.4f), tileH * 0.34f, it, ink, glow = if (pressed) null else glow)
+    }
 }

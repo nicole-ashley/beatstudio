@@ -22,6 +22,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import kiwi.ashley.nicole.beatstudio.export.ExportViewModel
 import kiwi.ashley.nicole.beatstudio.player.PlayerViewModel
 import kiwi.ashley.nicole.beatstudio.ui.BeatstudioTheme
+import kiwi.ashley.nicole.beatstudio.ui.ColourEditorScreen
+import kiwi.ashley.nicole.beatstudio.ui.EditorSettingsScreen
 import kiwi.ashley.nicole.beatstudio.ui.ExportScreen
 import kiwi.ashley.nicole.beatstudio.ui.HistoryScreen
 import kiwi.ashley.nicole.beatstudio.ui.LoadScreen
@@ -30,19 +32,21 @@ import kiwi.ashley.nicole.beatstudio.ui.Palette
 import kiwi.ashley.nicole.beatstudio.ui.PlayerScreen
 import kiwi.ashley.nicole.beatstudio.ui.ProjectScreen
 import kiwi.ashley.nicole.beatstudio.ui.TempoScreen
+import kiwi.ashley.nicole.beatstudio.ui.BeatstudioTheme
 
 /** The app's pages, in the order of the guided flow. */
-private enum class Page { Choose, Music, Preparing, Tempo, Editor, Project, History, Export }
+private enum class Page { Choose, Music, Preparing, Tempo, Editor, Project, History, Colours, EditorSettings, Export }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            BeatstudioTheme {
+            val vm: PlayerViewModel = viewModel()
+            // The app's palette follows the open project's colours.
+            BeatstudioTheme(vm.songColours) {
                 Surface(Modifier.fillMaxSize().background(Palette.backdrop), color = Color.Transparent, contentColor = Palette.onSurface) {
                     Box(Modifier.safeDrawingPadding()) {
-                        val vm: PlayerViewModel = viewModel()
                         val exportVm: ExportViewModel = viewModel()
                         var page by rememberSaveable { mutableStateOf(Page.Choose) }
                         // The tempo page was opened from the editor's settings (not the load flow).
@@ -90,7 +94,7 @@ class MainActivity : ComponentActivity() {
                         // After the app was killed, the view model is empty: start again.
                         val current = when {
                             page == Page.Export && exportVm.input == null -> Page.Choose
-                            (page == Page.Editor || page == Page.Tempo || page == Page.Project || page == Page.History) && vm.playfield == null -> Page.Choose
+                            (page == Page.Editor || page == Page.Tempo || page == Page.Project || page == Page.History || page == Page.Colours || page == Page.EditorSettings) && vm.playfield == null -> Page.Choose
                             (page == Page.Music || page == Page.Preparing) && vm.loaded == null -> Page.Choose
                             else -> page
                         }
@@ -137,6 +141,10 @@ class MainActivity : ComponentActivity() {
                                     if (vm.isPlaying) vm.pause()
                                     page = Page.Project
                                 },
+                                onOpenSettings = {
+                                    if (vm.isPlaying) vm.pause()
+                                    page = Page.EditorSettings
+                                },
                             )
                             Page.Project -> ProjectScreen(
                                 vm,
@@ -147,17 +155,23 @@ class MainActivity : ComponentActivity() {
                                     page = Page.Tempo
                                 },
                                 onOpenHistory = { page = Page.History },
+                                onOpenColours = { page = Page.Colours },
                             )
+                            Page.Colours -> ColourEditorScreen(vm, onBack = { page = Page.Project })
+                            Page.EditorSettings -> EditorSettingsScreen(vm, onBack = { page = Page.Editor })
                             Page.History -> HistoryScreen(
                                 vm,
                                 onBack = { page = Page.Project },
                                 onRestored = { page = Page.Editor },
                             )
-                            Page.Export -> ExportScreen(exportVm, onBack = {
-                                // The export's default-tables choice goes into the project.
-                                vm.updateFromExport(exportVm.useDefaultTimelines)
-                                openChart(backTo = Page.Choose)
-                            })
+                            Page.Export -> ExportScreen(
+                                exportVm,
+                                onBack = { openChart(backTo = Page.Choose) },
+                                onEditProject = {
+                                    openChart(backTo = Page.Choose)
+                                    if (page == Page.Editor) page = Page.Project
+                                },
+                            )
                         }
                     }
                 }
