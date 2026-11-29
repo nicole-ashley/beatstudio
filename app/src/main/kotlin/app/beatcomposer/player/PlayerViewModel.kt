@@ -54,6 +54,7 @@ import app.beatcomposer.core.play.Judgement
 import app.beatcomposer.core.model.Difficulty
 import app.beatcomposer.core.model.BeatstarChart
 import app.beatcomposer.core.export.SongDetails
+import app.beatcomposer.core.export.SongColours
 import app.beatcomposer.core.export.SongExport
 import app.beatcomposer.core.play.GameScore
 import app.beatcomposer.core.play.PlaySession
@@ -378,6 +379,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         loaded = chart
         songDifficulty = chart.difficulty ?: SongExport.defaultTimelinesOf(chart.chart) ?: Difficulty.Normal
         deluxe = chart.deluxe ?: SongExport.needsDeluxe(chart.chart)
+        songColours = chart.colours
         needsTempo = chart.needsTempo
         // Without a tempo, a placeholder lets the player (and the tempo page) open.
         bpmText = formatBpm(chart.bpm ?: PLACEHOLDER_BPM)
@@ -1219,7 +1221,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val chart = draft?.toChart(songBeats()) ?: l.chart
         return ExportInput(
             t.flatten(chart), t.bpm, t.offsetSeconds, l.title, l.artist, audioSourceUri, audioName, songDifficulty, deluxe,
-            songId = songId, artworkUri = artworkUri, useDefaultTimelines = useDefaultTimelines,
+            songId = songId, artworkUri = artworkUri, useDefaultTimelines = useDefaultTimelines, colours = songColours,
         )
     }
 
@@ -1245,6 +1247,13 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** The song id of the last export, the export's default-tables choice, and the cover: kept in the project. */
     var songId by mutableStateOf<Int?>(null); private set
     var useDefaultTimelines by mutableStateOf<Boolean?>(null); private set
+    /** The song's colours (written as config.json by the export), or null for the game's defaults. */
+    var songColours by mutableStateOf<SongColours?>(null); private set
+
+    fun changeColours(colours: SongColours?) {
+        songColours = colours
+        saveProject()
+    }
     /** The cover picture: the project's copy, or a picture picked on the export page. */
     var artworkUri by mutableStateOf<Uri?>(null); private set
 
@@ -1328,6 +1337,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 tempoChanges = s.tempoChanges,
                 difficulty = s.difficulty,
                 deluxe = s.deluxe,
+                colours = s.colours,
             ),
         )
         needsTempo = !s.tempoConfirmed
@@ -1531,6 +1541,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             artwork = projectArtwork,
             songId = songId,
             useDefaultTimelines = useDefaultTimelines,
+            colours = songColours,
             editor = editorState(),
         )
     }

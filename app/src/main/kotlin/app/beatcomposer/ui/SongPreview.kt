@@ -35,10 +35,20 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
+import app.beatcomposer.core.export.SongColours
 import app.beatcomposer.core.model.Difficulty
 
 /** The background colour until the project has its own (see the colour settings). */
 val DEFAULT_SONG_COLOUR = Color(0xFFC62032)
+
+/** The song's menu gradient (centre to edge), as the song select shows it behind the cover. */
+fun songBackground(colours: SongColours?): Brush {
+    val stops = colours?.gradient?.sortedBy { it.time }?.map { it.time.toFloat() to Color(0xFF000000.toInt() or it.colour) }
+    if (stops == null || stops.size < 2) {
+        return Brush.radialGradient(listOf(lerp(DEFAULT_SONG_COLOUR, Color.White, 0.18f), DEFAULT_SONG_COLOUR, lerp(DEFAULT_SONG_COLOUR, Color.Black, 0.35f)))
+    }
+    return Brush.radialGradient(*stops.toTypedArray())
+}
 
 /** How the game's song select draws each difficulty's badge: colour, text colour and icon. */
 private class DifficultyLook(val badge: Color, val text: Color, val icon: ImageVector?)
@@ -58,7 +68,7 @@ private val GOLD = listOf(Color(0xFFFFF1B8), Color(0xFFE8B64A), Color(0xFFB8801E
 /**
  * The song as the game's song select shows it, edge to edge: title, artist, the round cover with the
  * difficulty badge on its rim (the game's ring of ticks only shows while the music plays), the gold Deluxe frame, and a line
- * of chart facts underneath. [colour] is the song's background colour.
+ * of chart facts underneath, on the song's background gradient ([colours], or the default red).
  */
 @Composable
 fun SongPreviewCard(
@@ -69,11 +79,10 @@ fun SongPreviewCard(
     cover: Uri?,
     facts: String,
     modifier: Modifier = Modifier,
-    colour: Color = DEFAULT_SONG_COLOUR,
+    colours: SongColours? = null,
 ) {
-    val centre = lerp(colour, Color.White, 0.18f)
-    val edge = lerp(colour, Color.Black, 0.35f)
-    Box(modifier.fillMaxWidth().background(Brush.radialGradient(listOf(centre, colour, edge)))) {
+    val background = songBackground(colours)
+    Box(modifier.fillMaxWidth().background(background)) {
         // Faint circles spreading out from the cover, as behind the game's song select.
         Canvas(Modifier.matchParentSize()) {
             val c = Offset(size.width / 2, size.height * 0.55f)

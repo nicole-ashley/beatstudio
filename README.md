@@ -310,6 +310,10 @@ project (set them in **Project settings**); the export page only shows them. The
   `.wem`. That plays in the game on Android, sometimes with a little crackling, but is not yet
   confirmed on iOS, and the export page says so. ADPCM and Opus `.wem` files we wrote ourselves did
   not play, so the app does not write them (it can still load them).
+- `config.json`, when the project has colours (Project settings > Colours): the song's colours in the
+  `SongTemplate` format of the community config editor (`BaseColor`, `DarkColor`, `ColorGradient` for the
+  menus, `ColorGradientInGame`, `StreakConfig`...). A colour picked in the app makes the whole set; a
+  `config.json` from the editor can be imported as it is. Loading a song folder reads its `config.json`.
 - `artwork.bundle`: written from scratch (a Sprite and a 512 x 512 ETC1 Texture2D, byte for byte like the
   site's) from the project's cover, cropped to a square. Without a cover, the cover shows the title and artist.
 

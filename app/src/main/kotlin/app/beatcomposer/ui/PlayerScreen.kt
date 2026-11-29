@@ -942,6 +942,7 @@ private fun ProjectSection(vm: PlayerViewModel) {
             Text(if (vm.audioName == null) "Choose" else "Change")
         }
     }
+    ColourSettings(vm)
     vm.projectError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Palette.miss) }
 }
 

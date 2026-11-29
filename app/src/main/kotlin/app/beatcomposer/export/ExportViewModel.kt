@@ -18,6 +18,7 @@ import app.beatcomposer.core.audio.WemAudio
 import app.beatcomposer.core.audio.WwiseBank
 import app.beatcomposer.core.export.ArtworkBundle
 import app.beatcomposer.core.export.SongDetails
+import app.beatcomposer.core.export.SongColours
 import app.beatcomposer.core.export.SongExport
 import app.beatcomposer.core.model.BeatstarChart
 import app.beatcomposer.core.model.Difficulty
@@ -44,6 +45,7 @@ data class ExportInput(
     val songId: Int? = null,
     val artworkUri: Uri? = null,
     val useDefaultTimelines: Boolean? = null,
+    val colours: SongColours? = null,
 )
 
 /** An installed app that "Export & play" can open: the modded Beatstar or Beatclone. */
@@ -219,7 +221,7 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
                     progress = 0.9f
                     val artwork = artworkBundle(details)
                     val chart = if (useDefaultTimelines) SongExport.withDefaultTimelines(inp.chart, difficulty) else inp.chart
-                    val folder = SongExport.build(chart, inp.bpm, inp.offsetSeconds, details, audio, artwork, audioAligned = audioAligned)
+                    val folder = SongExport.build(chart, inp.bpm, inp.offsetSeconds, details, audio, artwork, audioAligned = audioAligned, colours = inp.colours)
                     val name = SongExport.folderName(details)
                     writeFolder(tree, name, folder.files)
                     progress = 1f

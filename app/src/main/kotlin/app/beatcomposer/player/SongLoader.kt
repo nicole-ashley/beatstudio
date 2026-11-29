@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.documentfile.provider.DocumentFile
+import app.beatcomposer.core.export.SongColours
 import app.beatcomposer.core.export.SongDetails
 import app.beatcomposer.core.model.Difficulty
 import app.beatcomposer.core.audio.SoundBank
@@ -48,6 +49,8 @@ data class LoadedChart(
     val maxScore: Int? = null,
     /** info.json `type` is `Promode` (Deluxe), or null when there is no info.json. */
     val deluxe: Boolean? = null,
+    /** The song folder's config.json colours, if any. */
+    val colours: SongColours? = null,
 ) {
     /** True when the tempo page must find the tempo or the offset first. */
     val needsTempo: Boolean get() = bpm == null || offsetSeconds == null
@@ -114,6 +117,8 @@ class SongLoader(private val context: Context) {
         val chartFile = dir.findFile("chart.bundle") ?: error("No chart.bundle in this folder")
         val info = dir.findFile("info.json")?.let { loadInfo(it.uri) }
         val loaded = loadChart(chartFile.uri)
+        // A config.json that cannot be read only loses the colours, not the song.
+        val colours = dir.findFile("config.json")?.let { f -> runCatching { SongColours.parseConfig(readBytes(f.uri).decodeToString()) }.getOrNull() }
         val bpm = info?.bpm
         val offset = info?.offset
         if (bpm != null && offset != null) {
@@ -128,6 +133,7 @@ class SongLoader(private val context: Context) {
                 title = info.title ?: loaded.title,
                 artist = info.artist ?: loaded.artist,
                 offsetBakedIn = false,
+                colours = colours,
             )
         }
         return loaded.copy(
@@ -141,6 +147,7 @@ class SongLoader(private val context: Context) {
             difficulty = info?.difficulty?.let(Difficulty::fromId),
             maxScore = info?.maxScore,
             deluxe = info?.type?.let { it == SongDetails.TYPE_DELUXE },
+            colours = colours,
         )
     }
 
