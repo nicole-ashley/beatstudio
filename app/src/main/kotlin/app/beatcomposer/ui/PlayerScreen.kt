@@ -718,7 +718,7 @@ private fun ProjectSettings(vm: PlayerViewModel, onOpenTempo: () -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(checked = vm.exportsDefaultTimelines, onCheckedChange = vm::changeUseDefaultTimelines)
             Text(
-                "Export with the default speeds and perfect sizes of ${vm.songDifficulty.name} for each stage",
+                "Use the default speeds and perfect sizes of ${vm.songDifficulty.name} for each stage",
                 style = MaterialTheme.typography.bodyMedium,
             )
         }
@@ -942,11 +942,6 @@ private fun ProjectSection(vm: PlayerViewModel) {
             Text(if (vm.audioName == null) "Choose" else "Change")
         }
     }
-    Text(
-        "Saved by itself in ${vm.projectsFolderName ?: "the projects folder"}/${vm.projectName ?: ""}, with the music and the cover. " +
-            "To write a .chart file, use Export > Chart.",
-        style = MaterialTheme.typography.bodySmall,
-    )
     vm.projectError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Palette.miss) }
 }
 
