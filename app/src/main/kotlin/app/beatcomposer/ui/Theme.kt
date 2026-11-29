@@ -127,17 +127,18 @@ data class ThemeColours(
         )
 
         /**
-         * The app's colours for a project: the backdrop from the in-game gradient (darkened so white
+         * The app's colours for a project: the backdrop from the menu gradient (darkened so white
          * text stays readable), surfaces from the main colour, accents from the main colour and the
          * stage marker edge, brightened so they stand out on the dark backdrop. Null: [DEFAULT].
          */
         fun fromSong(c: SongColours?): ThemeColours {
             if (c == null) return DEFAULT
             fun rgb(v: Int) = Color(0xFF000000.toInt() or v)
-            val game = c.gradientInGame.sortedBy { it.time }.map { rgb(it.colour) }
-            val top = game.firstOrNull() ?: rgb(c.base)
-            val mid = game.getOrNull(game.size / 2) ?: rgb(c.dark)
-            val bottom = game.lastOrNull() ?: rgb(c.dark)
+            // The song select's gradient, centre to edge (the game's play area does not use the song's colours).
+            val menu = c.gradient.sortedBy { it.time }.map { rgb(it.colour) }
+            val top = menu.getOrNull(menu.size / 2) ?: rgb(c.base)
+            val mid = menu.lastOrNull() ?: rgb(c.dark)
+            val bottom = menu.lastOrNull() ?: rgb(c.dark)
             val main = rgb(c.base)
             val accent = bright(main, 0.45f)
             val accentAlt = bright(rgb(c.checkpointOutline), 0.55f)

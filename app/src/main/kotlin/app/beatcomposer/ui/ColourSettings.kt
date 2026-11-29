@@ -21,6 +21,9 @@ import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import app.beatcomposer.core.export.ColourStop
 import app.beatcomposer.core.export.StreakColours
 import androidx.compose.foundation.background
@@ -167,8 +170,15 @@ fun ColourEditorScreen(vm: PlayerViewModel, onBack: () -> Unit) {
                         }
                     }
                 }
-                PlayAreaPreview(c, shownStreaks[previewLevel.coerceAtMost(levelCount - 1)])
-                GradientGroup("Background", c.gradientInGame, linear = true, onPick = { i, title -> // ColorGradientInGame
+                PlayAreaPreview(shownStreaks[previewLevel.coerceAtMost(levelCount - 1)])
+                // The game draws its own background and track while playing: where ColorGradientInGame
+                // shows is not known yet, so it is edited here without a preview.
+                Text(
+                    "In-game gradient: the game's play area at x1 does not show it; where it appears is not known yet.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                GradientGroup("In-game gradient", c.gradientInGame, linear = true, onPick = { i, title -> // ColorGradientInGame
                     picking = ColourPick("While playing $title", c.gradientInGame[i].colour, false) { v -> set(c.copy(gradientInGame = c.gradientInGame.withColour(i, v!!))) }
                 }, onCount = { set(c.copy(gradientInGame = c.gradientInGame.resized(it))) })
             }
@@ -244,55 +254,68 @@ private fun List<ColourStop>.resized(count: Int): List<ColourStop> {
     return colours.mapIndexed { i, c -> ColourStop(c, if (count == 1) 0.0 else i.toDouble() / (count - 1)) }
 }
 
-/** The gradient behind the notes while playing (the in-game gradient, top to bottom). */
-private fun gameBackground(colours: SongColours?): Brush {
-    val stops = colours?.gradientInGame?.sortedBy { it.time }?.map { it.time.toFloat() to rgb(it.colour) }
-    if (stops == null || stops.size < 2) return Brush.verticalGradient(listOf(Color(0xFF1B2A3A), Color(0xFF0E1620)))
-    return Brush.verticalGradient(*stops.toTypedArray())
-}
-
 /**
- * A sketch of the play area: the in-game background, three lanes with notes (inside colour of
- * [streak]), the perfect bar, sparkles at the track sides, the lane glow and stage marker edge.
+ * A sketch of the play area as the game draws it at the start: its own dark background and silver
+ * track (the song's colours do not change those), dark notes whose middle line glows in the
+ * streak's note colour, the perfect bar in the streak's colour with its orange outline, the
+ * "PERFECT" text, and the sparkles at the track sides.
  */
 @Composable
-private fun PlayAreaPreview(c: SongColours, streak: StreakColours) {
-    Box(Modifier.fillMaxWidth().height(230.dp).clip(RoundedCornerShape(12.dp)).background(gameBackground(c))) {
+private fun PlayAreaPreview(streak: StreakColours) {
+    Box(Modifier.fillMaxWidth().height(260.dp).clip(RoundedCornerShape(12.dp)).background(Brush.verticalGradient(listOf(Color(0xFF2A3342), Color(0xFF161C27))))) {
         Canvas(Modifier.matchParentSize()) {
-            val trackW = size.width * 0.62f
-            val left = (size.width - trackW) / 2
-            val laneW = trackW / 3
-            val barY = size.height * 0.78f
-            // Lanes, and the lane glow along the track edges when it is set.
-            for (i in 0 until 3) drawRect(Color.White.copy(alpha = if (i % 2 == 0) 0.10f else 0.05f), Offset(left + i * laneW, 0f), Size(laneW, size.height))
-            val edge = c.trackIntensityGlow?.let(::rgb) ?: Color.White.copy(alpha = 0.5f)
-            drawLine(edge, Offset(left, 0f), Offset(left, size.height), strokeWidth = 3.dp.toPx())
-            drawLine(edge, Offset(left + trackW, 0f), Offset(left + trackW, size.height), strokeWidth = 3.dp.toPx())
-            // A stage marker across the track.
-            val markerY = size.height * 0.22f
-            drawLine(rgb(c.checkpointOutline), Offset(left, markerY), Offset(left + trackW, markerY), strokeWidth = 2.dp.toPx())
-            // Notes: white tiles with the streak's inside colour.
-            val tileH = laneW * 0.42f
-            listOf(0 to 0.35f, 2 to 0.5f, 1 to 0.64f).forEach { (lane, y) ->
-                val tl = Offset(left + lane * laneW + laneW * 0.1f, size.height * y)
-                val ts = Size(laneW * 0.8f, tileH)
-                drawRoundRect(Color.White, tl, ts, CornerRadius(6.dp.toPx()))
-                drawRoundRect(rgb(streak.glow), tl + Offset(ts.width * 0.2f, ts.height * 0.25f), Size(ts.width * 0.6f, ts.height * 0.5f), CornerRadius(4.dp.toPx()))
+            val w = size.width
+            val h = size.height
+            // A few darker facets in the background.
+            listOf(
+                listOf(Offset(0f, 0f), Offset(w * 0.3f, 0f), Offset(0f, h * 0.4f)),
+                listOf(Offset(w, h * 0.1f), Offset(w, h * 0.6f), Offset(w * 0.75f, h * 0.3f)),
+                listOf(Offset(0f, h * 0.6f), Offset(w * 0.15f, h), Offset(0f, h)),
+            ).forEach { pts ->
+                drawPath(Path().apply { moveTo(pts[0].x, pts[0].y); pts.drop(1).forEach { lineTo(it.x, it.y) }; close() }, Color.Black.copy(alpha = 0.18f))
             }
-            // The perfect bar.
-            drawRect(rgb(streak.perfectBar), Offset(left, barY - 9.dp.toPx()), Size(trackW, 18.dp.toPx()))
+            // The track, a little narrower at the top (perspective), silver blue and brightest in the middle.
+            val topL = w * 0.24f; val topR = w * 0.76f; val botL = w * 0.04f; val botR = w * 0.96f
+            val y0 = h * 0.2f
+            fun xAt(t: Float, y: Float): Float { val k = (y - y0) / (h - y0); val l = topL + (botL - topL) * k; val r = topR + (botR - topR) * k; return l + (r - l) * t }
+            val track = Path().apply { moveTo(topL, y0); lineTo(topR, y0); lineTo(botR, h); lineTo(botL, h); close() }
+            drawPath(track, Brush.horizontalGradient(listOf(Color(0xFF8F9AB6), Color(0xFFC9D2EA), Color(0xFF8F9AB6)), startX = botL, endX = botR))
+            for (i in 1..2) drawLine(Color.White.copy(alpha = 0.55f), Offset(xAt(i / 3f, y0), y0), Offset(xAt(i / 3f, h), h), strokeWidth = 1.5.dp.toPx())
+            // The score circle at the top.
+            drawCircle(Color(0xFF0E1218), h * 0.16f, Offset(w / 2, h * 0.12f))
+            drawCircle(Color(0xFFD9A54A), h * 0.16f, Offset(w / 2, h * 0.12f), style = Stroke(3.dp.toPx()))
+            // The perfect bar: the streak's colour, with an orange outline.
+            val barTop = h * 0.7f; val barBot = h * 0.8f
+            val bl = xAt(0f, barBot) + 4.dp.toPx(); val br = xAt(1f, barBot) - 4.dp.toPx()
+            drawRoundRect(rgb(streak.perfectBar).copy(alpha = 0.9f), Offset(bl, barTop), Size(br - bl, barBot - barTop), CornerRadius(4.dp.toPx()))
+            drawRoundRect(Color(0xFFF39A1E), Offset(bl, barTop), Size(br - bl, barBot - barTop), CornerRadius(4.dp.toPx()), style = Stroke(2.dp.toPx()))
+            // Notes: dark tiles with a white line glowing in the streak's note colour.
+            listOf(0 to 0.34f, 2 to 0.45f, 0 to 0.58f).forEach { (lane, y) ->
+                val ty = h * y
+                val l = xAt(lane / 3f, ty) + 3.dp.toPx(); val r = xAt((lane + 1) / 3f, ty) - 3.dp.toPx()
+                val th = (r - l) * 0.72f
+                drawRoundRect(Color(0xFF59646E), Offset(l, ty), Size(r - l, th), CornerRadius(6.dp.toPx()))
+                drawRoundRect(Color(0xFF1B2426), Offset(l + 2.dp.toPx(), ty + 2.dp.toPx()), Size(r - l - 4.dp.toPx(), th - 5.dp.toPx()), CornerRadius(5.dp.toPx()))
+                val lineY = ty + th * 0.48f
+                val ll = l + (r - l) * 0.18f; val lr = r - (r - l) * 0.18f
+                for (k in 4 downTo 1) {
+                    val g = k * 2.dp.toPx()
+                    drawRoundRect(rgb(streak.glow).copy(alpha = 0.16f), Offset(ll - g, lineY - g), Size(lr - ll + 2 * g, 4.dp.toPx() + 2 * g), CornerRadius(g))
+                }
+                drawRect(Color.White, Offset(ll, lineY), Size(lr - ll, 4.dp.toPx()))
+            }
             // Sparkles at the track sides.
-            listOf(0.15f, 0.4f, 0.6f, 0.85f).forEachIndexed { i, y ->
-                val r = (if (i % 2 == 0) 3f else 2f).dp.toPx()
-                drawCircle(rgb(streak.vfx), r, Offset(left - 10.dp.toPx(), size.height * y))
-                drawCircle(rgb(streak.vfx), r, Offset(left + trackW + 10.dp.toPx(), size.height * (1 - y)))
+            listOf(0.35f, 0.5f, 0.65f, 0.85f).forEachIndexed { i, y ->
+                val r = (if (i % 2 == 0) 2.5f else 1.8f).dp.toPx()
+                drawCircle(rgb(streak.vfx), r, Offset(xAt(0f, h * y) - 8.dp.toPx(), h * y))
+                drawCircle(rgb(streak.vfx), r, Offset(xAt(1f, h * (1.15f - y)) + 8.dp.toPx(), h * (1.15f - y)))
             }
         }
         Text(
-            "PERFECT",
-            color = if (streak.invertPerfectBar) Color.White else Color.Black.copy(alpha = 0.75f),
+            "-  P E R F E C T  -",
+            color = if (streak.invertPerfectBar) Color.White else lerp(rgb(streak.perfectBar), Color.Black, 0.25f),
             style = MaterialTheme.typography.labelSmall,
-            modifier = Modifier.align(BiasAlignment(0f, 0.56f)),
+            modifier = Modifier.align(BiasAlignment(0f, 0.5f)),
         )
     }
 }

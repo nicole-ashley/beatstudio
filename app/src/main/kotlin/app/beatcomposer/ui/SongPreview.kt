@@ -24,6 +24,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -41,14 +48,22 @@ import app.beatcomposer.core.model.Difficulty
 /** The background colour until the project has its own (see the colour settings). */
 val DEFAULT_SONG_COLOUR = Color(0xFFC62032)
 
-/** The song's menu gradient (centre to edge), as the song select shows it behind the cover. */
-fun songBackground(colours: SongColours?): Brush {
+/**
+ * The song's menu gradient (centre to edge), as the song select shows it behind the cover. The game
+ * spreads it very wide: on a phone only the inner part (centre to about the middle colour) is seen.
+ * [center] and [radius] default to the area's centre and half its smaller side.
+ */
+fun songBackground(colours: SongColours?, center: Offset = Offset.Unspecified, radius: Float = Float.POSITIVE_INFINITY): Brush {
     val stops = colours?.gradient?.sortedBy { it.time }?.map { it.time.toFloat() to Color(0xFF000000.toInt() or it.colour) }
     if (stops == null || stops.size < 2) {
-        return Brush.radialGradient(listOf(lerp(DEFAULT_SONG_COLOUR, Color.White, 0.18f), DEFAULT_SONG_COLOUR, lerp(DEFAULT_SONG_COLOUR, Color.Black, 0.35f)))
+        val d = DEFAULT_SONG_COLOUR
+        return Brush.radialGradient(0f to lerp(d, Color.White, 0.18f), 0.5f to d, 1f to lerp(d, Color.Black, 0.35f), center = center, radius = radius)
     }
-    return Brush.radialGradient(*stops.toTypedArray())
+    return Brush.radialGradient(*stops.toTypedArray(), center = center, radius = radius)
 }
+
+/** How far the game's menu gradient reaches, in screen widths from the disc's centre. */
+private const val MENU_GRADIENT_WIDTHS = 2.6f
 
 /** How the game's song select draws each difficulty's badge: colour, text colour and icon. */
 private class DifficultyLook(val badge: Color, val text: Color, val icon: ImageVector?)
@@ -81,17 +96,27 @@ fun SongPreviewCard(
     modifier: Modifier = Modifier,
     colours: SongColours? = null,
 ) {
-    val background = songBackground(colours)
-    Box(modifier.fillMaxWidth().background(background)) {
-        // Faint circles spreading out from the cover, as behind the game's song select.
-        Canvas(Modifier.matchParentSize()) {
-            val c = Offset(size.width / 2, size.height * 0.55f)
-            var r = 120.dp.toPx()
-            while (r < size.maxDimension) {
-                drawCircle(Color.White.copy(alpha = 0.05f), r, c, style = Stroke(1.5.dp.toPx()))
-                r += 26.dp.toPx()
-            }
-        }
+    // Where the disc is inside the card: the gradient and the rings are centred on it.
+    var discCentre by remember { mutableStateOf<Offset?>(null) }
+    var cardCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    Box(
+        modifier.fillMaxWidth()
+            .onGloballyPositioned { cardCoords = it }
+            .drawBehind {
+                val c = discCentre ?: Offset(size.width / 2, size.height * 0.55f)
+                drawRect(songBackground(colours, c, size.width * MENU_GRADIENT_WIDTHS))
+                // Soft wide bands spreading out from the cover, as behind the game's song select.
+                val discR = DISC.toPx() / 2
+                drawCircle(Color.White.copy(alpha = 0.10f), discR + 16.dp.toPx(), c, style = Stroke(22.dp.toPx()))
+                var r = discR + 44.dp.toPx()
+                var i = 0
+                while (r < size.maxDimension) {
+                    drawCircle(if (i % 2 == 0) Color.White.copy(alpha = 0.045f) else Color.Black.copy(alpha = 0.035f), r, c, style = Stroke(12.dp.toPx()))
+                    r += 14.dp.toPx()
+                    i++
+                }
+            },
+    ) {
         Column(Modifier.fillMaxWidth().padding(vertical = 18.dp, horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
                 title.ifBlank { "No title" }.uppercase(),
@@ -101,7 +126,13 @@ fun SongPreviewCard(
             if (artist.isNotBlank()) {
                 Text(artist, color = Color.White, fontSize = 14.sp, letterSpacing = 1.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Box(Modifier.padding(top = 6.dp).size(BOX), contentAlignment = Alignment.Center) {
+            Box(
+                Modifier.padding(top = 6.dp).size(BOX).onGloballyPositioned { box ->
+                    val card = cardCoords ?: return@onGloballyPositioned
+                    if (card.isAttached && box.isAttached) discCentre = card.localPositionOf(box, Offset(box.size.width / 2f, box.size.height / 2f))
+                },
+                contentAlignment = Alignment.Center,
+            ) {
                 val discSize = DISC
                 if (deluxe) {
                     Box(Modifier.size(discSize + 10.dp).shadow(14.dp, CircleShape, ambientColor = GOLD[1], spotColor = GOLD[1]).clip(CircleShape).background(Brush.sweepGradient(GOLD)))
