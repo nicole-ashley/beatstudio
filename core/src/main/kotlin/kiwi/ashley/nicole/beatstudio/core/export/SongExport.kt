@@ -246,7 +246,11 @@ object SongExport {
         )
         artworkBundle?.let { files["artwork.bundle"] = it }
         // One StreakConfig entry per multiplier level of the difficulty.
-        colours?.let { files["config.json"] = it.forLevels(details.difficulty.multiplierLevels).configJson(details.title, details.artist).encodeToByteArray() }
+        // Without colours of its own the song still gets a config.json, with no colours in it.
+        files["config.json"] = (
+            colours?.forLevels(details.difficulty.multiplierLevels)?.configJson(details.title, details.artist)
+                ?: SongColours.plainConfigJson(details.title, details.artist)
+            ).encodeToByteArray()
         return SongFolder(files, warnings)
     }
 

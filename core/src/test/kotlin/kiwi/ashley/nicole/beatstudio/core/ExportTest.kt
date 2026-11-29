@@ -1,5 +1,7 @@
 package kiwi.ashley.nicole.beatstudio.core
 
+import org.junit.jupiter.api.Assertions.assertNull
+import kiwi.ashley.nicole.beatstudio.core.export.SongColours
 import kiwi.ashley.nicole.beatstudio.core.audio.PcmWem
 import kiwi.ashley.nicole.beatstudio.core.audio.SoundBank
 import kiwi.ashley.nicole.beatstudio.core.audio.WwiseBank
@@ -90,7 +92,9 @@ class ExportTest {
         val pcm = ByteArray(44100 * 4) { (it % 7).toByte() }
         val audio = WwiseBank.writeBundle(PcmWem.build(pcm, 2, 44100))
         val folder = SongExport.build(c, 128.0, 0.0, details, audio, null)
-        assertEquals(setOf("info.json", "chart.bundle", "audio.bundle"), folder.files.keys)
+        assertEquals(setOf("info.json", "chart.bundle", "audio.bundle", "config.json"), folder.files.keys)
+        // No colours: the config.json holds none, so the game uses its own.
+        assertNull(SongColours.parseConfig(folder.files.getValue("config.json").decodeToString()))
         assertTrue(folder.warnings.any { it.contains("artwork") })
         assertEquals(c.notes, ChartBundle.readChart(folder.files.getValue("chart.bundle")).notes)
         val wem = SoundBank.extractWem(folder.files.getValue("audio.bundle"))

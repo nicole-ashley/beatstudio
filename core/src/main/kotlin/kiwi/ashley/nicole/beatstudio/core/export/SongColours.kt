@@ -60,6 +60,10 @@ data class SongColours(
         Json.write(linkedMapOf("SongTemplate" to LinkedHashMap(toMap()).apply { put("SongTitle", title); put("SongArtist", artist) }))
 
     companion object {
+        /** A `config.json` with only the title and artist: the game uses its own colours. */
+        fun plainConfigJson(title: String, artist: String): String =
+            Json.write(linkedMapOf("SongTemplate" to linkedMapOf("SongTitle" to title, "SongArtist" to artist)))
+
         /** Reads a `config.json` (with its `SongTemplate`), or the bare template map; null if it holds no colours. */
         fun parseConfig(text: String): SongColours? {
             val root = Json.parse(text) as? Map<*, *> ?: return null
