@@ -31,6 +31,14 @@ android {
     buildFeatures {
         compose = true
     }
+
+    // libvorbis for the music export (VorbisEncoder.kt); its sources are downloaded by CMake.
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
+    }
 }
 
 kotlin {

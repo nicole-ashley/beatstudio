@@ -12,6 +12,7 @@ import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.beatcomposer.core.audio.PcmWem
+import app.beatcomposer.core.audio.WwiseVorbisWriter
 import app.beatcomposer.core.audio.Resampler
 import app.beatcomposer.core.audio.SoundBank
 import app.beatcomposer.core.audio.WemAudio
@@ -64,7 +65,7 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
     /** Replace the chart's speeds and perfect sizes with the defaults of [difficulty]. */
     var useDefaultTimelines by mutableStateOf(false); private set
 
-    /** True when the player's music is not Wwise audio, so the export converts it to PCM (null: not checked yet). */
+    /** True when the player's music is not Wwise audio, so the export converts it (Wwise Vorbis, or PCM without the encoder) (null: not checked yet). */
     var musicNeedsConversion by mutableStateOf<Boolean?>(null); private set
 
     var picture by mutableStateOf<Uri?>(null); private set
@@ -218,7 +219,7 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
                     val notes = mutableListOf<String>()
                     val audio = audioBundle(inp, notes)
                     status = "Writing the song..."
-                    progress = 0.9f
+                    progress = maxOf(progress, 0.95f)
                     val artwork = artworkBundle(details)
                     val chart = if (useDefaultTimelines) SongExport.withDefaultTimelines(inp.chart, difficulty) else inp.chart
                     val folder = SongExport.build(chart, inp.bpm, inp.offsetSeconds, details, audio, artwork, audioAligned = audioAligned, colours = inp.colours)
@@ -254,22 +255,51 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
             notes += "Audio: ${WwiseBank.codecName(beatstar)} reused from ${inp.musicName ?: "the music file"}."
             beatstar
         } else {
-            val decoded = AudioDecoder.decode(getApplication(), uri) { p -> status = "Decoding the music..."; progress = 0.6f * p }
-            notes += "Audio: PCM .wem, %.0f s, %s, from %d Hz to 48 kHz. Works on Android; not yet confirmed on iOS.".format(
-                decoded.seconds, if (decoded.channels == 2) "stereo" else "mono", decoded.sampleRate,
-            )
-            status = "Converting to 48 kHz..."
-            val rate = Resampler.GAME_RATE
-            val resampled = Resampler.resample(decoded.pcm, decoded.channels, decoded.sampleRate, rate) { p ->
-                progress = 0.6f + 0.3f * p
-            }
+            val decoded = AudioDecoder.decode(getApplication(), uri) { p -> status = "Decoding the music..."; progress = 0.5f * p }
             // Audio we write ourselves takes the offset (a little silence in front), so the notes
             // only move by whole beats and stay on the grid when the song is opened again.
             val silence = SongExport.wholeBeatAlignment(inp.bpm, inp.offsetSeconds).second
-            audioAligned = true
-            val pcm = SongExport.padPcm(resampled, decoded.channels, rate, silence)
-            PcmWem.build(pcm, decoded.channels, rate)
+            val layout = if (decoded.channels == 2) "stereo" else "mono"
+            if (VorbisEncoder.available) {
+                // Wwise Vorbis like the community converter makes: 44.1 kHz stereo, libvorbis quality 0.4.
+                notes += "Audio: Wwise Vorbis .wem, %.0f s, %s, from %d Hz to 44.1 kHz.".format(decoded.seconds, layout, decoded.sampleRate)
+                status = "Converting to 44.1 kHz..."
+                val rate = VORBIS_RATE
+                val resampled = Resampler.resample(decoded.pcm, decoded.channels, decoded.sampleRate, rate) { p ->
+                    progress = 0.5f + 0.1f * p
+                }
+                val stereo = if (decoded.channels == 2) resampled else toStereo(resampled)
+                audioAligned = true
+                val pcm = SongExport.padPcm(stereo, 2, rate, silence)
+                status = "Encoding the music..."
+                val ogg = VorbisEncoder.encode(pcm, 2, rate, VORBIS_QUALITY) { p -> progress = 0.6f + 0.35f * p }
+                WwiseVorbisWriter.fromOgg(ogg)
+            } else {
+                notes += "Audio: PCM .wem, %.0f s, %s, from %d Hz to 48 kHz. Works on Android; not yet confirmed on iOS.".format(
+                    decoded.seconds, layout, decoded.sampleRate,
+                )
+                status = "Converting to 48 kHz..."
+                val rate = Resampler.GAME_RATE
+                val resampled = Resampler.resample(decoded.pcm, decoded.channels, decoded.sampleRate, rate) { p ->
+                    progress = 0.5f + 0.4f * p
+                }
+                audioAligned = true
+                val pcm = SongExport.padPcm(resampled, decoded.channels, rate, silence)
+                PcmWem.build(pcm, decoded.channels, rate)
+            }
         }
+    }
+
+    /** Mono 16-bit PCM to stereo: each sample twice. */
+    private fun toStereo(pcm: ByteArray): ByteArray {
+        val out = ByteArray(pcm.size * 2)
+        var i = 0
+        while (i + 1 < pcm.size) {
+            out[2 * i] = pcm[i]; out[2 * i + 1] = pcm[i + 1]
+            out[2 * i + 2] = pcm[i]; out[2 * i + 3] = pcm[i + 1]
+            i += 2
+        }
+        return out
     }
 
     private fun audioBundle(inp: ExportInput, notes: MutableList<String>): ByteArray = WwiseBank.writeBundle(wem(inp, notes))
@@ -338,6 +368,8 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
 
 
     private companion object {
+        const val VORBIS_RATE = 44100
+        const val VORBIS_QUALITY = 0.4f
         const val KEY_SONGS = "songsFolder"
         const val KEY_SONGS_NAME = "songsFolderName"
         const val KEY_GAME = "gamePackage"

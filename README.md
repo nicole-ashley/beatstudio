@@ -4,8 +4,8 @@ An Android app to play, test, edit and create Beatstar custom charts, and export
 format the Beatstar mods (Beatstar replacement and Beatclone) load.
 
 Status: **step 4 of 4**. The chart format core, a chart player/tester, a live composer (record notes
-by tapping along the song) and direct export to a mod song folder work. Converted music is written as 48 kHz PCM, which
-plays in the game on Android (not yet confirmed on iOS).
+by tapping along the song) and direct export to a mod song folder work. Converted music is written as Wwise Vorbis (44.1 kHz,
+like the community WAV to WEM converter), with 48 kHz PCM as the fallback.
 
 ## Modules
 
@@ -306,9 +306,12 @@ project (set them in **Project settings**); the export page only shows them. The
 - `audio.bundle`: a Wwise bank holding one `.wem`, also written from scratch (byte for byte like the
   site's). The audio is the music loaded in the player: Wwise audio (an `audio.bundle`, or a `.wem` in
   Vorbis, ADPCM, Opus or 48 kHz PCM) is reused as it is; any other file (MP3, OGG, FLAC, WAV...) is
-  decoded, converted to 48 kHz (the rate of the game's songs) and written as an uncompressed PCM
-  `.wem`. That plays in the game on Android, sometimes with a little crackling, but is not yet
-  confirmed on iOS, and the export page says so. ADPCM and Opus `.wem` files we wrote ourselves did
+  decoded, resampled to 44.1 kHz stereo, encoded with libvorbis (quality 0.4) and rewritten as a Wwise
+  Vorbis `.wem` (`WwiseVorbisWriter` in `core`): the same layout as the community WAV to WEM
+  converter's files. libvorbis is built with the NDK from `app/src/main/cpp`; CMake downloads the
+  libogg 1.3.5 and libvorbis 1.3.7 sources on the first build, so that build needs internet. When the
+  native library is missing, the app falls back to an uncompressed 48 kHz PCM `.wem`, which plays in
+  the game on Android, sometimes with a little crackling, but is not yet confirmed on iOS. ADPCM and Opus `.wem` files we wrote ourselves did
   not play, so the app does not write them (it can still load them).
 - `config.json`, when the project has colours (Project settings > Colours): the song's colours in the
   `SongTemplate` format of the community config editor. **Project settings > Colours > Edit** opens a

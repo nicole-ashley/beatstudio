@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import app.beatcomposer.export.ExportViewModel
 import app.beatcomposer.export.GameApp
+import app.beatcomposer.export.VorbisEncoder
 
 @Composable
 fun ExportScreen(vm: ExportViewModel, onBack: () -> Unit, onEditProject: () -> Unit) {
@@ -79,8 +80,13 @@ fun ExportScreen(vm: ExportViewModel, onBack: () -> Unit, onEditProject: () -> U
                 Text("Load the music in the player first.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             } else if (vm.musicNeedsConversion == true) {
                 Text(
-                    "The music will be converted to 48 kHz PCM. This works on Android, but is not yet confirmed on iOS. " +
-                        "To avoid this, convert the source audio on a PC using Wwise and select it from the project settings.",
+                    if (VorbisEncoder.available) {
+                        "The music will be converted to Wwise Vorbis at 44.1 kHz, like the community WAV to WEM converter. " +
+                            "This is not yet confirmed in the game."
+                    } else {
+                        "The music will be converted to 48 kHz PCM. This works on Android, but is not yet confirmed on iOS. " +
+                            "To avoid this, convert the source audio on a PC using Wwise and select it from the project settings."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                 )
