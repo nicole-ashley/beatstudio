@@ -20,11 +20,15 @@ Requirements: JDK 17 or newer. The app also needs the Android SDK (Android Studi
 
 ```sh
 ./gradlew :core:test          # format tests, no Android SDK needed
-./gradlew :app:assembleDebug  # debug APK in app/build/outputs/apk/debug/
+./gradlew :app:assembleDebug  # debug APKs in app/build/outputs/apk/debug/
 ```
 
+`assembleDebug` builds one APK per ABI (`app-arm64-v8a-debug.apk`, `app-armeabi-v7a-debug.apk`,
+`app-x86_64-debug.apk`, `app-x86-debug.apk`) and `app-universal-debug.apk`, which runs on all of them.
+Most phones use `arm64-v8a`; `adb shell getprop ro.product.cpu.abi` shows a device's ABI.
+
 On a machine without the Android SDK, set `BEAT_COMPOSER_CORE_ONLY=1` to build and test only `core`.
-CI builds both and attaches the debug APK to each run.
+CI builds both and attaches the debug APKs to each run.
 
 ### Test data
 

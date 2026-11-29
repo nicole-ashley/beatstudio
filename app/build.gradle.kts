@@ -40,6 +40,16 @@ android {
         compose = true
     }
 
+    // One APK per ABI plus a universal one, so each device can install a smaller APK.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
+            isUniversalApk = true
+        }
+    }
+
     // libvorbis for the music export (VorbisEncoder.kt); its sources are downloaded by CMake.
     externalNativeBuild {
         cmake {
