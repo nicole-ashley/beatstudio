@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -88,6 +89,8 @@ fun HistoryScreen(vm: PlayerViewModel, onBack: () -> Unit, onRestored: () -> Uni
         }
         LazyColumn(
             Modifier.fillMaxSize().padding(horizontal = 12.dp),
+            // A gap under the Name / Keep version row, and room below the last version.
+            contentPadding = PaddingValues(top = 16.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             items(vm.versions, key = { it.info.fileName }) { v ->
