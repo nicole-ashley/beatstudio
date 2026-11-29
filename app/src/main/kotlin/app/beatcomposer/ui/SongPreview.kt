@@ -100,19 +100,21 @@ fun SongPreviewCard(
     facts: String,
     modifier: Modifier = Modifier,
     colours: SongColours? = null,
-    screen: Boolean = false,
+    fullGradient: Boolean = false,
 ) {
     // Where the disc is inside the card: the gradient and the rings are centred on it.
     var discCentre by remember { mutableStateOf<Offset?>(null) }
     var cardCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     Box(
         modifier.fillMaxWidth()
-            // [screen]: a whole phone screen (the game's 1440 x 3120), to show the full extent of the gradient.
-            .then(if (screen) Modifier.aspectRatio(1440f / 3120f) else Modifier)
             .onGloballyPositioned { cardCoords = it }
             .drawBehind {
                 val c = discCentre ?: Offset(size.width / 2, size.height * 0.55f)
-                drawRect(songBackground(colours, c, size.width * MENU_GRADIENT_WIDTHS))
+                // The game spreads the gradient wider than a phone screen; [fullGradient] squeezes it so
+                // the edge colour is reached at the farthest corner and the whole gradient shows.
+                val radius = if (fullGradient) maxOf(c.x, size.width - c.x).let { x -> kotlin.math.hypot(x, maxOf(c.y, size.height - c.y)) }
+                else size.width * MENU_GRADIENT_WIDTHS
+                drawRect(songBackground(colours, c, radius))
                 // Soft wide bands spreading out from the cover, as behind the game's song select.
                 val discR = DISC.toPx() / 2
                 drawCircle(Color.White.copy(alpha = 0.10f), discR + 16.dp.toPx(), c, style = Stroke(22.dp.toPx()))
@@ -126,11 +128,9 @@ fun SongPreviewCard(
             },
     ) {
         Column(
-            (if (screen) Modifier.fillMaxSize() else Modifier.fillMaxWidth()).padding(vertical = 18.dp, horizontal = 16.dp),
+            Modifier.fillMaxWidth().padding(vertical = 18.dp, horizontal = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // On a whole screen the disc sits a little above the middle, as in the game.
-            if (screen) Spacer(Modifier.weight(1f))
             Text(
                 title.ifBlank { "No title" }.uppercase(),
                 color = Color.White, fontSize = 20.sp, letterSpacing = 2.5.sp, fontWeight = FontWeight.Light,
@@ -173,7 +173,6 @@ fun SongPreviewCard(
                 DifficultyBadge(difficulty, Modifier.align(Alignment.TopCenter).padding(top = (BOX - discSize) / 2 - 10.dp))
             }
             if (facts.isNotEmpty()) Text(facts, color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
-            if (screen) Spacer(Modifier.weight(2f))
         }
     }
 }

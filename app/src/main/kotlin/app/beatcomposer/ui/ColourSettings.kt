@@ -157,10 +157,15 @@ fun ColourEditorScreen(vm: PlayerViewModel, onBack: () -> Unit) {
                     deluxe = vm.deluxe,
                     cover = vm.artworkUri,
                     facts = "",
-                    // A whole phone screen, narrower than the card, so the gradient shows as far as the game spreads it.
-                    modifier = Modifier.widthIn(max = 300.dp).align(Alignment.CenterHorizontally).clip(RoundedCornerShape(16.dp)),
+                    modifier = Modifier.clip(RoundedCornerShape(12.dp)),
                     colours = c,
-                    screen = true,
+                    // Reach the edge colour at the corners, so the whole gradient shows.
+                    fullGradient = true,
+                )
+                Text(
+                    "The results screen after the song uses these colours too, from top to bottom.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 GradientGroup("Background", c.gradient, linear = false, onPick = { i, title -> // ColorGradient
                     picking = ColourPick("Menu $title", c.gradient[i].colour, false) { v -> set(c.copy(gradient = c.gradient.withColour(i, v!!))) }
@@ -188,24 +193,9 @@ fun ColourEditorScreen(vm: PlayerViewModel, onBack: () -> Unit) {
                     Swatch("Second", c.dark, Modifier.weight(1f)) { picking = ColourPick("Music lights: second", it, false) { v -> set(c.copy(dark = v!!)) } } // DarkColor
                     Spacer(Modifier.weight(1f))
                 }
-            }
-
-            // ColorGradientInGame: the results screen after the song, and the background at the top
-            // multiplier. Previewed as the results screen (title, badge, cover; no Deluxe band there).
-            SectionCard("Results and top streak") {
-                SongPreviewCard(
-                    title = vm.loaded?.title?.takeUnless { it == "New chart" } ?: "Song title",
-                    artist = vm.loaded?.artist ?: "Artist",
-                    difficulty = vm.songDifficulty,
-                    deluxe = false,
-                    cover = vm.artworkUri,
-                    facts = "",
-                    modifier = Modifier.widthIn(max = 300.dp).align(Alignment.CenterHorizontally).clip(RoundedCornerShape(16.dp)),
-                    colours = c.copy(gradient = c.gradientInGame),
-                    screen = true,
-                )
-                GradientGroup("Background", c.gradientInGame, linear = false, onPick = { i, title -> // ColorGradientInGame
-                    picking = ColourPick("Results $title", c.gradientInGame[i].colour, false) { v -> set(c.copy(gradientInGame = c.gradientInGame.withColour(i, v!!))) }
+                // ColorGradientInGame: the background at the top multiplier (pick it above to see it).
+                GradientGroup("Background at the top multiplier", c.gradientInGame, linear = true, onPick = { i, title -> // ColorGradientInGame
+                    picking = ColourPick("Top multiplier $title", c.gradientInGame[i].colour, false) { v -> set(c.copy(gradientInGame = c.gradientInGame.withColour(i, v!!))) }
                 }, onCount = { set(c.copy(gradientInGame = c.gradientInGame.resized(it))) })
             }
 
