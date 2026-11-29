@@ -36,7 +36,7 @@ import app.beatcomposer.export.ExportViewModel
 import app.beatcomposer.export.GameApp
 
 @Composable
-fun ExportScreen(vm: ExportViewModel, onBack: () -> Unit) {
+fun ExportScreen(vm: ExportViewModel, onBack: () -> Unit, onEditProject: () -> Unit) {
     val input = vm.input ?: return
     BackHandler { onBack() }
     val pickSongs = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let(vm::pickSongsFolder) }
@@ -50,11 +50,19 @@ fun ExportScreen(vm: ExportViewModel, onBack: () -> Unit) {
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(
-                "Writes a mod song folder (info.json, chart.bundle, audio.bundle, artwork.bundle) for the Beatstar and " +
-                    "Beatclone mods, which both read beatstar/songs on the phone's storage.",
-                style = MaterialTheme.typography.bodySmall,
+            // Title, artist, id, cover, difficulty and Deluxe belong to the project: set them in Project settings.
+            SongPreviewCard(
+                title = vm.title,
+                artist = vm.artist,
+                difficulty = vm.difficulty,
+                deluxe = vm.deluxe,
+                cover = vm.picture,
+                facts = "${input.chart.notes.size} notes · ${input.chart.sections.size} stages · ${formatNumber(input.bpm)} BPM · id ${vm.idText}",
             )
+            if (vm.title.isBlank()) {
+                Text("Give the song a title in Project settings first.", style = MaterialTheme.typography.bodySmall, color = Palette.miss)
+            }
+            TextButton(onClick = onEditProject, modifier = Modifier.align(Alignment.End)) { Text("Edit in Project settings") }
             // Android only lets the app write there once the folder has been picked; the app remembers it.
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -65,28 +73,6 @@ fun ExportScreen(vm: ExportViewModel, onBack: () -> Unit) {
                 )
                 TextButton(onClick = { pickSongs.launch(null) }) { Text(if (vm.songsFolderName == null) "Choose" else "Change") }
             }
-            Text(
-                "${input.chart.notes.size} notes, ${input.chart.sections.size} stages, ${formatNumber(input.bpm)} BPM",
-                style = MaterialTheme.typography.bodyMedium,
-            )
-
-            // Title, artist, id, cover, difficulty and Deluxe belong to the project: set them in Project settings.
-            Text("Song", style = MaterialTheme.typography.titleMedium)
-            Text(
-                (vm.title.ifBlank { "No title" }) + (vm.artist.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""),
-                style = MaterialTheme.typography.bodyLarge,
-            )
-            Text(
-                "Song id ${vm.idText} · ${vm.difficulty.name}" + (if (vm.deluxe) ", Deluxe" else "") +
-                    " · " + (if (vm.picture != null) "with its cover" else "no cover (the title and artist are drawn instead)"),
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            Text(
-                if (vm.title.isBlank()) "Give the song a title in the editor's Project settings first."
-                else "Change these in the editor's Project settings.",
-                style = MaterialTheme.typography.bodySmall,
-                color = if (vm.title.isBlank()) Palette.miss else androidx.compose.ui.graphics.Color.Unspecified,
-            )
             if (input.musicUri == null) {
                 Text("Load the music in the player first.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             } else if (vm.musicNeedsConversion == true) {

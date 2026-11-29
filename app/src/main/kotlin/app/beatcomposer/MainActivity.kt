@@ -153,7 +153,14 @@ class MainActivity : ComponentActivity() {
                                 onBack = { page = Page.Project },
                                 onRestored = { page = Page.Editor },
                             )
-                            Page.Export -> ExportScreen(exportVm, onBack = { openChart(backTo = Page.Choose) })
+                            Page.Export -> ExportScreen(
+                                exportVm,
+                                onBack = { openChart(backTo = Page.Choose) },
+                                onEditProject = {
+                                    openChart(backTo = Page.Choose)
+                                    if (page == Page.Editor) page = Page.Project
+                                },
+                            )
                         }
                     }
                 }

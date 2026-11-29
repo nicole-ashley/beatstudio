@@ -947,7 +947,7 @@ private fun ProjectSection(vm: PlayerViewModel) {
 
 /** A small square preview of the cover picture, decoded in the background at about the size shown. */
 @Composable
-private fun CoverPreview(uri: android.net.Uri, modifier: Modifier) {
+internal fun CoverPreview(uri: android.net.Uri, modifier: Modifier) {
     val context = LocalContext.current
     val image by produceState<ImageBitmap?>(null, uri) {
         value = withContext(Dispatchers.IO) {
