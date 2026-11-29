@@ -316,9 +316,9 @@ project (set them in **Project settings**); the export page only shows them. The
 - `config.json`, when the project has colours (Project settings > Colours): the song's colours in the
   `SongTemplate` format of the community config editor. **Project settings > Colours > Edit** opens a
   colour editor with every field, grouped by where it shows in the game: the menu (`ColorGradient`, previewed with
-  the same song card as the export page), while playing (a sketch of the game's own play area with the
-  colours of a chosen streak level; `ColorGradientInGame` is edited there too, but the play area at x1
-  does not show it), the song disc
+  the same song card as the export page), while playing (a sketch of the play area with the colours of a
+  chosen streak level: the game's own dark background at x1, `ColorGradientInGame` from x2 on; the
+  track never changes), the song disc
   (main `BaseColor`, shade `DarkColor`), the streak levels (`StreakConfig`, one per multiplier level: 3 for Normal, 4 for
   Hard, 5 for Extreme; inside of notes, perfect bar, sparkles at the track sides, white perfect text) and details (stage marker edge
   `CheckpointOutlineColour`, lane glow `TrackIntensityGlow`, effects `VFXColor` and `VFXAlternativeColor`).

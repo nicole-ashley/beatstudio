@@ -163,22 +163,16 @@ fun ColourEditorScreen(vm: PlayerViewModel, onBack: () -> Unit) {
             val shownStreaks = c.forLevels(maxOf(levelCount, c.streaks.size)).streaks
             SectionCard("While playing") {
                 Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Streak", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Multiplier", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     (0 until levelCount).forEach { i ->
                         TextButton(onClick = { previewLevel = i }) {
-                            Text("${i + 1}", color = if (i == previewLevel.coerceAtMost(levelCount - 1)) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("x${i + 1}", color = if (i == previewLevel.coerceAtMost(levelCount - 1)) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
-                PlayAreaPreview(shownStreaks[previewLevel.coerceAtMost(levelCount - 1)])
-                // The game draws its own background and track while playing: where ColorGradientInGame
-                // shows is not known yet, so it is edited here without a preview.
-                Text(
-                    "In-game gradient: the game's play area at x1 does not show it; where it appears is not known yet.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                GradientGroup("In-game gradient", c.gradientInGame, linear = true, onPick = { i, title -> // ColorGradientInGame
+                PlayAreaPreview(c, previewLevel.coerceAtMost(levelCount - 1), shownStreaks[previewLevel.coerceAtMost(levelCount - 1)])
+                // ColorGradientInGame: the background once the multiplier is above x1 (pick a streak above 1 to see it).
+                GradientGroup("Background from x2", c.gradientInGame, linear = true, onPick = { i, title -> // ColorGradientInGame
                     picking = ColourPick("While playing $title", c.gradientInGame[i].colour, false) { v -> set(c.copy(gradientInGame = c.gradientInGame.withColour(i, v!!))) }
                 }, onCount = { set(c.copy(gradientInGame = c.gradientInGame.resized(it))) })
             }
@@ -255,14 +249,19 @@ private fun List<ColourStop>.resized(count: Int): List<ColourStop> {
 }
 
 /**
- * A sketch of the play area as the game draws it at the start: its own dark background and silver
- * track (the song's colours do not change those), dark notes whose middle line glows in the
+ * A sketch of the play area: the game's dark background at x1 and the song's in-game gradient from
+ * x2 on ([level] counts from 0), the game's silver track (the song's colours do not change it), dark notes whose middle line glows in the
  * streak's note colour, the perfect bar in the streak's colour with its orange outline, the
  * "PERFECT" text, and the sparkles at the track sides.
  */
 @Composable
-private fun PlayAreaPreview(streak: StreakColours) {
-    Box(Modifier.fillMaxWidth().height(260.dp).clip(RoundedCornerShape(12.dp)).background(Brush.verticalGradient(listOf(Color(0xFF2A3342), Color(0xFF161C27))))) {
+private fun PlayAreaPreview(c: SongColours, level: Int, streak: StreakColours) {
+    // At x1 the game shows its own dark background; once the multiplier goes up, the song's in-game
+    // gradient (top to bottom) replaces it. The track never changes.
+    val stops = c.gradientInGame.sortedBy { it.time }.map { it.time.toFloat() to rgb(it.colour) }
+    val background = if (level == 0 || stops.size < 2) Brush.verticalGradient(listOf(Color(0xFF2A3342), Color(0xFF161C27)))
+    else Brush.verticalGradient(*stops.toTypedArray())
+    Box(Modifier.fillMaxWidth().height(260.dp).clip(RoundedCornerShape(12.dp)).background(background)) {
         Canvas(Modifier.matchParentSize()) {
             val w = size.width
             val h = size.height
