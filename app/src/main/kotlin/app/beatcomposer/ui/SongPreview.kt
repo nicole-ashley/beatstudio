@@ -39,13 +39,16 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-/** How the game's song select dresses each difficulty: background, badge, badge text and icon. */
-private class DifficultyLook(val background: List<Color>, val badge: Color, val text: Color, val icon: ImageVector?)
+/** The card's background (the same for every difficulty). */
+private val CARD_BACKGROUND = listOf(Color(0xFFE0453F), Color(0xFFB81F2C), Color(0xFF8E1422))
+
+/** How the game's song select draws each difficulty's badge: colour, text colour and icon. */
+private class DifficultyLook(val badge: Color, val text: Color, val icon: ImageVector?)
 
 private fun Difficulty.look(): DifficultyLook = when (this) {
-    Difficulty.Normal -> DifficultyLook(listOf(Color(0xFFF7A21B), Color(0xFFE8890C), Color(0xFFB85F08)), Color(0xFF14243A), Color.White, null)
-    Difficulty.Hard -> DifficultyLook(listOf(Color(0xFFE0453F), Color(0xFFB81F2C), Color(0xFF8E1422)), Color(0xFFF08A1A), Color.White, Icons.Filled.LocalFireDepartment)
-    Difficulty.Extreme -> DifficultyLook(listOf(Color(0xFF24445A), Color(0xFF1A3346), Color(0xFF0F2131)), Color(0xFFC8141E), Color(0xFFFF8A8A), Icons.Filled.LocalFireDepartment)
+    Difficulty.Normal -> DifficultyLook(Color(0xFF14243A), Color.White, null)
+    Difficulty.Hard -> DifficultyLook(Color(0xFFF08A1A), Color.White, Icons.Filled.LocalFireDepartment)
+    Difficulty.Extreme -> DifficultyLook(Color(0xFFC8141E), Color(0xFFFF8A8A), Icons.Filled.LocalFireDepartment)
 }
 
 /**
@@ -62,7 +65,7 @@ fun SongPreviewCard(
     facts: String,
     modifier: Modifier = Modifier,
 ) {
-    val background = Brush.radialGradient(difficulty.look().background)
+    val background = Brush.radialGradient(CARD_BACKGROUND)
     Column(
         modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(background).padding(vertical = 20.dp, horizontal = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
