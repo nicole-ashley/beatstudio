@@ -33,13 +33,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.height
-import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import app.beatcomposer.core.model.Difficulty
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
 
 /** The background colour until the project has its own (see the colour settings). */
 val DEFAULT_SONG_COLOUR = Color(0xFFC62032)
@@ -53,11 +49,15 @@ private fun Difficulty.look(): DifficultyLook = when (this) {
     Difficulty.Extreme -> DifficultyLook(Color(0xFFC8141E), Color(0xFFFF8A8A), Icons.Filled.LocalFireDepartment)
 }
 
+/** The cover disc, and the box around it that leaves room for the Deluxe frame and the badge. */
+private val DISC = 192.dp
+private val BOX = 212.dp
+
 private val GOLD = listOf(Color(0xFFFFF1B8), Color(0xFFE8B64A), Color(0xFFB8801E), Color(0xFFF6D77A), Color(0xFFFFF1B8))
 
 /**
- * The song as the game's song select shows it, edge to edge: title, artist, the round cover in a
- * ring of level-meter ticks with the difficulty badge on its rim, the gold Deluxe frame, and a line
+ * The song as the game's song select shows it, edge to edge: title, artist, the round cover with the
+ * difficulty badge on its rim (the game's ring of ticks only shows while the music plays), the gold Deluxe frame, and a line
  * of chart facts underneath. [colour] is the song's background colour.
  */
 @Composable
@@ -73,47 +73,29 @@ fun SongPreviewCard(
 ) {
     val centre = lerp(colour, Color.White, 0.18f)
     val edge = lerp(colour, Color.Black, 0.35f)
-    val tick = lerp(colour, Color.White, 0.45f)
-    // Tick lengths: fixed for a given title, so the ring does not change on every redraw.
-    val levels = remember(title) {
-        val rnd = java.util.Random(title.hashCode().toLong())
-        FloatArray(120) { 0.25f + 0.75f * rnd.nextFloat() * rnd.nextFloat() }
-    }
     Box(modifier.fillMaxWidth().background(Brush.radialGradient(listOf(centre, colour, edge)))) {
         // Faint circles spreading out from the cover, as behind the game's song select.
         Canvas(Modifier.matchParentSize()) {
             val c = Offset(size.width / 2, size.height * 0.55f)
-            var r = 140.dp.toPx()
+            var r = 120.dp.toPx()
             while (r < size.maxDimension) {
                 drawCircle(Color.White.copy(alpha = 0.05f), r, c, style = Stroke(1.5.dp.toPx()))
                 r += 26.dp.toPx()
             }
         }
-        Column(Modifier.fillMaxWidth().padding(vertical = 24.dp, horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.fillMaxWidth().padding(vertical = 18.dp, horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
                 title.ifBlank { "No title" }.uppercase(),
-                color = Color.White, fontSize = 24.sp, letterSpacing = 3.sp, fontWeight = FontWeight.Light,
+                color = Color.White, fontSize = 20.sp, letterSpacing = 2.5.sp, fontWeight = FontWeight.Light,
                 textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
             if (artist.isNotBlank()) {
-                Text(artist, color = Color.White, fontSize = 15.sp, letterSpacing = 1.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(artist, color = Color.White, fontSize = 14.sp, letterSpacing = 1.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Box(Modifier.padding(top = 10.dp).size(284.dp), contentAlignment = Alignment.Center) {
-                Canvas(Modifier.fillMaxSize()) {
-                    val c = Offset(size.width / 2, size.height / 2)
-                    val inner = 120.dp.toPx()
-                    val longest = 20.dp.toPx()
-                    for (i in levels.indices) {
-                        val a = 2 * PI * i / levels.size - PI / 2
-                        val dx = cos(a).toFloat()
-                        val dy = sin(a).toFloat()
-                        val outer = inner + longest * levels[i]
-                        drawLine(tick, Offset(c.x + dx * inner, c.y + dy * inner), Offset(c.x + dx * outer, c.y + dy * outer), strokeWidth = 1.6.dp.toPx())
-                    }
-                }
-                val discSize = 232.dp
+            Box(Modifier.padding(top = 6.dp).size(BOX), contentAlignment = Alignment.Center) {
+                val discSize = DISC
                 if (deluxe) {
-                    Box(Modifier.size(discSize + 12.dp).shadow(14.dp, CircleShape, ambientColor = GOLD[1], spotColor = GOLD[1]).clip(CircleShape).background(Brush.sweepGradient(GOLD)))
+                    Box(Modifier.size(discSize + 10.dp).shadow(14.dp, CircleShape, ambientColor = GOLD[1], spotColor = GOLD[1]).clip(CircleShape).background(Brush.sweepGradient(GOLD)))
                 }
                 val disc = Modifier.size(discSize).then(if (deluxe) Modifier else Modifier.shadow(8.dp, CircleShape)).clip(CircleShape)
                 Box(disc) {
@@ -126,16 +108,16 @@ fun SongPreviewCard(
                     if (deluxe) {
                         // The gold band across the bottom of the disc.
                         Box(
-                            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(44.dp)
+                            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(36.dp)
                                 .background(Brush.verticalGradient(listOf(Color(0xFFF6D77A), Color(0xFFE2AE48)))),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text("DELUXE", color = Color(0xFF7A3A12), fontSize = 17.sp, letterSpacing = 6.sp, modifier = Modifier.padding(bottom = 8.dp))
+                            Text("DELUXE", color = Color(0xFF7A3A12), fontSize = 13.sp, letterSpacing = 5.sp, modifier = Modifier.padding(bottom = 6.dp))
                         }
                     }
                 }
                 // The badge sits on the top of the rim.
-                DifficultyBadge(difficulty, Modifier.align(Alignment.TopCenter).padding(top = (284.dp - discSize) / 2 - 14.dp))
+                DifficultyBadge(difficulty, Modifier.align(Alignment.TopCenter).padding(top = (BOX - discSize) / 2 - 10.dp))
             }
             Text(facts, color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
         }
@@ -147,16 +129,16 @@ private fun DifficultyBadge(difficulty: Difficulty, modifier: Modifier) {
     val look = difficulty.look()
     val icon = look.icon
     Row(
-        modifier.height(28.dp).clip(RoundedCornerShape(14.dp)).background(look.badge)
-            .padding(start = if (icon != null) 4.dp else 22.dp, end = 22.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        modifier.height(20.dp).clip(RoundedCornerShape(10.dp)).background(look.badge)
+            .padding(start = if (icon != null) 3.dp else 16.dp, end = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
-            Box(Modifier.size(22.dp).clip(CircleShape).background(Color(0xFF1A0A00)), contentAlignment = Alignment.Center) {
-                Icon(icon, contentDescription = null, tint = look.badge, modifier = Modifier.size(15.dp))
+            Box(Modifier.size(15.dp).clip(CircleShape).background(Color(0xFF1A0A00)), contentAlignment = Alignment.Center) {
+                Icon(icon, contentDescription = null, tint = look.badge, modifier = Modifier.size(11.dp))
             }
         }
-        Text(difficulty.name.uppercase(), color = look.text, fontSize = 14.sp, letterSpacing = 1.5.sp)
+        Text(difficulty.name.uppercase(), color = look.text, fontSize = 11.sp, letterSpacing = 1.sp)
     }
 }
