@@ -225,7 +225,7 @@ object SongProject {
      */
     fun decodeSettings(text: String): ProjectSettings {
         val o = Json.parse(text) as? Map<*, *> ?: throw IllegalArgumentException("project.json is not a JSON object")
-        if (o["format"] != null && o["format"] != FORMAT) throw IllegalArgumentException("Not a Beatstudio project")
+        if (o["format"] != null && !ProjectMigration.isFormat(o["format"], FORMAT)) throw IllegalArgumentException("Not a Beatstudio project")
         val defaults = ProjectSettings()
         val e = o["editor"] as? Map<*, *> ?: emptyMap<String, Any?>()
         return ProjectSettings(

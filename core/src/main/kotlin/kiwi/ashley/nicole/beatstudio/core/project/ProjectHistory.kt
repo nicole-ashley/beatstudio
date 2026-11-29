@@ -88,7 +88,7 @@ object ProjectHistory {
     /** Reads a version file; [fileName] gives the time and kind when the file itself does not. */
     fun decode(fileName: String, text: String): ProjectVersion {
         val o = Json.parse(text) as? Map<*, *> ?: throw IllegalArgumentException("$fileName is not a JSON object")
-        if (o["format"] != FORMAT) throw IllegalArgumentException("$fileName is not a project version")
+        if (!ProjectMigration.isFormat(o["format"], FORMAT)) throw IllegalArgumentException("$fileName is not a project version")
         val fromName = parseFileName(fileName)
         val savedAt = (o["savedAt"] as? Double)?.toLong() ?: fromName?.savedAt
             ?: throw IllegalArgumentException("$fileName has no time")
