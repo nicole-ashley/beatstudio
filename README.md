@@ -46,7 +46,7 @@ those tests are skipped.
 The first page lists your projects (**Continue a project**), with **Open a project folder** and
 **Change projects folder**. **Start a new project** opens a popup with four ways to start:
 **From YouTube Music**, **From a local audio file** (its title, artist and embedded cover come from its
-tags, or the file name), **From an existing chart or chart.bundle**, and **From a mod song folder**.
+tags, or the file name), **From an existing chart**, and **From a mod song folder**.
 
 **From YouTube Music** starts a project from a song online: type a song or artist, and tap a
 result to hear a preview (from 0:30, fading in; tap again or pick another song to fade it out).

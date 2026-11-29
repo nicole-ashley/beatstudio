@@ -230,7 +230,7 @@ private fun StartDialog(
                     onClick = onAudio,
                 )
                 Choice(
-                    title = "From an existing chart or chart.bundle",
+                    title = "From an existing chart",
                     detail = "A .chart or chart.bundle. Pick the music next.",
                     onClick = onChart,
                 )
