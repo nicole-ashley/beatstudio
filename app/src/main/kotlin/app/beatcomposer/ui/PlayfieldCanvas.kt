@@ -705,20 +705,34 @@ private fun DrawScope.drawRail(
         if (started && p.beat <= beatNow) continue
         path.lineTo(laneX(p.lane.toDouble()), yOf(p.beat))
     }
-    // A glowing ribbon: a wide cyan halo, a soft white body and a bright core.
-    fun stroke(width: Float) = Stroke(width = width, cap = StrokeCap.Round, join = StrokeJoin.Round)
-    drawPath(path, Palette.railGlow.copy(alpha = 0.18f), style = stroke(laneW * 0.62f))
-    drawPath(path, Palette.railGlow.copy(alpha = 0.35f), style = stroke(laneW * 0.46f))
-    drawPath(path, Palette.rail.copy(alpha = 0.85f), style = stroke(laneW * 0.34f))
-    drawPath(path, Palette.railCore, style = stroke(laneW * 0.08f))
+    // As in the game: a long dark tile with a light bevelled edge along the rail, a white line
+    // glowing in the note colour down its middle and a glowing dot at the head. Once pressed it
+    // turns white, with a black line and dot.
     val head = if (started) Offset(laneX(note.laneAt(beatNow)), hitY) else Offset(laneX(note.lane.toDouble()), yOf(note.startBeat))
-    if (started) {
-        // Held: a burst of light where the rail meets the hit line.
-        val r = laneW * 0.32f
-        drawCircle(Brush.radialGradient(listOf(Color.White, Palette.railGlow.copy(alpha = 0.6f), Color.Transparent), head, r), r, head)
+    val tail = Offset(laneX(note.points.last().lane.toDouble()), yOf(note.endBeat))
+    val body = Path().apply {
+        // The tile reaches a little past the head (towards the hit line) and the tail.
+        moveTo(head.x, head.y + tileH * 0.45f)
+        lineTo(head.x, head.y)
+        for (p in note.points) {
+            if (started && p.beat <= beatNow) continue
+            if (p.beat == note.startBeat) continue
+            lineTo(laneX(p.lane.toDouble()), yOf(p.beat))
+        }
+        lineTo(tail.x, tail.y - tileH * 0.15f)
     }
-    drawCircle(Color.White, radius = laneW * 0.06f, center = head)
-    note.swipe?.let { drawArrow(Offset(laneX(note.points.last().lane.toDouble()), yOf(note.endBeat)), tileH * 0.55f, it) }
-    // The head is a full-size tile, the same as a tap.
-    if (!started) drawTile(head.x, head.y, tileW, tileH, null)
+    fun stroke(width: Float, cap: StrokeCap = StrokeCap.Butt) = Stroke(width = width, cap = cap, join = StrokeJoin.Round)
+    val inset = maxOf(2f, tileH * 0.05f)
+    drawPath(body, Color.Black.copy(alpha = 0.3f), style = stroke(tileW + inset))
+    drawPath(body, if (started) Color(0xFFC9CED6) else Color(0xFF6A7680), style = stroke(tileW))
+    drawPath(body, if (started) Color.White else Color(0xFF1B2426), style = stroke(tileW - inset * 2))
+    val glow = Palette.tileGlow
+    if (!started) {
+        for (i in 4 downTo 1) drawPath(path, glow.copy(alpha = 0.14f), style = stroke(laneW * (0.03f + 0.035f * i), StrokeCap.Round))
+    }
+    drawPath(path, if (started) Color.Black else Color.White, style = stroke(laneW * 0.035f, StrokeCap.Round))
+    val dot = laneW * 0.07f
+    if (!started) drawCircle(Brush.radialGradient(listOf(glow.copy(alpha = 0.8f), Color.Transparent), head, dot * 3f), dot * 3f, head)
+    drawCircle(if (started) Color.Black else Color.White, dot, head)
+    note.swipe?.let { drawArrow(tail, tileH * 0.45f, it, if (started) Color.Black else Color.White) }
 }
