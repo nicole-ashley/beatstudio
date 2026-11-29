@@ -1,4 +1,4 @@
-# Beat Composer
+# Beatstudio
 
 An Android app to play, test, edit and create Beatstar custom charts, and export them in the
 format the Beatstar mods (Beatstar replacement and Beatclone) load.

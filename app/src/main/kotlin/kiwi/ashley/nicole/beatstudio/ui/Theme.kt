@@ -110,7 +110,7 @@ private val AppShapes = Shapes(
 )
 
 @Composable
-fun BeatComposerTheme(content: @Composable () -> Unit) {
+fun BeatstudioTheme(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = darkColorScheme(
             primary = Palette.accent,

@@ -77,6 +77,7 @@ data class ProjectSettings(
 object SongProject {
     const val SETTINGS = "project.json"
     const val CHART = "chart.json"
+    // Kept from the app's old name (Beat Composer) so existing projects still open.
     const val FORMAT = "beat-composer-project"
     const val VERSION = 1
 
@@ -221,7 +222,7 @@ object SongProject {
      */
     fun decodeSettings(text: String): ProjectSettings {
         val o = Json.parse(text) as? Map<*, *> ?: throw IllegalArgumentException("project.json is not a JSON object")
-        if (o["format"] != null && o["format"] != FORMAT) throw IllegalArgumentException("Not a Beat Composer project")
+        if (o["format"] != null && o["format"] != FORMAT) throw IllegalArgumentException("Not a Beatstudio project")
         val defaults = ProjectSettings()
         val e = o["editor"] as? Map<*, *> ?: emptyMap<String, Any?>()
         return ProjectSettings(

@@ -43,6 +43,7 @@ data class ProjectVersion(
  */
 object ProjectHistory {
     const val FOLDER = "history"
+    // Kept from the app's old name (Beat Composer) so existing projects still open.
     const val FORMAT = "beat-composer-version"
     const val VERSION = 1
 

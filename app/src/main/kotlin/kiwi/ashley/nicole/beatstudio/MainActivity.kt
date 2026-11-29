@@ -21,7 +21,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kiwi.ashley.nicole.beatstudio.export.ExportViewModel
 import kiwi.ashley.nicole.beatstudio.player.PlayerViewModel
-import kiwi.ashley.nicole.beatstudio.ui.BeatComposerTheme
+import kiwi.ashley.nicole.beatstudio.ui.BeatstudioTheme
 import kiwi.ashley.nicole.beatstudio.ui.ExportScreen
 import kiwi.ashley.nicole.beatstudio.ui.HistoryScreen
 import kiwi.ashley.nicole.beatstudio.ui.LoadScreen
@@ -39,7 +39,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            BeatComposerTheme {
+            BeatstudioTheme {
                 Surface(Modifier.fillMaxSize().background(Palette.backdrop), color = Color.Transparent, contentColor = Palette.onSurface) {
                     Box(Modifier.safeDrawingPadding()) {
                         val vm: PlayerViewModel = viewModel()

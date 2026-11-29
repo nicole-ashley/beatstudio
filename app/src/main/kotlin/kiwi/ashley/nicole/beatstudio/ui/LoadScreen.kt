@@ -32,7 +32,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import kiwi.ashley.nicole.beatstudio.R
 import kiwi.ashley.nicole.beatstudio.core.model.Note
 import kiwi.ashley.nicole.beatstudio.core.moonscraper.RailMode
 import kiwi.ashley.nicole.beatstudio.player.LoadedChart
@@ -109,7 +111,7 @@ private fun ChooseStep(vm: PlayerViewModel, onAskMusic: () -> Unit, onFolderOpen
     LaunchedEffect(vm.projectsFolderName) { vm.refreshProjects() }
 
     StepColumn {
-        Text("Beat Composer", style = MaterialTheme.typography.headlineMedium)
+        Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineMedium)
 
         Text("Continue a project", style = MaterialTheme.typography.titleLarge)
         if (!vm.hasProjectsFolder) {

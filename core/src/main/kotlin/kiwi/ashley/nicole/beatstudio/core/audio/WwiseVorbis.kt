@@ -369,7 +369,7 @@ class WwiseVorbis(private val wem: ByteArray) {
 
         // Comment
         os.vorbisHeader(3)
-        val vendor = "converted from Audiokinetic Wwise by Beat Composer (ww2ogg port)"
+        val vendor = "converted from Audiokinetic Wwise by Beatstudio (ww2ogg port)"
         os.write(vendor.length, 32)
         for (c in vendor) os.write(c.code, 8)
         os.write(0, 32) // no user comments
