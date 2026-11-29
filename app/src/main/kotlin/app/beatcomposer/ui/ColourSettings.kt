@@ -32,11 +32,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -150,8 +152,10 @@ fun ColourEditorScreen(vm: PlayerViewModel, onBack: () -> Unit) {
                     deluxe = vm.deluxe,
                     cover = vm.artworkUri,
                     facts = "",
-                    modifier = Modifier.clip(RoundedCornerShape(12.dp)),
+                    // A whole phone screen, narrower than the card, so the gradient shows as far as the game spreads it.
+                    modifier = Modifier.widthIn(max = 300.dp).align(Alignment.CenterHorizontally).clip(RoundedCornerShape(16.dp)),
                     colours = c,
+                    screen = true,
                 )
                 GradientGroup("Background", c.gradient, linear = false, onPick = { i, title -> // ColorGradient
                     picking = ColourPick("Menu $title", c.gradient[i].colour, false) { v -> set(c.copy(gradient = c.gradient.withColour(i, v!!))) }
@@ -321,9 +325,9 @@ private fun PlayAreaPreview(c: SongColours, level: Int, streak: StreakColours) {
 
 /** A top-level group of the editor: a card with a title (and an optional note). */
 @Composable
-private fun SectionCard(title: String, note: String? = null, content: @Composable () -> Unit) {
+private fun SectionCard(title: String, note: String? = null, content: @Composable ColumnScope.() -> Unit) {
     OutlinedCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
             note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             content()
