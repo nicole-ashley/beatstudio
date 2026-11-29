@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -35,6 +36,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -74,8 +76,8 @@ fun ColourSettings(vm: PlayerViewModel, onOpenColours: () -> Unit) {
 }
 
 /**
- * The colour editor: every colour of the song's config.json, in the same groups as the community
- * config editor, with a preview of the song select and of the game background.
+ * The colour editor: every colour of the song's config.json, grouped by where it shows in the game,
+ * with a preview of the song select and of the game background.
  */
 @Composable
 fun ColourEditorScreen(vm: PlayerViewModel, onBack: () -> Unit) {
@@ -106,20 +108,21 @@ fun ColourEditorScreen(vm: PlayerViewModel, onBack: () -> Unit) {
         ) {
             // Previews: the song select (menu gradient) and the background while playing.
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PreviewBox("Menu", songBackground(c), Modifier.weight(1f))
-                PreviewBox("In game", gameBackground(c), Modifier.weight(1f))
+                PreviewBox("Song list", songBackground(c), Modifier.weight(1f))
+                PreviewBox("While playing", gameBackground(c), Modifier.weight(1f))
             }
+            Text("Start from", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { generating = true }) { Text("From a colour") }
+                OutlinedButton(onClick = { generating = true }) { Text("A colour") }
                 vm.artworkUri?.let { cover ->
                     OutlinedButton(onClick = {
                         scope.launch {
                             val base = withContext(Dispatchers.IO) { coverColour(context, cover) }
                             if (base != null) vm.changeColours(SongColours.fromBase(base)) else vm.message = "Could not read the cover"
                         }
-                    }) { Text("From cover") }
+                    }) { Text("The cover") }
                 }
-                OutlinedButton(onClick = { pickConfig.launch(arrayOf("application/json", "*/*")) }) { Text("Import config.json") }
+                OutlinedButton(onClick = { pickConfig.launch(arrayOf("application/json", "*/*")) }) { Text("A config.json") }
                 if (c != null) OutlinedButton(onClick = { vm.changeColours(null) }) { Text("Game default") }
             }
             if (c == null) {
@@ -132,38 +135,52 @@ fun ColourEditorScreen(vm: PlayerViewModel, onBack: () -> Unit) {
             }
             fun set(new: SongColours) = vm.changeColours(new)
 
-            // Our own grouping, by where each colour shows up in the game (config.json keys in brackets).
-            Section("Backgrounds")
-            GradientSection("Song list", c.gradient, onPick = { i, title -> // ColorGradient
-                picking = ColourPick(title, c.gradient[i].colour, false) { v -> set(c.copy(gradient = c.gradient.withColour(i, v!!))) }
-            }, onCount = { set(c.copy(gradient = c.gradient.resized(it))) })
-            GradientSection("While playing", c.gradientInGame, onPick = { i, title -> // ColorGradientInGame
-                picking = ColourPick(title, c.gradientInGame[i].colour, false) { v -> set(c.copy(gradientInGame = c.gradientInGame.withColour(i, v!!))) }
-            }, onCount = { set(c.copy(gradientInGame = c.gradientInGame.resized(it))) })
+            // Our own grouping, by where each colour shows up in the game (config.json keys in comments).
+            SectionCard("Backgrounds") {
+                GradientGroup("Song list", c.gradient, linear = false, onPick = { i, title -> // ColorGradient
+                    picking = ColourPick(title, c.gradient[i].colour, false) { v -> set(c.copy(gradient = c.gradient.withColour(i, v!!))) }
+                }, onCount = { set(c.copy(gradient = c.gradient.resized(it))) })
+                GradientGroup("While playing", c.gradientInGame, linear = true, onPick = { i, title -> // ColorGradientInGame
+                    picking = ColourPick(title, c.gradientInGame[i].colour, false) { v -> set(c.copy(gradientInGame = c.gradientInGame.withColour(i, v!!))) }
+                }, onCount = { set(c.copy(gradientInGame = c.gradientInGame.resized(it))) })
+            }
 
-            Section("Song disc")
-            ColourRow("Main", c.base) { picking = ColourPick("Disc: main", it, false) { v -> set(c.copy(base = v!!)) } } // BaseColor
-            ColourRow("Shade", c.dark) { picking = ColourPick("Disc: shade", it, false) { v -> set(c.copy(dark = v!!)) } } // DarkColor
-
-            Section("Streak levels") // StreakConfig
-            c.streaks.forEachIndexed { i, s ->
-                val level = "Level ${i + 1}"
-                Text(level, style = MaterialTheme.typography.labelLarge)
-                fun put(n: StreakColours) = set(c.copy(streaks = c.streaks.toMutableList().also { it[i] = n }))
-                ColourRow("Glow around notes", s.glow) { picking = ColourPick("$level: glow around notes", it, false) { v -> put(s.copy(glow = v!!)) } }
-                ColourRow("Perfect line", s.perfectBar) { picking = ColourPick("$level: perfect line", it, false) { v -> put(s.copy(perfectBar = v!!)) } }
-                ColourRow("Effects", s.vfx) { picking = ColourPick("$level: effects", it, false) { v -> put(s.copy(vfx = v!!)) } }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Flip the perfect line", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                    Switch(checked = s.invertPerfectBar, onCheckedChange = { put(s.copy(invertPerfectBar = it)) })
+            SectionCard("Song disc") {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Swatch("Main", c.base, Modifier.weight(1f)) { picking = ColourPick("Disc: main", it, false) { v -> set(c.copy(base = v!!)) } } // BaseColor
+                    Swatch("Shade", c.dark, Modifier.weight(1f)) { picking = ColourPick("Disc: shade", it, false) { v -> set(c.copy(dark = v!!)) } } // DarkColor
+                    Spacer(Modifier.weight(1f))
                 }
             }
 
-            Section("Details")
-            ColourRow("Stage marker edge", c.checkpointOutline) { picking = ColourPick("Stage marker edge", it, false) { v -> set(c.copy(checkpointOutline = v!!)) } } // CheckpointOutlineColour
-            ColourRow("Lane glow", c.trackIntensityGlow) { picking = ColourPick("Lane glow", it, true) { v -> set(c.copy(trackIntensityGlow = v)) } } // TrackIntensityGlow
-            ColourRow("Effects", c.vfx) { picking = ColourPick("Effects", it, true) { v -> set(c.copy(vfx = v)) } } // VFXColor
-            ColourRow("Effects, second colour", c.vfxAlternative) { picking = ColourPick("Effects, second colour", it, true) { v -> set(c.copy(vfxAlternative = v)) } } // VFXAlternativeColor
+            SectionCard("Streak levels") { // StreakConfig
+                c.streaks.forEachIndexed { i, s ->
+                    val level = "Level ${i + 1}"
+                    fun put(n: StreakColours) = set(c.copy(streaks = c.streaks.toMutableList().also { it[i] = n }))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        GroupTitle(level, Modifier.weight(1f))
+                        Text("Flip perfect line", style = MaterialTheme.typography.labelSmall)
+                        Spacer(Modifier.size(6.dp))
+                        Switch(checked = s.invertPerfectBar, onCheckedChange = { put(s.copy(invertPerfectBar = it)) })
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Swatch("Note glow", s.glow, Modifier.weight(1f)) { picking = ColourPick("$level: glow around notes", it, false) { v -> put(s.copy(glow = v!!)) } }
+                        Swatch("Perfect line", s.perfectBar, Modifier.weight(1f)) { picking = ColourPick("$level: perfect line", it, false) { v -> put(s.copy(perfectBar = v!!)) } }
+                        Swatch("Effects", s.vfx, Modifier.weight(1f)) { picking = ColourPick("$level: effects", it, false) { v -> put(s.copy(vfx = v!!)) } }
+                    }
+                }
+            }
+
+            SectionCard("Details", note = "Lane glow and effects are optional: None keeps the game's own.") {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Swatch("Stage marker edge", c.checkpointOutline, Modifier.weight(1f)) { picking = ColourPick("Stage marker edge", it, false) { v -> set(c.copy(checkpointOutline = v!!)) } } // CheckpointOutlineColour
+                    Swatch("Lane glow", c.trackIntensityGlow, Modifier.weight(1f)) { picking = ColourPick("Lane glow", it, true) { v -> set(c.copy(trackIntensityGlow = v)) } } // TrackIntensityGlow
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Swatch("Effects", c.vfx, Modifier.weight(1f)) { picking = ColourPick("Effects", it, true) { v -> set(c.copy(vfx = v)) } } // VFXColor
+                    Swatch("Effects, second", c.vfxAlternative, Modifier.weight(1f)) { picking = ColourPick("Effects, second colour", it, true) { v -> set(c.copy(vfxAlternative = v)) } } // VFXAlternativeColor
+                }
+            }
             Spacer(Modifier.height(24.dp))
         }
     }
@@ -209,41 +226,63 @@ private fun PreviewBox(label: String, brush: Brush, modifier: Modifier) {
     }
 }
 
+/** A top-level group of the editor: a card with a title (and an optional note). */
 @Composable
-private fun Section(title: String) {
-    Spacer(Modifier.height(4.dp))
-    Text(title, style = MaterialTheme.typography.titleSmall)
+private fun SectionCard(title: String, note: String? = null, content: @Composable () -> Unit) {
+    OutlinedCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            content()
+        }
+    }
 }
 
-/** The gradient runs from the centre out: name its colours that way. */
-private fun bandName(i: Int, count: Int) = when (i) {
-    0 -> "Centre"
-    count - 1 -> "Edge"
-    else -> if (count == 3) "Middle" else "Middle ${i}"
+/** A group inside a [SectionCard]: smaller, in the accent colour. */
+@Composable
+private fun GroupTitle(title: String, modifier: Modifier = Modifier) {
+    Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = modifier)
 }
 
+/** The gradient runs from the centre (or the top) out: name its colours that way. */
+private fun bandName(i: Int, count: Int, linear: Boolean) = when (i) {
+    0 -> if (linear) "Top" else "Centre"
+    count - 1 -> if (linear) "Bottom" else "Edge"
+    else -> if (count == 3) "Middle" else "Middle $i"
+}
+
+/** A gradient: a strip showing it, then its colours side by side, with − and + to change how many. */
 @Composable
-private fun GradientSection(title: String, stops: List<ColourStop>, onPick: (Int, String) -> Unit, onCount: (Int) -> Unit) {
+private fun GradientGroup(title: String, stops: List<ColourStop>, linear: Boolean, onPick: (Int, String) -> Unit, onCount: (Int) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+        GroupTitle(title, Modifier.weight(1f))
         TextButton(onClick = { onCount(stops.size - 1) }, enabled = stops.size > 2) { Text("−") }
         TextButton(onClick = { onCount(stops.size + 1) }, enabled = stops.size < 8) { Text("+") }
     }
-    stops.forEachIndexed { i, s -> ColourRow(bandName(i, stops.size), s.colour) { onPick(i, "$title: ${bandName(i, stops.size).lowercase()}") } }
+    val sorted = stops.sortedBy { it.time }.map { it.time.toFloat() to rgb(it.colour) }.toTypedArray()
+    Box(Modifier.fillMaxWidth().height(14.dp).clip(RoundedCornerShape(7.dp)).background(Brush.horizontalGradient(*sorted)))
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        stops.forEachIndexed { i, s ->
+            val name = bandName(i, stops.size, linear)
+            Swatch(name, s.colour, Modifier.width(76.dp)) { onPick(i, "$title: ${name.lowercase()}") }
+        }
+    }
 }
 
-/** One colour field: its name, a swatch and its hex code; tap to change it. */
+/** A colour as a tile: a big swatch, its name and hex code; tap to change it. */
 @Composable
-private fun ColourRow(label: String, colour: Int?, onClick: (Int?) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { onClick(colour) }.padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+private fun Swatch(label: String, colour: Int?, modifier: Modifier = Modifier, onClick: (Int?) -> Unit) {
+    Column(
+        modifier.clip(RoundedCornerShape(8.dp)).clickable { onClick(colour) }.padding(vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        val swatch = Modifier.size(26.dp).clip(CircleShape)
-        if (colour != null) Box(swatch.background(rgb(colour))) else Box(swatch.border(1.dp, Color.Gray, CircleShape))
-        Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-        Text(colour?.let { "#" + SongColours.hex(it) } ?: "none", style = MaterialTheme.typography.bodySmall)
+        val shape = RoundedCornerShape(10.dp)
+        val tile = Modifier.fillMaxWidth().height(36.dp).clip(shape)
+        if (colour != null) Box(tile.background(rgb(colour)).border(1.dp, Color.White.copy(alpha = 0.25f), shape))
+        else Box(tile.border(1.dp, Color.Gray, shape))
+        Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+        Text(colour?.let { "#" + SongColours.hex(it) } ?: "none", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

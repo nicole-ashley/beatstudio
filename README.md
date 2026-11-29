@@ -320,6 +320,7 @@ project (set them in **Project settings**); the export page only shows them. The
   (main `BaseColor`, shade `DarkColor`), the four streak levels (`StreakConfig`: glow around notes,
   perfect line, effects, flip the perfect line) and details (stage marker edge
   `CheckpointOutlineColour`, lane glow `TrackIntensityGlow`, effects `VFXColor` and `VFXAlternativeColor`).
+  Each group is a card; gradients show as a strip with their colours side by side.
   It can also make the whole set from one colour or from the cover,
   or import a `config.json`. Loading a song folder reads its `config.json`.
 - `artwork.bundle`: written from scratch (a Sprite and a 512 x 512 ETC1 Texture2D, byte for byte like the
