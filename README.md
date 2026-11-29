@@ -324,7 +324,8 @@ project (set them in **Project settings**); the export page only shows them. The
   Hard, 5 for Extreme; inside of notes, perfect bar, sparkles at the track sides, white perfect text) and details (stage marker edge
   `CheckpointOutlineColour`, lane glow `TrackIntensityGlow`, effects `VFXColor` and `VFXAlternativeColor`).
   Each group is a card; gradients also show as a strip with their colours side by side.
-  It can also make the whole set from one colour or from the cover,
+  It can also make the whole set from one colour or from the cover (choosing a cover for a project
+  that has no colours of its own does this automatically),
   or import a `config.json`. Loading a song folder reads its `config.json`. The app itself takes the
   project's colours too (`ThemeColours.fromSong` in `ui/Theme.kt`): the backdrop comes from the menu
   gradient, darkened, and the surfaces and accents from the main colour; judgement colours stay the same.

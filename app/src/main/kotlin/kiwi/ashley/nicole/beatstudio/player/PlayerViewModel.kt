@@ -1440,6 +1440,13 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         artworkUri = picture
         artworkName = picture?.let(projects::displayName)
         saveProject()
+        // A project without its own colours gets a palette from its new cover, as "The cover" in Song colours does.
+        if (picture != null && songColours == null) {
+            viewModelScope.launch {
+                val base = withContext(Dispatchers.IO) { coverColour(getApplication(), picture) }
+                if (base != null && songColours == null && artworkUri == picture) changeColours(SongColours.fromBase(base))
+            }
+        }
     }
 
     /**
