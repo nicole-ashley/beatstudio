@@ -8,6 +8,7 @@ import androidx.documentfile.provider.DocumentFile
 import kiwi.ashley.nicole.beatstudio.core.model.BeatstarChart
 import kiwi.ashley.nicole.beatstudio.core.project.ProjectFile
 import kiwi.ashley.nicole.beatstudio.core.project.ProjectHistory
+import kiwi.ashley.nicole.beatstudio.core.project.ProjectMigration
 import kiwi.ashley.nicole.beatstudio.core.project.ProjectVersion
 import kiwi.ashley.nicole.beatstudio.core.project.VersionInfo
 import kiwi.ashley.nicole.beatstudio.core.project.VersionKind
@@ -76,6 +77,7 @@ class ProjectStore(private val context: Context) {
     fun open(uri: Uri): OpenedProject {
         val dir = dir(uri)
         val settingsFile = dir.findFile(SongProject.SETTINGS) ?: error("No ${SongProject.SETTINGS} in this folder: it is not a project")
+        migrate(dir, settingsFile)
         val settings = SongProject.decodeSettings(readText(settingsFile.uri))
         val chartFile = dir.findFile(SongProject.CHART) ?: error("The project has no ${SongProject.CHART}")
         val chart = SongProject.decodeChart(readText(chartFile.uri))
@@ -222,6 +224,23 @@ class ProjectStore(private val context: Context) {
         }
         if (!tmp.renameTo(fileName)) error("Cannot rename $tmpName")
         return ProjectFile(fileName, originalName)
+    }
+
+    /**
+     * Rewrites `project.json` and the kept versions of a project saved under the app's old name
+     * with the new format ids. Best effort: a file that cannot be rewritten still opens, since the
+     * decoders accept the old ids too.
+     */
+    private fun migrate(dir: DocumentFile, settingsFile: DocumentFile) {
+        val files = listOf(settingsFile) + (historyDir(dir, create = false)?.let { history -> versionFiles(history).map { it.first } } ?: emptyList())
+        for (f in files) {
+            try {
+                val text = ProjectMigration.migrate(readText(f.uri)) ?: continue
+                requireNotNull(resolver.openOutputStream(f.uri, "wt")) { "Cannot write ${f.name}" }.use { it.write(text.toByteArray()) }
+            } catch (e: Exception) {
+                // Left as it is; tried again the next time the project is opened.
+            }
+        }
     }
 
     private fun write(dir: DocumentFile, name: String, bytes: ByteArray) {
