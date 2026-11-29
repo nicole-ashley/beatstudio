@@ -22,6 +22,8 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -335,20 +337,30 @@ private fun PlayAreaPreview(c: SongColours, top: Boolean, streak: StreakColours)
                 ),
             )
             drawText(label, topLeft = Offset((bl + br) / 2 - (label.size.width - spacing.toPx()) / 2, (barTop + barBot) / 2 - label.size.height / 2))
-            // Notes: dark tiles with a white line glowing in the streak's note colour.
+            // Notes: dark tiles with a white line glowing in the streak's note colour, following the
+            // track's perspective (each edge runs along its lane line).
+            fun quad(t0: Float, t1: Float, yTop: Float, yBot: Float, inX: Float, inTop: Float, inBot: Float) = Path().apply {
+                moveTo(xAt(t0, yTop) + inX, yTop + inTop); lineTo(xAt(t1, yTop) - inX, yTop + inTop)
+                lineTo(xAt(t1, yBot) - inX, yBot - inBot); lineTo(xAt(t0, yBot) + inX, yBot - inBot); close()
+            }
+            val round = Stroke(width = 5.dp.toPx(), join = StrokeJoin.Round)
             listOf(0 to 0.34f, 2 to 0.45f, 0 to 0.58f).forEach { (lane, y) ->
+                val t0 = lane / 3f; val t1 = (lane + 1) / 3f
                 val ty = h * y
-                val l = xAt(lane / 3f, ty) + 3.dp.toPx(); val r = xAt((lane + 1) / 3f, ty) - 3.dp.toPx()
-                val th = (r - l) * 0.72f
-                drawRoundRect(Color(0xFF59646E), Offset(l, ty), Size(r - l, th), CornerRadius(6.dp.toPx()))
-                drawRoundRect(Color(0xFF1B2426), Offset(l + 2.dp.toPx(), ty + 2.dp.toPx()), Size(r - l - 4.dp.toPx(), th - 5.dp.toPx()), CornerRadius(5.dp.toPx()))
+                val th = (xAt(t1, ty) - xAt(t0, ty)) * 0.72f
+                val gap = 4.dp.toPx()
+                val edge = quad(t0, t1, ty, ty + th, gap, 0f, 0f)
+                // Rounded corners: fill, plus a thick round-joined stroke of the same path.
+                drawPath(edge, Color(0xFF6A7680)); drawPath(edge, Color(0xFF6A7680), style = round)
+                val body = quad(t0, t1, ty, ty + th, gap + 2.dp.toPx(), 2.dp.toPx(), 3.dp.toPx())
+                drawPath(body, Color(0xFF1B2426)); drawPath(body, Color(0xFF1B2426), style = Stroke(width = 3.dp.toPx(), join = StrokeJoin.Round))
                 val lineY = ty + th * 0.48f
-                val ll = l + (r - l) * 0.18f; val lr = r - (r - l) * 0.18f
+                val ll = xAt(t0, lineY) + (xAt(t1, lineY) - xAt(t0, lineY)) * 0.2f
+                val lr = xAt(t1, lineY) - (xAt(t1, lineY) - xAt(t0, lineY)) * 0.2f
                 for (k in 4 downTo 1) {
-                    val g = k * 2.dp.toPx()
-                    drawRoundRect(rgb(streak.glow).copy(alpha = 0.16f), Offset(ll - g, lineY - g), Size(lr - ll + 2 * g, 4.dp.toPx() + 2 * g), CornerRadius(g))
+                    drawLine(rgb(streak.glow).copy(alpha = 0.16f), Offset(ll, lineY), Offset(lr, lineY), strokeWidth = (3 + 3 * k).dp.toPx(), cap = StrokeCap.Round)
                 }
-                drawRect(Color.White, Offset(ll, lineY), Size(lr - ll, 4.dp.toPx()))
+                drawLine(Color.White, Offset(ll, lineY), Offset(lr, lineY), strokeWidth = 3.dp.toPx(), cap = StrokeCap.Round)
             }
             // Sparkles at the track sides.
             listOf(0.35f, 0.5f, 0.65f, 0.85f).forEachIndexed { i, y ->

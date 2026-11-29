@@ -636,42 +636,46 @@ private fun DrawScope.drawHandle(center: Offset, radius: Float, filled: Boolean)
     drawCircle(Color.White, radius * 0.35f, center)
 }
 
-/** A note tile: a bright white pad with a violet glow, a tap mark or a swipe arrow in the middle. */
+/**
+ * A note tile as the game draws it: a dark pad with a light bevelled edge, and in the middle a white
+ * line (or a swipe arrow) glowing in the note colour.
+ */
 private fun DrawScope.drawTile(cx: Float, cy: Float, w: Float, h: Float, swipe: Swipe?) {
     val topLeft = Offset(cx - w / 2, cy - h / 2)
-    val corner = h * 0.28f
-    // Glow: a few widening, fading outlines.
-    for (i in 1..3) {
-        val pad = h * 0.07f * i
-        drawRoundRect(
-            Palette.tileGlow.copy(alpha = 0.22f / i), Offset(topLeft.x - pad, topLeft.y - pad), Size(w + pad * 2, h + pad * 2),
-            CornerRadius(corner + pad),
-        )
-    }
-    // Body: white at the top shading to lavender at the bottom, with a shine across the top half.
+    val corner = h * 0.16f
+    // A soft shadow under the tile, then the bevelled edge and the dark body.
+    drawRoundRect(Color.Black.copy(alpha = 0.35f), Offset(topLeft.x, topLeft.y + h * 0.05f), Size(w, h), CornerRadius(corner))
     drawRoundRect(
-        Brush.verticalGradient(listOf(Palette.tile, Palette.tileShade), startY = topLeft.y, endY = topLeft.y + h),
+        Brush.verticalGradient(listOf(Color(0xFF8A96A0), Color(0xFF3C464E)), startY = topLeft.y, endY = topLeft.y + h),
         topLeft, Size(w, h), CornerRadius(corner),
     )
+    val inset = maxOf(2f, h * 0.05f)
     drawRoundRect(
-        Color.White.copy(alpha = 0.55f), Offset(topLeft.x + w * 0.06f, topLeft.y + h * 0.08f), Size(w * 0.88f, h * 0.32f),
-        CornerRadius(h * 0.16f),
+        Brush.verticalGradient(listOf(Color(0xFF232E31), Color(0xFF151C1E)), startY = topLeft.y, endY = topLeft.y + h),
+        Offset(topLeft.x + inset, topLeft.y + inset), Size(w - inset * 2, h - inset * 2.4f), CornerRadius(corner * 0.8f),
     )
-    drawRoundRect(Palette.tileEdge, topLeft, Size(w, h), CornerRadius(corner), style = Stroke(width = 2f))
+    val glow = Palette.tileGlow
     if (swipe == null) {
-        drawLine(Palette.tileMark, Offset(cx - w * 0.22f, cy), Offset(cx + w * 0.22f, cy), h * 0.14f, StrokeCap.Round)
+        val half = w * 0.3f
+        val thick = h * 0.1f
+        // Glow: a few widening, fading copies of the line, then the white line itself.
+        for (i in 4 downTo 1) {
+            drawLine(glow.copy(alpha = 0.16f), Offset(cx - half, cy), Offset(cx + half, cy), thick + h * 0.07f * i, StrokeCap.Round)
+        }
+        drawLine(Color.White, Offset(cx - half, cy), Offset(cx + half, cy), thick, StrokeCap.Round)
     } else {
-        drawArrow(Offset(cx, cy), h * 0.36f, swipe, Palette.tileMark)
+        drawArrow(Offset(cx, cy), h * 0.3f, swipe, glow.copy(alpha = 0.35f), widthScale = 1.9f)
+        drawArrow(Offset(cx, cy), h * 0.3f, swipe, Color.White)
     }
 }
 
-private fun DrawScope.drawArrow(center: Offset, half: Float, swipe: Swipe, color: Color = Palette.swipe) {
+private fun DrawScope.drawArrow(center: Offset, half: Float, swipe: Swipe, color: Color = Palette.swipe, widthScale: Float = 1f) {
     val len = sqrt((swipe.dx * swipe.dx + swipe.dy * swipe.dy).toFloat())
     val ux = swipe.dx / len
     val uy = swipe.dy / len
     val tip = Offset(center.x + ux * half, center.y + uy * half)
     val tail = Offset(center.x - ux * half, center.y - uy * half)
-    val stroke = half * 0.32f
+    val stroke = half * 0.32f * widthScale
     drawLine(color, tail, tip, stroke, StrokeCap.Round)
     // Arrow head: two lines at ±135° from the direction.
     val head = half * 0.65f
@@ -713,7 +717,7 @@ private fun DrawScope.drawRail(
         val r = laneW * 0.32f
         drawCircle(Brush.radialGradient(listOf(Color.White, Palette.railGlow.copy(alpha = 0.6f), Color.Transparent), head, r), r, head)
     }
-    drawCircle(Palette.tileMark, radius = laneW * 0.06f, center = head)
+    drawCircle(Color.White, radius = laneW * 0.06f, center = head)
     note.swipe?.let { drawArrow(Offset(laneX(note.points.last().lane.toDouble()), yOf(note.endBeat)), tileH * 0.55f, it) }
     // The head is a full-size tile, the same as a tap.
     if (!started) drawTile(head.x, head.y, tileW, tileH, null)

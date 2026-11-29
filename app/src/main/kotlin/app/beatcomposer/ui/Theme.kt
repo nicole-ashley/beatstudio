@@ -24,8 +24,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * The app's colours: a night-time rhythm game look, with a dark backdrop, glassy lanes, bright
- * white tiles with a coloured glow and bright accents. The backdrop, surfaces and accents follow
+ * The app's colours: a night-time rhythm game look, with a dark backdrop, glassy lanes, dark
+ * notes with a glowing white line (as in the game) and bright accents. The backdrop, surfaces and accents follow
  * the open project's colours ([ThemeColours]); the judgement colours stay the same.
  */
 object Palette {
@@ -119,7 +119,8 @@ data class ThemeColours(
             selected = Color(0xFF6A35C9),
             trackEdge = Color(0xFFB77BFF),
             tileShade = Color(0xFFD8CCFF),
-            tileGlow = Color(0xFFA56BFF),
+            // The warm glow of the game's notes.
+            tileGlow = Color(0xFFFFB878),
             tileMark = Color(0xFF5A2BB8),
             hold = Color(0xFF8C6BFF),
             accent = Color(0xFFFF5FC8),
@@ -153,7 +154,8 @@ data class ThemeColours(
                 selected = dim(main, 0.25f),
                 trackEdge = accent,
                 tileShade = lerp(Color.White, main, 0.18f),
-                tileGlow = accent,
+                // The game's note glow: the first streak level's note colour, brightened.
+                tileGlow = c.streaks.firstOrNull()?.let { bright(rgb(it.glow), 0.5f) } ?: accent,
                 tileMark = dim(main, 0.3f),
                 hold = bright(rgb(c.dark), 0.4f),
                 accent = accent,
