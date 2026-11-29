@@ -43,13 +43,23 @@ those tests are skipped.
 
 ## Using the player
 
-The first page asks one question: **Open a chart or chart.bundle**, **Open a song folder**, or
-**New empty chart**.
+The first page lists your projects (**Continue a project**), with **Open a project folder** and
+**Change projects folder**. **Start a new project** opens a popup with four ways to start:
+**From YouTube Music**, **From a local audio file** (its title, artist and embedded cover come from its
+tags, or the file name), **From an existing chart or chart.bundle**, and **From a mod song folder**.
+
+**From YouTube Music** starts a project from a song online: type a song or artist, and tap a
+result to hear a preview (from 0:30, fading in; tap again or pick another song to fade it out).
+**Use this song** downloads its audio as the music and its album cover as the cover (black bars cut
+off, cut to a square), in a window that shows the progress. The title and artist come from the song
+and can be changed in Project settings. The tempo page comes next, as for a new chart. This uses
+[NewPipe Extractor](https://github.com/TeamNewPipe/NewPipeExtractor) and can stop working when
+YouTube changes; downloading from YouTube is against its terms, so the app is for sideloading only.
 
 1. **Chart**: a Moonscraper `.chart` or a Beatstar `chart.bundle`; a mod song folder (`info.json` +
-   `chart.bundle` + `audio.bundle`); or an empty chart. For `.chart` files you can switch between the
+   `chart.bundle` + `audio.bundle`); or a song (from YouTube Music or an audio file) with an empty chart. For `.chart` files you can switch between the
    current and the legacy rail systems on the next page.
-2. **Music** (after a chart file or a new chart): pick an audio file (MP3, OGG, FLAC...) or Beatstar
+2. **Music** (after a chart file): pick an audio file (MP3, OGG, FLAC...) or Beatstar
    audio: an `audio.bundle`, a game cache `__data` file or a `.wem`, or continue without music. Wwise
    Vorbis audio is converted to Ogg Vorbis on the phone (a port of ww2ogg, BSD licence, see
    `core/src/main/resources/kiwi/ashley/nicole/beatstudio/core/audio/WW2OGG-LICENSE.txt`). A song folder's
@@ -390,3 +400,7 @@ no licence, so no code was copied: this is a new implementation of the documente
 
 The Wwise Vorbis converter is a Kotlin port of [ww2ogg](https://github.com/hcs64/ww2ogg) by Adam
 Gashlin, with its packed codebooks, under its BSD licence (copyright Xiph.org Foundation and Adam Gashlin).
+
+YouTube search and downloads use [NewPipe Extractor](https://github.com/TeamNewPipe/NewPipeExtractor)
+by Team NewPipe, under the GPL v3 (a library dependency, no code copied). An APK built with it is a
+GPL v3 work: share its source under the GPL v3 with anyone you give the APK to.

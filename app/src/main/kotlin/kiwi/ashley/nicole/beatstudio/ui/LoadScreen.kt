@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
@@ -65,9 +66,11 @@ fun LoadScreen(
     onContinue: () -> Unit,
     /** Back to the first question. */
     onBack: () -> Unit,
+    /** Start a project from a YouTube search (a projects folder is chosen by then). */
+    onSearchYouTube: () -> Unit,
 ) {
     when (step) {
-        LoadStep.Choose -> ChooseStep(vm, onAskMusic, onFolderOpened, onContinue)
+        LoadStep.Choose -> ChooseStep(vm, onAskMusic, onFolderOpened, onContinue, onSearchYouTube)
         LoadStep.Music -> MusicStep(vm, onContinue, onBack)
         LoadStep.Preparing -> PreparingStep(vm, onContinue, onBack)
     }
@@ -82,13 +85,27 @@ private fun StepColumn(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun ChooseStep(vm: PlayerViewModel, onAskMusic: () -> Unit, onFolderOpened: () -> Unit, onContinue: () -> Unit) {
+private fun ChooseStep(
+    vm: PlayerViewModel,
+    onAskMusic: () -> Unit,
+    onFolderOpened: () -> Unit,
+    onContinue: () -> Unit,
+    onSearchYouTube: () -> Unit,
+) {
     val pickChart = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null && vm.openChart(uri)) onAskMusic()
     }
     val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null && vm.openSongFolder(uri)) onFolderOpened()
     }
+    // Like a song folder: wait for the music (and its tags), then the tempo page.
+    val pickAudio = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            vm.newChartFromAudio(uri)
+            onFolderOpened()
+        }
+    }
+    var startAsk by remember { mutableStateOf(false) }
     // Every song is a project: starting one without a projects folder asks for the folder first.
     var pendingStart by remember { mutableStateOf<(() -> Unit)?>(null) }
     val pickProjectsFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -142,26 +159,10 @@ private fun ChooseStep(vm: PlayerViewModel, onAskMusic: () -> Unit, onFolderOpen
             }
         }
 
-        Text("Start a new project", style = MaterialTheme.typography.titleLarge)
-
-        Choice(
-            title = "Open a chart or chart.bundle",
-            detail = "A Moonscraper .chart file or a Beatstar chart.bundle. You pick the music next.",
-            primary = vm.hasProjectsFolder && vm.projectList.isEmpty(),
-        ) { withProjectsFolder { pickChart.launch(arrayOf("*/*")) } }
-        Choice(
-            title = "Open a song folder",
-            detail = "A mod song folder with chart.bundle, info.json and audio.bundle: everything comes from the folder.",
-        ) { withProjectsFolder { pickFolder.launch(null) } }
-        Choice(
-            title = "New empty chart",
-            detail = "Start from nothing. You pick the music next, then find its tempo.",
-        ) {
-            withProjectsFolder {
-                vm.newChart()
-                onAskMusic()
-            }
-        }
+        Button(
+            onClick = { startAsk = true },
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+        ) { Text("Start a new project") }
 
         vm.error?.let { Text(it, color = Palette.miss) }
 
@@ -172,6 +173,61 @@ private fun ChooseStep(vm: PlayerViewModel, onAskMusic: () -> Unit, onFolderOpen
             }
         }
     }
+
+    if (startAsk) {
+        fun start(action: () -> Unit) {
+            startAsk = false
+            withProjectsFolder(action)
+        }
+        StartDialog(
+            onYouTube = { start(onSearchYouTube) },
+            onAudio = { start { pickAudio.launch(arrayOf("*/*")) } },
+            onChart = { start { pickChart.launch(arrayOf("*/*")) } },
+            onFolder = { start { pickFolder.launch(null) } },
+            onDismiss = { startAsk = false },
+        )
+    }
+}
+
+/** How to start a new project, in a popup over the first page. */
+@Composable
+private fun StartDialog(
+    onYouTube: () -> Unit,
+    onAudio: () -> Unit,
+    onChart: () -> Unit,
+    onFolder: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Start a new project") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Choice(
+                    title = "From YouTube Music",
+                    detail = "Search for a song, and use the audio and cover.",
+                    onClick = onYouTube,
+                )
+                Choice(
+                    title = "From a local audio file",
+                    detail = "Use an audio file from your phone.",
+                    onClick = onAudio,
+                )
+                Choice(
+                    title = "From an existing chart or chart.bundle",
+                    detail = "A .chart or chart.bundle. Pick the music next.",
+                    onClick = onChart,
+                )
+                Choice(
+                    title = "From a mod song folder",
+                    detail = "A folder with chart.bundle, info.json and audio.bundle.",
+                    onClick = onFolder,
+                )
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 /** A project in the projects folder. */

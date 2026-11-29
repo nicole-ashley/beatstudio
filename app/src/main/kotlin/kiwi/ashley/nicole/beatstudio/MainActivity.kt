@@ -19,7 +19,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
+import android.net.Uri
 import kiwi.ashley.nicole.beatstudio.export.ExportViewModel
+import kiwi.ashley.nicole.beatstudio.online.YouTubeViewModel
 import kiwi.ashley.nicole.beatstudio.player.PlayerViewModel
 import kiwi.ashley.nicole.beatstudio.ui.BeatstudioTheme
 import kiwi.ashley.nicole.beatstudio.ui.ColourEditorScreen
@@ -32,10 +34,10 @@ import kiwi.ashley.nicole.beatstudio.ui.Palette
 import kiwi.ashley.nicole.beatstudio.ui.PlayerScreen
 import kiwi.ashley.nicole.beatstudio.ui.ProjectScreen
 import kiwi.ashley.nicole.beatstudio.ui.TempoScreen
-import kiwi.ashley.nicole.beatstudio.ui.BeatstudioTheme
+import kiwi.ashley.nicole.beatstudio.ui.YouTubeScreen
 
 /** The app's pages, in the order of the guided flow. */
-private enum class Page { Choose, Music, Preparing, Tempo, Editor, Project, History, Colours, EditorSettings, Export }
+private enum class Page { Choose, YouTube, Music, Preparing, Tempo, Editor, Project, History, Colours, EditorSettings, Export }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -48,6 +50,7 @@ class MainActivity : ComponentActivity() {
                 Surface(Modifier.fillMaxSize().background(Palette.backdrop), color = Color.Transparent, contentColor = Palette.onSurface) {
                     Box(Modifier.safeDrawingPadding()) {
                         val exportVm: ExportViewModel = viewModel()
+                        val youTubeVm: YouTubeViewModel = viewModel()
                         var page by rememberSaveable { mutableStateOf(Page.Choose) }
                         // The tempo page was opened from the editor's settings (not the load flow).
                         var tempoFromSettings by rememberSaveable { mutableStateOf(false) }
@@ -110,6 +113,22 @@ class MainActivity : ComponentActivity() {
                                 onAskMusic = { page = Page.Music },
                                 onFolderOpened = { page = Page.Preparing },
                                 onContinue = { openChart(backTo = if (current == Page.Music) Page.Music else Page.Choose) },
+                                onBack = { page = Page.Choose },
+                                onSearchYouTube = { page = Page.YouTube },
+                            )
+                            Page.YouTube -> YouTubeScreen(
+                                youTubeVm,
+                                onDownloaded = { video ->
+                                    vm.newChartFromSong(
+                                        title = video.song.title,
+                                        artist = video.song.artist,
+                                        music = Uri.fromFile(video.audio),
+                                        musicName = video.audio.name,
+                                        cover = video.cover?.let(Uri::fromFile),
+                                    )
+                                    // Like a song folder: wait for the music, then the tempo page.
+                                    page = Page.Preparing
+                                },
                                 onBack = { page = Page.Choose },
                             )
                             Page.Tempo -> TempoScreen(
