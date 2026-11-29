@@ -1,4 +1,4 @@
-# Beat Composer
+# Beatstudio
 
 An Android app to play, test, edit and create Beatstar custom charts, and export them in the
 format the Beatstar mods (Beatstar replacement and Beatclone) load.
@@ -60,7 +60,7 @@ YouTube changes; downloading from YouTube is against its terms, so the app is fo
 2. **Music** (after a chart file or a new chart): pick an audio file (MP3, OGG, FLAC...) or Beatstar
    audio: an `audio.bundle`, a game cache `__data` file or a `.wem`, or continue without music. Wwise
    Vorbis audio is converted to Ogg Vorbis on the phone (a port of ww2ogg, BSD licence, see
-   `core/src/main/resources/app/beatcomposer/core/audio/WW2OGG-LICENSE.txt`). A song folder's
+   `core/src/main/resources/kiwi/ashley/nicole/beatstudio/core/audio/WW2OGG-LICENSE.txt`). A song folder's
    `audio.bundle` is loaded automatically.
    A `chart.bundle` stores no audio offset: exports move every note by it instead, so the notes
    match the music but the grid and metronome would not. Once the waveform is read, the app finds
