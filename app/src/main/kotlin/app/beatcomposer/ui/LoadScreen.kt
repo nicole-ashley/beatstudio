@@ -63,9 +63,11 @@ fun LoadScreen(
     onContinue: () -> Unit,
     /** Back to the first question. */
     onBack: () -> Unit,
+    /** Start a project from a YouTube search (a projects folder is chosen by then). */
+    onSearchYouTube: () -> Unit,
 ) {
     when (step) {
-        LoadStep.Choose -> ChooseStep(vm, onAskMusic, onFolderOpened, onContinue)
+        LoadStep.Choose -> ChooseStep(vm, onAskMusic, onFolderOpened, onContinue, onSearchYouTube)
         LoadStep.Music -> MusicStep(vm, onContinue, onBack)
         LoadStep.Preparing -> PreparingStep(vm, onContinue, onBack)
     }
@@ -80,7 +82,13 @@ private fun StepColumn(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun ChooseStep(vm: PlayerViewModel, onAskMusic: () -> Unit, onFolderOpened: () -> Unit, onContinue: () -> Unit) {
+private fun ChooseStep(
+    vm: PlayerViewModel,
+    onAskMusic: () -> Unit,
+    onFolderOpened: () -> Unit,
+    onContinue: () -> Unit,
+    onSearchYouTube: () -> Unit,
+) {
     val pickChart = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null && vm.openChart(uri)) onAskMusic()
     }
@@ -142,6 +150,10 @@ private fun ChooseStep(vm: PlayerViewModel, onAskMusic: () -> Unit, onFolderOpen
 
         Text("Start a new project", style = MaterialTheme.typography.titleLarge)
 
+        Choice(
+            title = "Search YouTube",
+            detail = "Find a song on YouTube: its audio becomes the music and its thumbnail the cover. Then find its tempo.",
+        ) { withProjectsFolder(onSearchYouTube) }
         Choice(
             title = "Open a chart or chart.bundle",
             detail = "A Moonscraper .chart file or a Beatstar chart.bundle. You pick the music next.",

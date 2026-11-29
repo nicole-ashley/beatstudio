@@ -250,6 +250,22 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         applyLoaded(LoadedChart(ChartDraft.empty(), "New chart", bpm = null, title = "New chart"))
     }
 
+    /**
+     * Starts a new, empty chart for a downloaded song: its title and artist, its music and its
+     * cover (copied into the project when it is made). The tempo page comes next.
+     */
+    fun newChartFromSong(title: String, artist: String?, music: Uri, musicName: String, cover: Uri?) {
+        closeProject()
+        lastChartUri = null
+        clearAudio()
+        applyLoaded(LoadedChart(ChartDraft.empty(), title, bpm = null, title = title, artist = artist))
+        if (cover != null) {
+            artworkUri = cover
+            artworkName = projects.displayName(cover)
+        }
+        openAudio(music, name = musicName)
+    }
+
     private fun clearAudio() {
         waveformJob?.cancel()
         waveformLoading = false

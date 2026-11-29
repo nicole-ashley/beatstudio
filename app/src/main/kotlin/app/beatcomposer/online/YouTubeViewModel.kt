@@ -1,0 +1,156 @@
+package app.beatcomposer.online
+
+import android.app.Application
+import android.graphics.BitmapFactory
+import android.util.LruCache
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import java.io.File
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException
+import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
+
+/** The "Search YouTube" page: the search, its results, and the download of the chosen video. */
+class YouTubeViewModel(app: Application) : AndroidViewModel(app) {
+    var query by mutableStateOf("")
+    /** YouTube Music songs (square covers, clean names) instead of videos. */
+    var songs by mutableStateOf(false); private set
+    var results by mutableStateOf<List<VideoResult>>(emptyList()); private set
+    var searching by mutableStateOf(false); private set
+    var loadingMore by mutableStateOf(false); private set
+    var hasMore by mutableStateOf(false); private set
+    var error by mutableStateOf<String?>(null); private set
+    /** The video being downloaded, or null. */
+    var downloading by mutableStateOf<VideoResult?>(null); private set
+    /** 0 to 1, or below 0 while the size is unknown. */
+    var progress by mutableFloatStateOf(0f); private set
+
+    private var search: YouTube.Search? = null
+    private var searchJob: Job? = null
+    private var downloadJob: Job? = null
+    private val thumbnails = LruCache<String, ImageBitmap>(80)
+
+    fun changeSongs(value: Boolean) {
+        if (songs == value) return
+        songs = value
+        if (query.isNotBlank()) search()
+    }
+
+    fun search() {
+        val text = query.trim()
+        if (text.isEmpty()) return
+        searchJob?.cancel()
+        searching = true
+        loadingMore = false
+        error = null
+        results = emptyList()
+        hasMore = false
+        val asSongs = songs
+        searchJob = viewModelScope.launch {
+            try {
+                val (s, first) = withContext(Dispatchers.IO) { YouTube.Search(text, asSongs).let { it to it.first() } }
+                search = s
+                results = first
+                hasMore = s.hasMore
+                if (first.isEmpty()) error = "Nothing found for \"$text\""
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = explain("Could not search YouTube", e)
+            } finally {
+                searching = false
+            }
+        }
+    }
+
+    fun loadMore() {
+        val s = search ?: return
+        if (loadingMore || searching || !hasMore) return
+        loadingMore = true
+        searchJob = viewModelScope.launch {
+            try {
+                val more = withContext(Dispatchers.IO) { s.more() }
+                if (search === s) {
+                    results = (results + more).distinctBy { it.url }
+                    hasMore = s.hasMore
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = explain("Could not load more results", e)
+            } finally {
+                loadingMore = false
+            }
+        }
+    }
+
+    /** Downloads [video]'s music and cover, then hands them to [onReady] (on the main thread). */
+    fun download(video: VideoResult, onReady: (DownloadedVideo) -> Unit) {
+        if (downloading != null) return
+        downloading = video
+        progress = 0f
+        error = null
+        downloadJob = viewModelScope.launch {
+            try {
+                val downloaded = withContext(Dispatchers.IO) {
+                    val root = File(getApplication<Application>().cacheDir, "youtube")
+                    cleanOld(root)
+                    // A new folder each time: an open project may still be copying the last one.
+                    val dir = File(root, System.currentTimeMillis().toString())
+                    YouTube.download(video, dir) { p -> viewModelScope.launch { progress = p } }
+                }
+                onReady(downloaded)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = explain("Could not download this video", e)
+            } finally {
+                downloading = null
+            }
+        }
+    }
+
+    fun cancelDownload() {
+        downloadJob?.cancel()
+        downloading = null
+    }
+
+    /** A result's thumbnail, from the cache or the web (null when it cannot be read). */
+    suspend fun thumbnail(url: String): ImageBitmap? {
+        thumbnails.get(url)?.let { return it }
+        val image = withContext(Dispatchers.IO) {
+            try {
+                HttpDownloader.getBytes(url).let { BitmapFactory.decodeByteArray(it, 0, it.size) }?.asImageBitmap()
+            } catch (e: Exception) {
+                null
+            }
+        }
+        image?.let { thumbnails.put(url, it) }
+        return image
+    }
+
+    fun cachedThumbnail(url: String): ImageBitmap? = thumbnails.get(url)
+
+    /** Downloads older than a day: their projects have long copied them. */
+    private fun cleanOld(root: File) {
+        val dayAgo = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
+        root.listFiles()?.filter { it.lastModified() < dayAgo }?.forEach { it.deleteRecursively() }
+    }
+
+    private fun explain(what: String, e: Exception): String = when (e) {
+        is ReCaptchaException -> "$what: YouTube wants to check you are not a robot. Try again later."
+        is ContentNotAvailableException -> "$what: ${e.message ?: "this video is not available"}"
+        is java.net.UnknownHostException -> "$what: no internet connection"
+        else -> "$what: ${e.message ?: e}"
+    }
+}

@@ -8,6 +8,10 @@ lifecycle = "2.9.4"
 media3 = "1.8.0"
 documentfile = "1.1.0"
 materialIcons = "1.7.8"
+# From JitPack (as the NewPipe app uses it). GPL v3.
+newpipeExtractor = "v0.27.1"
+# NewPipe Extractor needs java.nio desugaring below API 33.
+desugar = "2.1.5"
 
 [libraries]
 junit-bom = { module = "org.junit:junit-bom", version.ref = "junit" }
@@ -26,6 +30,8 @@ compose-ui-tooling-preview = { module = "androidx.compose.ui:ui-tooling-preview"
 compose-material3 = { module = "androidx.compose.material3:material3" }
 media3-exoplayer = { module = "androidx.media3:media3-exoplayer", version.ref = "media3" }
 androidx-documentfile = { module = "androidx.documentfile:documentfile", version.ref = "documentfile" }
+newpipe-extractor = { module = "com.github.TeamNewPipe:NewPipeExtractor", version.ref = "newpipeExtractor" }
+android-desugar = { module = "com.android.tools:desugar_jdk_libs_nio", version.ref = "desugar" }
 compose-material-icons = { module = "androidx.compose.material:material-icons-extended", version.ref = "materialIcons" }
 
 [plugins]

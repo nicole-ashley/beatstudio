@@ -43,8 +43,16 @@ those tests are skipped.
 
 ## Using the player
 
-The first page asks one question: **Open a chart or chart.bundle**, **Open a song folder**, or
-**New empty chart**.
+The first page asks one question: **Search YouTube**, **Open a chart or chart.bundle**, **Open a song
+folder**, or **New empty chart**.
+
+**Search YouTube** starts a project from a song online: type a song or artist, pick a video (or a
+YouTube Music song with **Songs**), and the app downloads its audio as the music and its thumbnail
+as the cover (black bars cut off, cut to a square). The title and artist are guessed from the video
+("Artist - Title (Official Video)", or the channel's name) and can be changed in Project settings.
+The tempo page comes next, as for a new chart. This uses
+[NewPipe Extractor](https://github.com/TeamNewPipe/NewPipeExtractor) and can stop working when
+YouTube changes; downloading from YouTube is against its terms, so the app is for sideloading only.
 
 1. **Chart**: a Moonscraper `.chart` or a Beatstar `chart.bundle`; a mod song folder (`info.json` +
    `chart.bundle` + `audio.bundle`); or an empty chart. For `.chart` files you can switch between the
@@ -370,3 +378,7 @@ no licence, so no code was copied: this is a new implementation of the documente
 
 The Wwise Vorbis converter is a Kotlin port of [ww2ogg](https://github.com/hcs64/ww2ogg) by Adam
 Gashlin, with its packed codebooks, under its BSD licence (copyright Xiph.org Foundation and Adam Gashlin).
+
+YouTube search and downloads use [NewPipe Extractor](https://github.com/TeamNewPipe/NewPipeExtractor)
+by Team NewPipe, under the GPL v3 (a library dependency, no code copied). An APK built with it is a
+GPL v3 work: share its source under the GPL v3 with anyone you give the APK to.
