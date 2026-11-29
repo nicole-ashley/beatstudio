@@ -77,8 +77,7 @@ data class ProjectSettings(
 object SongProject {
     const val SETTINGS = "project.json"
     const val CHART = "chart.json"
-    // Kept from the app's old name (Beat Composer) so existing projects still open.
-    const val FORMAT = "beat-composer-project"
+    const val FORMAT = "beatstudio-project"
     const val VERSION = 1
 
     /** File name for the music copy: `music` plus the picked file's extension. */

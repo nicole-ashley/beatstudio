@@ -65,8 +65,8 @@ class ProjectHistoryTest {
 
     @Test
     fun `other json is refused`() {
-        assertThrows<IllegalArgumentException> { ProjectHistory.decode("v-1-auto.json", """{"format": "beat-composer-project"}""") }
-        assertThrows<IllegalArgumentException> { ProjectHistory.decode("v-1-auto.json", """{"format": "beat-composer-version"}""") }
+        assertThrows<IllegalArgumentException> { ProjectHistory.decode("v-1-auto.json", """{"format": "beatstudio-project"}""") }
+        assertThrows<IllegalArgumentException> { ProjectHistory.decode("v-1-auto.json", """{"format": "beatstudio-version"}""") }
     }
 
     @Test
