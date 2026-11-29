@@ -81,14 +81,14 @@ fun ExportScreen(vm: ExportViewModel, onBack: () -> Unit, onEditProject: () -> U
             } else if (vm.musicNeedsConversion == true) {
                 Text(
                     if (VorbisEncoder.available) {
-                        "The music will be converted to Wwise Vorbis at 44.1 kHz, like the community WAV to WEM converter. " +
-                            "This is not yet confirmed in the game."
+                        "The music will be converted to Wwise Vorbis at 44.1 kHz, like the community WAV to WEM converter."
                     } else {
                         "The music will be converted to 48 kHz PCM. This works on Android, but is not yet confirmed on iOS. " +
                             "To avoid this, convert the source audio on a PC using Wwise and select it from the project settings."
                     },
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
+                    // Vorbis plays in the game: only the PCM fallback is a warning.
+                    color = if (VorbisEncoder.available) androidx.compose.ui.graphics.Color.Unspecified else MaterialTheme.colorScheme.error,
                 )
             }
 

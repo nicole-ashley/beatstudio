@@ -5,7 +5,7 @@ format the Beatstar mods (Beatstar replacement and Beatclone) load.
 
 Status: **step 4 of 4**. The chart format core, a chart player/tester, a live composer (record notes
 by tapping along the song) and direct export to a mod song folder work. Converted music is written as Wwise Vorbis (44.1 kHz,
-like the community WAV to WEM converter), with 48 kHz PCM as the fallback.
+like the community WAV to WEM converter; confirmed to play in the game), with 48 kHz PCM as the fallback.
 
 ## Modules
 
