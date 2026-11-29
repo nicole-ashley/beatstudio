@@ -6,6 +6,7 @@ import kiwi.ashley.nicole.beatstudio.core.compose.ChartEditor
 import kiwi.ashley.nicole.beatstudio.core.compose.EditTool
 import kiwi.ashley.nicole.beatstudio.core.compose.EditView
 import kiwi.ashley.nicole.beatstudio.core.compose.Marker
+import kiwi.ashley.nicole.beatstudio.core.compose.StageRefusal
 import kiwi.ashley.nicole.beatstudio.core.compose.MarkerKind
 import kiwi.ashley.nicole.beatstudio.core.compose.addMarker
 import kiwi.ashley.nicole.beatstudio.core.compose.effectsOf
@@ -332,15 +333,16 @@ class EditorTest {
     }
 
     @Test
-    fun `a new chart's default stages become editable`() {
+    fun `a new chart's default timelines become editable`() {
         val d = ChartDraft(ChartDraft.empty())
         d.add(Note.Tap(1.0, 1))
-        d.materializeTimelines(songBeats = 98.0)
-        assertEquals(listOf(20.0, 40.0, 60.0, 80.0, 100.0), d.base.sections)
-        assertEquals(5, d.base.speeds.size)
-        // Undoing the tap keeps the stages.
+        d.materializeTimelines()
+        assertTrue(d.base.sections.isEmpty())
+        assertEquals(1, d.base.speeds.size)
+        assertEquals(1, d.base.perfectSizes.size)
+        // Undoing the tap keeps them.
         d.undo()
-        assertEquals(5, d.toChart().sections.size)
+        assertEquals(1, d.base.speeds.size)
     }
 
     @Test
@@ -367,7 +369,11 @@ class EditorTest {
         assertEquals(start, d.moveMarker(start, 2.0))
         assertFalse(d.removeMarker(start))
         assertTrue(d.removeMarker(Marker(MarkerKind.Stage, 10.0)))
-        assertFalse(d.removeMarker(Marker(MarkerKind.Stage, 16.0)))
+        // The last stage end can go too: the chart is then one stage.
+        assertTrue(d.removeMarker(Marker(MarkerKind.Stage, 16.0)))
+        assertTrue(d.base.sections.isEmpty())
+        d.undo()
+        assertEquals(listOf(16.0), d.base.sections)
         // Effects.
         val fx = d.addMarker(MarkerKind.Effect, 2.0)!!
         assertTrue(d.setEffects(fx, listOf(1, 13)))
@@ -377,6 +383,29 @@ class EditorTest {
         listOf(1.0, 2.0, 3.0, 4.0).forEach { d.addMarker(MarkerKind.Stage, it) }
         assertNull(d.addMarker(MarkerKind.Stage, 5.0))
         assertEquals(5, d.base.sections.size)
+    }
+
+    @Test
+    fun `a new chart has no stage ends, so stages can be added up to five`() {
+        val d = ChartDraft(ChartDraft.empty())
+        val e = ChartEditor(d)
+        val v = view(d)
+        e.tool = EditTool.Mark
+        e.tap(1.0, pos(2.0), v)
+        assertEquals(2.0, e.pendingMarkerBeat)
+        assertNull(e.pendingStageRefusal)
+        assertTrue(e.createMarker(MarkerKind.Stage))
+        assertEquals(listOf(2.0), d.base.sections)
+        // The first stage's speed and perfect size stay from the start.
+        assertEquals(listOf(null), d.base.speeds.map { it.beat })
+        listOf(1.0, 3.0, 2.5, 1.5).forEach { e.tap(1.0, pos(it), v); assertTrue(e.createMarker(MarkerKind.Stage)) }
+        assertEquals(5, d.base.sections.size)
+        // A sixth is refused, and the editor says why.
+        e.tap(1.0, pos(0.5), v)
+        assertEquals(StageRefusal.Full, e.pendingStageRefusal)
+        assertFalse(e.createMarker(MarkerKind.Stage))
+        // Other markers can still be added there.
+        assertTrue(e.createMarker(MarkerKind.Effect))
     }
 
     @Test
