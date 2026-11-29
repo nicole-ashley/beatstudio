@@ -84,10 +84,11 @@ object SongExport {
 
     /**
      * The chart with the converter's default speeds and perfect sizes for [difficulty]: one entry
-     * per stage, stage 1 from the start, each later stage from the end of the one before.
+     * per stage, stage 1 from the start, each later stage from the end of the one before. A chart
+     * with no stage ends is one stage.
      */
     fun withDefaultTimelines(chart: BeatstarChart, difficulty: Difficulty): BeatstarChart {
-        fun table(values: List<Double>) = chart.sections.indices.map { i ->
+        fun table(values: List<Double>) = (0 until chart.sections.size.coerceAtLeast(1)).map { i ->
             TimedMultiplier(if (i == 0) null else chart.sections[i - 1], values[i.coerceAtMost(values.lastIndex)])
         }
         return chart.copy(speeds = table(difficulty.defaultSpeeds), perfectSizes = table(difficulty.defaultPerfectSizes))
@@ -102,6 +103,16 @@ object SongExport {
     private fun close(a: List<TimedMultiplier>, b: List<TimedMultiplier>) = a.size == b.size && a.zip(b).all { (x, y) ->
         kotlin.math.abs(x.multiplier - y.multiplier) < 1e-4 &&
             ((x.beat == null && y.beat == null) || (x.beat != null && y.beat != null && kotlin.math.abs(x.beat - y.beat) < 1e-3))
+    }
+
+    /**
+     * The game needs at least one stage end. A chart without any gets one on the first whole bar
+     * (of 4 beats) after its last note, so the whole song is one stage.
+     */
+    fun withFinalStage(chart: BeatstarChart): BeatstarChart {
+        if (chart.sections.isNotEmpty() || chart.notes.isEmpty()) return chart
+        val bar = (floor(chart.notes.maxOf { it.endBeat } / 4.0) + 1) * 4.0
+        return chart.copy(sections = listOf(bar))
     }
 
     /**
@@ -208,7 +219,7 @@ object SongExport {
     ): SongFolder {
         require(bpm > 0) { "BPM must be positive" }
         val shiftSeconds = if (audioAligned) wholeBeatAlignment(bpm, offsetSeconds).first * 60.0 / bpm else offsetSeconds
-        val aligned = alignToAudio(chart, bpm, shiftSeconds).copy(
+        val aligned = alignToAudio(withFinalStage(chart), bpm, shiftSeconds).copy(
             id = BeatstarChart.CUSTOM_ID,
             interactionsId = BeatstarChart.CUSTOM_INTERACTIONS_ID,
         )

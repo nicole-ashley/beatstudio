@@ -1,5 +1,6 @@
 package app.beatcomposer.core.compose
 
+import app.beatcomposer.core.export.SongExport
 import app.beatcomposer.core.model.BeatstarChart
 import app.beatcomposer.core.model.EffectEvent
 import app.beatcomposer.core.model.TimedMultiplier
@@ -61,8 +62,8 @@ const val MAX_STAGES = 5
 enum class StageRefusal { Full, Taken, AtStart }
 
 /**
- * Why no stage end can be added at [beat]: the chart already has [MAX_STAGES] stages (a new
- * chart starts with that many default ones), a stage already ends there, or it is at the start.
+ * Why no stage end can be added at [beat]: the chart already has [MAX_STAGES] stages, a stage
+ * already ends there, or it is at the start.
  */
 fun BeatstarChart.stageRefusal(beat: Double): StageRefusal? = when {
     beat <= 0 -> StageRefusal.AtStart
@@ -170,13 +171,15 @@ fun ChartDraft.setEffects(marker: Marker, ids: List<Int>): Boolean {
     return base != before
 }
 
-/** Deletes [marker] in one undo step. The last stage and the start entries cannot be deleted. */
+/**
+ * Deletes [marker] in one undo step. The start entries cannot be deleted. Deleting every stage
+ * end leaves one stage; the export then ends it after the last note ([SongExport.withFinalStage]).
+ */
 fun ChartDraft.removeMarker(marker: Marker): Boolean {
     val b = base
     if (marker.isStart) return false
     when (marker.kind) {
         MarkerKind.Stage -> {
-            if (b.sections.size <= 1) return false
             setTimelines(sections = b.sections.filterNot { same(it, marker.beat) })
         }
         MarkerKind.Speed -> setTimelines(speeds = b.speeds.filterNot { same(it.beat, marker.beat) })

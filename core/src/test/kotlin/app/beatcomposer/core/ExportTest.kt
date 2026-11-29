@@ -122,6 +122,20 @@ class ExportTest {
     }
 
     @Test
+    fun `a chart without stage ends gets one after its last note`() {
+        val c = chart(listOf(Note.Tap(1.0, 1), Note.Hold(NotePoint(5.0, 2), NotePoint(8.0, 2))), sections = emptyList())
+        assertEquals(listOf(12.0), SongExport.withFinalStage(c).sections)
+        // A chart with stage ends keeps them.
+        assertEquals(listOf(16.0), SongExport.withFinalStage(chart(listOf(Note.Tap(1.0, 1)))).sections)
+        val audio = WwiseBank.writeBundle(PcmWem.build(ByteArray(8), 2, 44100))
+        val folder = SongExport.build(c, 120.0, 0.0, details, audio, null)
+        assertTrue("chart.bundle" in folder.files)
+        // One stage from the start: one speed and one perfect size.
+        val one = SongExport.withDefaultTimelines(c, Difficulty.Hard)
+        assertEquals(listOf(null), one.speeds.map { it.beat })
+    }
+
+    @Test
     fun `default timelines follow the stages`() {
         val c = chart(listOf(Note.Tap(1.0, 1)), sections = listOf(8.0, 16.0, 24.0))
         val d = SongExport.withDefaultTimelines(c, Difficulty.Extreme)

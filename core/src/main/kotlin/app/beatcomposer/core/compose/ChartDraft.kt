@@ -7,14 +7,14 @@ import app.beatcomposer.core.model.EffectEvent
 import app.beatcomposer.core.model.Note
 import app.beatcomposer.core.model.TimedMultiplier
 import kotlin.math.abs
-import kotlin.math.ceil
 
 /**
  * A chart being composed, with undo and redo. The notes and the timelines (stages, speeds,
  * perfect sizes, effects) can change; the ids come from [base].
  *
- * When [base] has no sections (a new chart), [toChart] splits the song into
- * [STAGE_COUNT] equal stages and uses [difficulty]'s default speeds and perfect sizes, until
+ * A new chart has no stage ends: it is one stage until stage ends are added (the export adds
+ * one after the last note, see [SongExport.withFinalStage]). While it has none, [toChart] uses
+ * [difficulty]'s first-stage speed and perfect size from the start of the song, until
  * [materializeTimelines] makes them part of the draft (before editing them).
  */
 class ChartDraft(
@@ -34,7 +34,7 @@ class ChartDraft(
         val old = difficulty
         difficulty = d
         val chart = base
-        if (chart.sections.isEmpty() || SongExport.defaultTimelinesOf(chart) != old) return false
+        if (SongExport.defaultTimelinesOf(chart) != old) return false
         val next = SongExport.withDefaultTimelines(chart, d)
         setTimelines(speeds = next.speeds, perfectSizes = next.perfectSizes)
         return true
@@ -142,18 +142,24 @@ class ChartDraft(
     }
 
     /**
-     * Makes the default stages and timelines of a new chart (see [toChart]) part of the draft,
+     * Makes the default speed and perfect size of a new chart (see [toChart]) part of the draft,
      * without an undo step, so they can be edited. Does nothing if the draft has stages.
      */
-    fun materializeTimelines(songBeats: Double?) {
+    fun materializeTimelines() {
         if (base.sections.isNotEmpty()) return
-        val chart = toChart(songBeats)
-        if (chart.sections.isEmpty()) return
-        val newBase = base.copy(sections = chart.sections, speeds = chart.speeds, perfectSizes = chart.perfectSizes)
+        val chart = toChart()
+        val newBase = base.copy(speeds = chart.speeds, perfectSizes = chart.perfectSizes)
+        if (newBase == base) return
         base = newBase
         // Earlier states had no stages either; give them the same defaults so undo keeps them.
         fun fill(s: Snapshot) = if (s.base.sections.isEmpty()) {
-            Snapshot(s.notes, s.base.copy(sections = newBase.sections, speeds = newBase.speeds, perfectSizes = newBase.perfectSizes))
+            Snapshot(
+                s.notes,
+                s.base.copy(
+                    speeds = s.base.speeds.ifEmpty { newBase.speeds },
+                    perfectSizes = s.base.perfectSizes.ifEmpty { newBase.perfectSizes },
+                ),
+            )
         } else s
         val undo = undoStack.map(::fill)
         undoStack.clear(); undoStack.addAll(undo)
@@ -195,28 +201,20 @@ class ChartDraft(
     }
 
     /**
-     * The chart with the current notes. [songBeats] is the song length in beats (from the
-     * audio), used to place default stages for a new chart; the last note is used otherwise.
+     * The chart with the current notes. A new chart (no stage ends) gets [difficulty]'s
+     * first-stage speed and perfect size from the start when it has none of its own.
      */
-    fun toChart(songBeats: Double? = null): BeatstarChart {
+    fun toChart(): BeatstarChart {
         if (base.sections.isNotEmpty()) return base.copy(notes = notes)
-        val lastNote = notes.maxOfOrNull { it.endBeat } ?: 0.0
-        val length = maxOf(lastNote, songBeats ?: 0.0)
-        if (length <= 0.0) return base.copy(notes = notes)
-        val sections = defaultSections(length)
-        fun timeline(values: List<Double>) = sections.indices.map { i ->
-            TimedMultiplier(if (i == 0) null else sections[i - 1], values[i.coerceAtMost(values.lastIndex)])
-        }
+        val defaults = SongExport.withDefaultTimelines(base, difficulty)
         return base.copy(
             notes = notes,
-            sections = sections,
-            speeds = base.speeds.ifEmpty { timeline(difficulty.defaultSpeeds) },
-            perfectSizes = base.perfectSizes.ifEmpty { timeline(difficulty.defaultPerfectSizes) },
+            speeds = base.speeds.ifEmpty { defaults.speeds },
+            perfectSizes = base.perfectSizes.ifEmpty { defaults.perfectSizes },
         )
     }
 
     companion object {
-        const val STAGE_COUNT = 5
         private const val MAX_UNDO = 200
         private const val SAME_BEAT = 1e-6
 
@@ -233,14 +231,6 @@ class ChartDraft(
             effects = emptyList(),
         )
 
-        /**
-         * [STAGE_COUNT] stage ends spread over [lengthBeats], each on a whole bar of 4 beats.
-         * The last one is at or after the end of the song.
-         */
-        fun defaultSections(lengthBeats: Double): List<Double> {
-            val bars = ceil(lengthBeats / 4.0).toInt().coerceAtLeast(STAGE_COUNT)
-            return (1..STAGE_COUNT).map { i -> ceil(bars * i / STAGE_COUNT.toDouble()) * 4.0 }
-        }
 
         /**
          * True when the two notes start on the same beat and lane, or when the later one starts

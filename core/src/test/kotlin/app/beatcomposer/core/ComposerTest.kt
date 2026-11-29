@@ -283,19 +283,14 @@ class ComposerTest {
     }
 
     @Test
-    fun `a new chart gets five stages on bars and default timelines`() {
+    fun `a new chart has no stage ends and the first stage's timelines`() {
         val d = ChartDraft(ChartDraft.empty(), Difficulty.Hard)
         d.add(Note.Tap(10.0, 1))
-        val chart = d.toChart(songBeats = 98.0) // 25 bars
-        assertEquals(listOf(20.0, 40.0, 60.0, 80.0, 100.0), chart.sections)
-        assertEquals(
-            listOf(
-                TimedMultiplier(null, 0.7), TimedMultiplier(20.0, 0.6), TimedMultiplier(40.0, 0.55),
-                TimedMultiplier(60.0, 0.5), TimedMultiplier(80.0, 0.45),
-            ),
-            chart.speeds,
-        )
-        assertEquals(5, chart.perfectSizes.size)
+        val chart = d.toChart()
+        assertTrue(chart.sections.isEmpty())
+        assertEquals(listOf(TimedMultiplier(null, 0.7)), chart.speeds)
+        assertEquals(1, chart.perfectSizes.size)
+        assertEquals(null, chart.perfectSizes.single().beat)
         assertEquals(listOf(Note.Tap(10.0, 1)), chart.notes)
     }
 
@@ -304,14 +299,14 @@ class ComposerTest {
         val base = ChartDraft.empty().copy(sections = listOf(8.0), speeds = listOf(TimedMultiplier(null, 0.9)))
         val d = ChartDraft(base)
         d.add(Note.Tap(1.0, 1))
-        val chart = d.toChart(songBeats = 400.0)
+        val chart = d.toChart()
         assertEquals(listOf(8.0), chart.sections)
         assertEquals(listOf(TimedMultiplier(null, 0.9)), chart.speeds)
     }
 
     @Test
     fun `an empty new chart stays empty`() {
-        val chart = ChartDraft(ChartDraft.empty()).toChart(null)
+        val chart = ChartDraft(ChartDraft.empty()).toChart()
         assertTrue(chart.sections.isEmpty())
         assertTrue(chart.notes.isEmpty())
     }
