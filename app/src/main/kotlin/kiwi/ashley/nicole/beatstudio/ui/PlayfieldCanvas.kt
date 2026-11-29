@@ -686,13 +686,9 @@ private fun DrawScope.drawTile(cx: Float, cy: Float, w: Float, h: Float, swipe: 
  * The soft glow of a note's white line: a few wider, fading strokes of [path] in [colour], kept close
  * to the line as in the game. One path per note, so the glow does not pile up where strokes meet.
  */
-private fun DrawScope.drawGlow(path: Path, thick: Float, base: Float, colour: Color, square: Boolean = false) {
-    for (i in 3 downTo 1) {
-        drawPath(
-            path, colour.copy(alpha = 0.22f),
-            style = if (square) Stroke(thick + base * 0.05f * i, cap = StrokeCap.Square, join = StrokeJoin.Miter, miter = 4f)
-            else Stroke(thick + base * 0.05f * i, cap = StrokeCap.Round, join = StrokeJoin.Round),
-        )
+private fun DrawScope.drawGlow(path: Path, thick: Float, base: Float, colour: Color) {
+    for (i in 4 downTo 1) {
+        drawPath(path, colour.copy(alpha = 0.17f), style = Stroke(thick + base * 0.04f * i, cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
 }
 
@@ -726,7 +722,7 @@ private fun DrawScope.drawArrow(center: Offset, half: Float, swipe: Swipe, color
     // The shaft stops inside the head's corner, so its square end does not poke out of the point.
     val shaftEnd = Offset(tip.x - ux * stroke * 0.5f, tip.y - uy * stroke * 0.5f)
     val shaft = Path().apply { moveTo(tail.x, tail.y); lineTo(shaftEnd.x, shaftEnd.y) }
-    if (glow != null) drawGlow(Path().apply { addPath(shaft); addPath(head) }, stroke, half * 2.6f, glow, square = true)
+    if (glow != null) drawGlow(Path().apply { addPath(shaft); addPath(head) }, stroke, half * 2.6f, glow)
     drawPath(shaft, color, style = Stroke(stroke, cap = StrokeCap.Butt))
     drawPath(head, color, style = Stroke(stroke, cap = StrokeCap.Butt, join = StrokeJoin.Miter, miter = 4f))
 }
@@ -780,8 +776,11 @@ private fun band(points: List<Offset>, half: Float, bendRadius: Float, endRadius
     fun dir(i: Int): Offset { val d = points[i + 1] - points[i]; return d / d.getDistance() }
     val left = ArrayList<Offset>(n)
     val right = ArrayList<Offset>(n)
+    // Which side each bend turns towards: its inside corner stays sharp, as in the game.
+    val turn = FloatArray(n)
     for (i in 0 until n) {
         val dIn = dir(maxOf(i - 1, 0)); val dOut = dir(minOf(i, n - 2))
+        turn[i] = dIn.x * dOut.y - dIn.y * dOut.x
         val nIn = Offset(-dIn.y, dIn.x); val nOut = Offset(-dOut.y, dOut.x)
         val sum = nIn + nOut
         val m = if (sum.getDistance() < 1e-3f) nOut else sum / sum.getDistance()
@@ -792,7 +791,15 @@ private fun band(points: List<Offset>, half: Float, bendRadius: Float, endRadius
     }
     val outline = left + right.asReversed()
     val ends = setOf(0, n - 1, n, 2 * n - 1)
-    return roundedPath(outline, closed = true) { if (it in ends) endRadius else bendRadius }
+    return roundedPath(outline, closed = true) {
+        // Outline index to centre point and side: left side first, then the right side backwards.
+        val inside = if (it < n) turn[it] > 0.01f else turn[2 * n - 1 - it] < -0.01f
+        when {
+            it in ends -> endRadius
+            inside -> 0f
+            else -> bendRadius
+        }
+    }
 }
 
 /** The accuracy colour of a hold or rail's press while it is held (Perfect+, Perfect or Great), else null. */
