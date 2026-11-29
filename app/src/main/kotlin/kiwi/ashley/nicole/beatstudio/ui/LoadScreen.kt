@@ -153,8 +153,8 @@ private fun ChooseStep(
         Text("Start a new project", style = MaterialTheme.typography.titleLarge)
 
         Choice(
-            title = "Search YouTube",
-            detail = "Find a song on YouTube: its audio becomes the music and its thumbnail the cover. Then find its tempo.",
+            title = "Search YouTube Music",
+            detail = "Find a song and hear a preview: its audio becomes the music and its album cover the cover. Then find its tempo.",
         ) { withProjectsFolder(onSearchYouTube) }
         Choice(
             title = "Open a chart or chart.bundle",

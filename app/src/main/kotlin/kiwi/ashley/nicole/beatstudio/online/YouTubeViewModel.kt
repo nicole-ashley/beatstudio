@@ -20,11 +20,9 @@ import kotlinx.coroutines.withContext
 import org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException
 import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
 
-/** The "Search YouTube" page: the search, its results, and the download of the chosen video. */
+/** The "Search YouTube Music" page: the search, the preview of a song, and its download. */
 class YouTubeViewModel(app: Application) : AndroidViewModel(app) {
     var query by mutableStateOf("")
-    /** YouTube Music songs (square covers, clean names) instead of videos. */
-    var songs by mutableStateOf(false); private set
     var results by mutableStateOf<List<VideoResult>>(emptyList()); private set
     var searching by mutableStateOf(false); private set
     var loadingMore by mutableStateOf(false); private set
@@ -40,10 +38,64 @@ class YouTubeViewModel(app: Application) : AndroidViewModel(app) {
     private var downloadJob: Job? = null
     private val thumbnails = LruCache<String, ImageBitmap>(80)
 
-    fun changeSongs(value: Boolean) {
-        if (songs == value) return
-        songs = value
-        if (query.isNotBlank()) search()
+    /** The song tapped last: its preview plays, and it can be confirmed. */
+    var selected by mutableStateOf<VideoResult?>(null); private set
+    /** True while the selected song's audio is being found. */
+    var previewLoading by mutableStateOf(false); private set
+    /** True while the preview plays (or is starting). */
+    var previewing by mutableStateOf(false); private set
+    private var previewJob: Job? = null
+    private var preview: SongPreview? = null
+    /** Songs whose audio was found for a preview, so the download does not look again. */
+    private val streams = HashMap<String, YouTube.SongStream>()
+
+    /** Taps a song: plays its preview, or stops it when it is the one playing. */
+    fun tap(video: VideoResult) {
+        if (downloading != null) return
+        if (selected == video && (previewing || previewLoading)) {
+            stopPreview()
+            return
+        }
+        stopPreview()
+        selected = video
+        error = null
+        previewLoading = true
+        previewing = true
+        previewJob = viewModelScope.launch {
+            try {
+                val song = streams[video.url] ?: withContext(Dispatchers.IO) { YouTube.songStream(video.url) }.also { streams[video.url] = it }
+                if (selected != video) return@launch
+                val player = preview ?: SongPreview(
+                    getApplication(), viewModelScope,
+                    onEnded = { previewing = false },
+                    onError = { message ->
+                        error = message
+                        previewing = false
+                    },
+                ).also { preview = it }
+                player.play(song.url, video.durationSeconds)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                previewing = false
+                error = explain("Could not play this song", e)
+            } finally {
+                previewLoading = false
+            }
+        }
+    }
+
+    /** Fades the preview out. The song stays selected. */
+    fun stopPreview() {
+        previewJob?.cancel()
+        previewLoading = false
+        previewing = false
+        preview?.stop()
+    }
+
+    override fun onCleared() {
+        preview?.release()
+        preview = null
     }
 
     fun search() {
@@ -55,10 +107,11 @@ class YouTubeViewModel(app: Application) : AndroidViewModel(app) {
         error = null
         results = emptyList()
         hasMore = false
-        val asSongs = songs
+        stopPreview()
+        selected = null
         searchJob = viewModelScope.launch {
             try {
-                val (s, first) = withContext(Dispatchers.IO) { YouTube.Search(text, asSongs).let { it to it.first() } }
+                val (s, first) = withContext(Dispatchers.IO) { YouTube.Search(text).let { it to it.first() } }
                 search = s
                 results = first
                 hasMore = s.hasMore
@@ -97,6 +150,7 @@ class YouTubeViewModel(app: Application) : AndroidViewModel(app) {
     /** Downloads [video]'s music and cover, then hands them to [onReady] (on the main thread). */
     fun download(video: VideoResult, onReady: (DownloadedVideo) -> Unit) {
         if (downloading != null) return
+        stopPreview()
         downloading = video
         progress = 0f
         error = null
@@ -107,7 +161,7 @@ class YouTubeViewModel(app: Application) : AndroidViewModel(app) {
                     cleanOld(root)
                     // A new folder each time: an open project may still be copying the last one.
                     val dir = File(root, System.currentTimeMillis().toString())
-                    YouTube.download(video, dir) { p -> viewModelScope.launch { progress = p } }
+                    YouTube.download(video, streams[video.url], dir) { p -> viewModelScope.launch { progress = p } }
                 }
                 onReady(downloaded)
             } catch (e: CancellationException) {

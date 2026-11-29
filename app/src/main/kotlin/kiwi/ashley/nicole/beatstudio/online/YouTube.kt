@@ -57,15 +57,14 @@ data class DownloadedVideo(
 object YouTube {
     private val ready: Unit by lazy { NewPipe.init(HttpDownloader()) }
 
-    /** One search, page by page. [songs]: YouTube Music songs (square covers) instead of videos. */
-    class Search(query: String, songs: Boolean) {
+    /** One YouTube Music song search (square covers, clean names), page by page. */
+    class Search(query: String) {
         private val extractor: SearchExtractor
         private var next: Page? = null
 
         init {
             ready
-            val filter = if (songs) YoutubeSearchQueryHandlerFactory.MUSIC_SONGS else YoutubeSearchQueryHandlerFactory.VIDEOS
-            extractor = ServiceList.YouTube.getSearchExtractor(query, listOf(filter), "")
+            extractor = ServiceList.YouTube.getSearchExtractor(query, listOf(YoutubeSearchQueryHandlerFactory.MUSIC_SONGS), "")
         }
 
         val hasMore: Boolean get() = next != null
@@ -101,14 +100,16 @@ object YouTube {
     private fun listThumbnail(images: List<Image>): String? =
         images.minByOrNull { if (it.width > 0) abs(it.width - 320) else Int.MAX_VALUE }?.url
 
-    /**
-     * Downloads [video]'s audio and cover into [dir] (emptied first). [progress] gets 0 to 1 as
-     * the audio arrives. Throws when the video has no audio that can be downloaded.
-     */
-    suspend fun download(video: VideoResult, dir: File, progress: (Float) -> Unit): DownloadedVideo {
+    /** A song's details and the audio stream chosen for it (for the preview and the download). */
+    class SongStream(val info: StreamInfo, val stream: AudioStream) {
+        /** The stream's address; it expires after a few hours. */
+        val url: String get() = stream.content
+    }
+
+    /** Reads a song's details and picks its audio. Throws when it has none that can be downloaded. */
+    fun songStream(url: String): SongStream {
         ready
-        val info = StreamInfo.getInfo(ServiceList.YouTube, video.url)
-        currentCoroutineContext().ensureActive()
+        val info = StreamInfo.getInfo(ServiceList.YouTube, url)
         val streams = info.audioStreams
         val choice = AudioChoice.pick(
             streams.map {
@@ -120,12 +121,23 @@ object YouTube {
                 )
             },
         ) ?: throw IOException("This video has no audio that can be downloaded")
-        val stream = streams[choice]
+        return SongStream(info, streams[choice])
+    }
+
+    /**
+     * Downloads [video]'s audio and cover into [dir] (emptied first), from its [song] details
+     * (read again when null). [progress] gets 0 to 1 as the audio arrives.
+     */
+    suspend fun download(video: VideoResult, song: SongStream?, dir: File, progress: (Float) -> Unit): DownloadedVideo {
+        val chosen = song ?: songStream(video.url)
+        currentCoroutineContext().ensureActive()
+        val info = chosen.info
+        val stream = chosen.stream
 
         dir.deleteRecursively()
         dir.mkdirs()
-        val song = VideoTitles.parse(info.name ?: video.name, info.uploaderName ?: video.channel)
-        val audio = File(dir, fileName(song.title) + "." + (stream.format?.suffix ?: "m4a"))
+        val name = VideoTitles.parse(info.name ?: video.name, info.uploaderName ?: video.channel)
+        val audio = File(dir, fileName(name.title) + "." + (stream.format?.suffix ?: "m4a"))
         val partial = File(dir, audio.name + ".part")
         partial.outputStream().buffered().use { out -> downloadAudio(stream, out, progress) }
         if (!partial.renameTo(audio)) throw IOException("Could not save the audio")
@@ -135,7 +147,7 @@ object YouTube {
         } catch (e: Exception) {
             null
         }
-        return DownloadedVideo(song, audio, cover)
+        return DownloadedVideo(name, audio, cover)
     }
 
     /** A file name from the song title: letters, digits and a few signs. */
@@ -155,7 +167,7 @@ object YouTube {
         while (true) {
             currentCoroutineContext().ensureActive()
             val last = (position + CHUNK - 1).let { if (total != null) minOf(it, total - 1) else it }
-            val connection = streamConnection(url, position..last, number++)
+            val connection = streamConnection(url, position, last, number++)
             var code = 0
             var read = 0L
             try {
@@ -176,7 +188,11 @@ object YouTube {
         if (position == 0L || total != null && position < total) throw IOException("The audio download stopped early")
     }
 
-    private fun streamConnection(url: String, range: LongRange?, number: Int): java.net.HttpURLConnection {
+    /**
+     * Opens bytes [from] to [to] (to the end when null) of a stream, as YouTube's players ask:
+     * a POST with a request number and the user agent of the client the address was made for.
+     */
+    fun streamConnection(url: String, from: Long, to: Long?, number: Int): java.net.HttpURLConnection {
         val connection = HttpDownloader.open(if (url.contains("&rn=")) url else "$url&rn=$number")
         if (YoutubeParsingHelper.isVisionOsStreamingUrl(url)) {
             connection.setRequestProperty("User-Agent", YoutubeParsingHelper.getVisionOsUserAgent(null))
@@ -184,7 +200,7 @@ object YouTube {
             connection.setRequestProperty("Origin", "https://www.youtube.com")
             connection.setRequestProperty("Referer", "https://www.youtube.com/")
         }
-        range?.let { connection.setRequestProperty("Range", "bytes=${it.first}-${it.last}") }
+        connection.setRequestProperty("Range", "bytes=$from-${to ?: ""}")
         connection.requestMethod = "POST"
         connection.doOutput = true
         val body = byteArrayOf(0x78, 0)

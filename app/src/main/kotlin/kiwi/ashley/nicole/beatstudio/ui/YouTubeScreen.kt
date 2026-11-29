@@ -20,49 +20,59 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.Card
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import kiwi.ashley.nicole.beatstudio.online.DownloadedVideo
 import kiwi.ashley.nicole.beatstudio.online.VideoResult
 import kiwi.ashley.nicole.beatstudio.online.YouTubeViewModel
 
 /**
- * Start a project from a YouTube search: pick a video, and its audio becomes the music and its
- * thumbnail the cover.
+ * Start a project from a YouTube Music search: tap a song to hear a preview, confirm it, and its
+ * audio becomes the music and its cover the project's cover.
  */
 @Composable
 fun YouTubeScreen(vm: YouTubeViewModel, onDownloaded: (DownloadedVideo) -> Unit, onBack: () -> Unit) {
-    BackHandler {
-        if (vm.downloading != null) vm.cancelDownload() else onBack()
+    val leave = {
+        vm.stopPreview()
+        onBack()
     }
+    BackHandler {
+        if (vm.downloading != null) vm.cancelDownload() else leave()
+    }
+    // Leaving the page (or the app) stops the preview.
+    DisposableEffect(Unit) { onDispose { vm.stopPreview() } }
     val focus = LocalFocusManager.current
     val busy = vm.downloading != null
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
-            Text("Search YouTube", style = MaterialTheme.typography.titleMedium)
+            IconButton(onClick = leave) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+            Text("Search YouTube Music", style = MaterialTheme.typography.titleMedium)
         }
         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
@@ -81,16 +91,10 @@ fun YouTubeScreen(vm: YouTubeViewModel, onDownloaded: (DownloadedVideo) -> Unit,
                 },
                 modifier = Modifier.fillMaxWidth(),
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = !vm.songs, onClick = { vm.changeSongs(false) }, enabled = !busy, label = { Text("Videos") })
-                FilterChip(selected = vm.songs, onClick = { vm.changeSongs(true) }, enabled = !busy, label = { Text("Songs") })
-            }
             Text(
-                "Pick a video: its audio becomes the music and its thumbnail the cover. " +
-                    "Songs searches YouTube Music, with square album covers.",
+                "Tap a song to hear it, then use it: its audio becomes the music and its album cover the project's cover.",
                 style = MaterialTheme.typography.bodySmall,
             )
-            vm.downloading?.let { DownloadCard(it, vm.progress, vm::cancelDownload) }
             vm.error?.let { Text(it, color = Palette.miss, style = MaterialTheme.typography.bodyMedium) }
             if (vm.searching) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -105,9 +109,16 @@ fun YouTubeScreen(vm: YouTubeViewModel, onDownloaded: (DownloadedVideo) -> Unit,
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             items(vm.results, key = { it.url }) { video ->
-                ResultRow(vm, video, square = vm.songs, enabled = !busy) {
-                    vm.download(video, onDownloaded)
-                }
+                val isSelected = vm.selected == video
+                ResultRow(
+                    vm, video,
+                    selected = isSelected,
+                    playing = isSelected && vm.previewing,
+                    loading = isSelected && vm.previewLoading,
+                    enabled = !busy,
+                    onTap = { vm.tap(video) },
+                    onUse = { vm.download(video, onDownloaded) },
+                )
             }
             if (vm.hasMore) {
                 item {
@@ -119,50 +130,92 @@ fun YouTubeScreen(vm: YouTubeViewModel, onDownloaded: (DownloadedVideo) -> Unit,
             }
         }
     }
+    vm.downloading?.let { DownloadDialog(it, vm.progress, vm::cancelDownload) }
 }
 
+/** The download, over the page: it cannot be dismissed, only cancelled. */
 @Composable
-private fun DownloadCard(video: VideoResult, progress: Float, onCancel: () -> Unit) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Downloading ${video.name}", style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (progress in 0f..1f && progress > 0f) {
-                LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
-            } else {
-                LinearProgressIndicator(Modifier.fillMaxWidth())
+private fun DownloadDialog(video: VideoResult, progress: Float, onCancel: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = {},
+        properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
+        title = { Text("Downloading") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(video.name, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (progress > 0f && progress <= 1f) {
+                    LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                    Text("${(progress * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
+                } else {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                }
             }
-            OutlinedButton(onClick = onCancel) { Text("Cancel") }
-        }
-    }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onCancel) { Text("Cancel") } },
+    )
 }
 
 @Composable
-private fun ResultRow(vm: YouTubeViewModel, video: VideoResult, square: Boolean, enabled: Boolean, onClick: () -> Unit) {
-    Row(
+private fun ResultRow(
+    vm: YouTubeViewModel,
+    video: VideoResult,
+    selected: Boolean,
+    playing: Boolean,
+    loading: Boolean,
+    enabled: Boolean,
+    onTap: () -> Unit,
+    onUse: () -> Unit,
+) {
+    Column(
         Modifier
             .fillMaxWidth()
-            .background(Palette.surface, RoundedCornerShape(12.dp))
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(8.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .background(if (selected) Palette.accent.copy(alpha = 0.18f) else Palette.surface, RoundedCornerShape(12.dp)),
     ) {
-        val url = video.thumbnailUrl
-        val image by produceState(url?.let(vm::cachedThumbnail), url) {
-            if (value == null && url != null) value = vm.thumbnail(url)
-        }
-        val size = if (square) Modifier.size(64.dp) else Modifier.size(width = 112.dp, height = 63.dp)
-        Box(size.clip(RoundedCornerShape(8.dp)).background(Palette.surfaceHigh)) {
-            image?.let {
-                Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable(enabled = enabled, onClick = onTap)
+                .padding(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val url = video.thumbnailUrl
+            val image by produceState(url?.let(vm::cachedThumbnail), url) {
+                if (value == null && url != null) value = vm.thumbnail(url)
+            }
+            Box(Modifier.size(64.dp).clip(RoundedCornerShape(8.dp)).background(Palette.surfaceHigh), contentAlignment = Alignment.Center) {
+                image?.let {
+                    Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                }
+                // Over the selected cover: what a tap does now.
+                if (selected) {
+                    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)), contentAlignment = Alignment.Center) {
+                        when {
+                            loading -> CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = Color.White)
+                            playing -> Icon(Icons.Filled.Stop, "Stop the preview", tint = Color.White)
+                            else -> Icon(Icons.Filled.PlayArrow, "Play a preview", tint = Color.White)
+                        }
+                    }
+                }
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(video.name, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                val details = listOfNotNull(video.channel, video.durationSeconds.takeIf { it > 0 }?.let(::duration))
+                if (details.isNotEmpty()) {
+                    Text(
+                        details.joinToString("  ·  "), style = MaterialTheme.typography.bodySmall,
+                        color = Palette.onSurfaceMuted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(video.name, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            val details = listOfNotNull(video.channel, video.durationSeconds.takeIf { it > 0 }?.let(::duration))
-            if (details.isNotEmpty()) {
-                Text(details.joinToString("  ·  "), style = MaterialTheme.typography.bodySmall, color = Palette.onSurfaceMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+        if (selected) {
+            Button(
+                onClick = onUse,
+                enabled = enabled,
+                modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
+            ) { Text("Use this song") }
         }
     }
 }

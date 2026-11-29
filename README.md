@@ -43,14 +43,14 @@ those tests are skipped.
 
 ## Using the player
 
-The first page asks one question: **Search YouTube**, **Open a chart or chart.bundle**, **Open a song
+The first page asks one question: **Search YouTube Music**, **Open a chart or chart.bundle**, **Open a song
 folder**, or **New empty chart**.
 
-**Search YouTube** starts a project from a song online: type a song or artist, pick a video (or a
-YouTube Music song with **Songs**), and the app downloads its audio as the music and its thumbnail
-as the cover (black bars cut off, cut to a square). The title and artist are guessed from the video
-("Artist - Title (Official Video)", or the channel's name) and can be changed in Project settings.
-The tempo page comes next, as for a new chart. This uses
+**Search YouTube Music** starts a project from a song online: type a song or artist, and tap a
+result to hear a preview (from 0:30, fading in; tap again or pick another song to fade it out).
+**Use this song** downloads its audio as the music and its album cover as the cover (black bars cut
+off, cut to a square), in a window that shows the progress. The title and artist come from the song
+and can be changed in Project settings. The tempo page comes next, as for a new chart. This uses
 [NewPipe Extractor](https://github.com/TeamNewPipe/NewPipeExtractor) and can stop working when
 YouTube changes; downloading from YouTube is against its terms, so the app is for sideloading only.
 
