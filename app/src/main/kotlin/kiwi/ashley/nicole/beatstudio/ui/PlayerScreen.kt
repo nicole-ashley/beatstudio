@@ -76,7 +76,9 @@ import kiwi.ashley.nicole.beatstudio.core.compose.BeatSnap
 import kiwi.ashley.nicole.beatstudio.core.compose.CheckLimits
 import kiwi.ashley.nicole.beatstudio.core.compose.EditTool
 import kiwi.ashley.nicole.beatstudio.core.compose.Marker
+import kiwi.ashley.nicole.beatstudio.core.compose.MAX_STAGES
 import kiwi.ashley.nicole.beatstudio.core.compose.MarkerKind
+import kiwi.ashley.nicole.beatstudio.core.compose.StageRefusal
 import kiwi.ashley.nicole.beatstudio.core.compose.effectsOf
 import kiwi.ashley.nicole.beatstudio.core.compose.multiplierOf
 import kiwi.ashley.nicole.beatstudio.core.compose.stageNumberOf
@@ -486,6 +488,13 @@ private fun Modifier.blockTouches(): Modifier = pointerInput(Unit) {
     }
 }
 
+/** Why the Stage button is off, or null when there is nothing worth saying. */
+private fun hintFor(refusal: StageRefusal): String? = when (refusal) {
+    StageRefusal.Full -> "A chart has at most $MAX_STAGES stages. Move or delete a stage end to add another."
+    StageRefusal.Taken -> "A stage already ends here."
+    StageRefusal.AtStart -> null
+}
+
 /** One button of a row of equal buttons that always fits the screen width. */
 @Composable
 private fun RowScope.Segment(text: String, selected: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
@@ -543,9 +552,22 @@ private fun EditorControls(vm: PlayerViewModel, enabled: Boolean) {
             Segment("Cancel", onClick = vm::cancelRail)
             Segment("Done", enabled = railPoints.size >= 2, onClick = vm::finishRail)
         }
-        vm.editTool == EditTool.Mark && editor.pendingMarkerBeat != null -> Row(Modifier.fillMaxWidth()) {
-            for (kind in MarkerKind.entries) Segment(kind.name) { vm.createMarker(kind) }
-            Segment("Cancel", onClick = vm::cancelMarker)
+        vm.editTool == EditTool.Mark && editor.pendingMarkerBeat != null -> Column(Modifier.fillMaxWidth()) {
+            val stageRefusal = editor.pendingStageRefusal
+            Row(Modifier.fillMaxWidth()) {
+                for (kind in MarkerKind.entries) {
+                    Segment(kind.name, enabled = kind != MarkerKind.Stage || stageRefusal == null) { vm.createMarker(kind) }
+                }
+                Segment("Cancel", onClick = vm::cancelMarker)
+            }
+            stageRefusal?.let { hintFor(it) }?.let {
+                Text(
+                    it,
+                    Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 2,
+                )
+            }
         }
         vm.editTool == EditTool.Mark && marker != null -> MarkerControls(vm, chart, marker)
         editor.multiSelect && editor.selection.isNotEmpty() -> {

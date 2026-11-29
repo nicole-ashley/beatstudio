@@ -464,7 +464,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun stopPlayer() {
         // Keep the edits for the next time the player opens.
         val d = draft
-        if (d != null && (d.isDirty || d.canUndo)) loaded = loaded?.copy(chart = d.toChart(songBeats()))
+        if (d != null && (d.isDirty || d.canUndo)) loaded = loaded?.copy(chart = d.toChart())
         draft = null
         editor = null
         listenStart = null
@@ -648,10 +648,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         songSeconds = t
         if (audioDurationSeconds == null) {
             val d = player?.duration ?: C.TIME_UNSET
-            if (d != C.TIME_UNSET && d > 0) {
-                audioDurationSeconds = d / 1000.0
-                rebuildChart() // a new chart gets its stages from the song length
-            }
+            if (d != C.TIME_UNSET && d > 0) audioDurationSeconds = d / 1000.0
         }
         // Judge only while the music plays: scrolling a paused track must not count misses.
         if (isPlaying) session?.update(t)
@@ -730,17 +727,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     // --- composer ---
 
-    private fun songBeats(): Double? {
-        val pf = playfield ?: return null
-        return audioDurationSeconds?.let { pf.timing.beatAt(it) }
-    }
-
     /** Rebuilds the play field (and cues) from the draft after an edit. */
     private fun rebuildChart() {
         val d = draft ?: return
         val pf = playfield ?: return
-        val chart = d.toChart(songBeats())
-        editor?.songBeats = songBeats()
+        val chart = d.toChart()
         playfield = Playfield(chart, pf.timing, viewScale)
         cues = Cues(chart, pf.timing)
         refreshChecks()
@@ -842,7 +833,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val t = timing ?: return
         bakedOffsetChecked = true
         val rough = BeatAlign.offsetNear(w, t.bpm, 0.0, toSeconds = minOf(w.seconds, firstChangeSeconds(t))) ?: return
-        val chart = draft?.toChart(songBeats()) ?: loaded?.chart ?: return
+        val chart = draft?.toChart() ?: loaded?.chart ?: return
         val offset = ChartOffset.refine(chart, t.bpm, rough) ?: rough
         val ms = Math.round(offset * 1000).toInt()
         if (kotlin.math.abs(ms) < 3) return
@@ -1133,7 +1124,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             .replace(Regex("[\\/:*?\"<>|]"), "_") + ".chart"
 
     /** The chart [saveChart] writes: from the editor (the draft) or from the export page (the player is closed there). */
-    private fun chartToSave(): BeatstarChart? = draft?.toChart(songBeats()) ?: loaded?.chart
+    private fun chartToSave(): BeatstarChart? = draft?.toChart() ?: loaded?.chart
 
     /**
      * Notes that a .chart file would not keep (see [MoonscraperCompatibility]), with their song time
@@ -1498,7 +1489,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val uri = projectUri ?: return
         // An autosave waits for the one running (a big music file can take a while to copy).
         if (projectSaving && !force) return
-        val chart = draft?.toChart(songBeats()) ?: loaded?.chart ?: return
+        val chart = draft?.toChart() ?: loaded?.chart ?: return
         val settings = projectSettings() ?: return
         // Music that failed to load keeps the project's copy; only "no music" removes it.
         val musicSource = audioSourceUri ?: projectMusicSource.takeUnless { musicRemoved }

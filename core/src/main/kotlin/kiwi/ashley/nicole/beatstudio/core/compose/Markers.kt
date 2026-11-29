@@ -1,5 +1,6 @@
 package kiwi.ashley.nicole.beatstudio.core.compose
 
+import kiwi.ashley.nicole.beatstudio.core.export.SongExport
 import kiwi.ashley.nicole.beatstudio.core.model.BeatstarChart
 import kiwi.ashley.nicole.beatstudio.core.model.EffectEvent
 import kiwi.ashley.nicole.beatstudio.core.model.TimedMultiplier
@@ -57,6 +58,20 @@ private fun ChartDraft.setList(kind: MarkerKind, list: List<TimedMultiplier>) =
 /** Beatstar charts have between 1 and this many stages. */
 const val MAX_STAGES = 5
 
+/** Why a new stage end cannot go at a beat, or null when it can. */
+enum class StageRefusal { Full, Taken, AtStart }
+
+/**
+ * Why no stage end can be added at [beat]: the chart already has [MAX_STAGES] stages, a stage
+ * already ends there, or it is at the start.
+ */
+fun BeatstarChart.stageRefusal(beat: Double): StageRefusal? = when {
+    beat <= 0 -> StageRefusal.AtStart
+    sections.any { same(it, beat) } -> StageRefusal.Taken
+    sections.size >= MAX_STAGES -> StageRefusal.Full
+    else -> null
+}
+
 /**
  * Adds a marker of [kind] at [beat] in one undo step and returns it, or null when there can be
  * none there (a sixth stage, or a marker of that kind already on that beat). A new speed or
@@ -68,7 +83,7 @@ fun ChartDraft.addMarker(kind: MarkerKind, beat: Double): Marker? {
     if (beat < 0) return null
     when (kind) {
         MarkerKind.Stage -> {
-            if (b.sections.size >= MAX_STAGES || b.sections.any { same(it, beat) } || beat <= 0) return null
+            if (b.stageRefusal(beat) != null) return null
             setTimelines(sections = b.sections + beat)
         }
         MarkerKind.Speed, MarkerKind.Perfect -> {
@@ -156,13 +171,15 @@ fun ChartDraft.setEffects(marker: Marker, ids: List<Int>): Boolean {
     return base != before
 }
 
-/** Deletes [marker] in one undo step. The last stage and the start entries cannot be deleted. */
+/**
+ * Deletes [marker] in one undo step. The start entries cannot be deleted. Deleting every stage
+ * end leaves one stage; the export then ends it after the last note ([SongExport.withFinalStage]).
+ */
 fun ChartDraft.removeMarker(marker: Marker): Boolean {
     val b = base
     if (marker.isStart) return false
     when (marker.kind) {
         MarkerKind.Stage -> {
-            if (b.sections.size <= 1) return false
             setTimelines(sections = b.sections.filterNot { same(it, marker.beat) })
         }
         MarkerKind.Speed -> setTimelines(speeds = b.speeds.filterNot { same(it.beat, marker.beat) })

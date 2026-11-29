@@ -69,9 +69,6 @@ class ChartEditor(
 ) {
     var snap: BeatSnap = BeatSnap.Quarter
 
-    /** Song length in beats, for the default stages of a new chart (see [ChartDraft.materializeTimelines]). */
-    var songBeats: Double? = null
-
     var tool: EditTool = EditTool.Select
         set(value) {
             cancel()
@@ -183,7 +180,7 @@ class ChartEditor(
         selectionList = selectionList.filter { it in notes }
         if (selectionList.isEmpty()) clearSelection()
         val marker = selectedMarker
-        if (marker != null && marker !in draft.toChart(songBeats).markers()) selectedMarker = null
+        if (marker != null && marker !in draft.toChart().markers()) selectedMarker = null
     }
 
     /**
@@ -199,7 +196,7 @@ class ChartEditor(
             EditTool.Hold -> if (holdStart != null) return false
             EditTool.Rail -> if (railPointsList.isNotEmpty()) return false
             EditTool.Mark -> {
-                draft.materializeTimelines(songBeats)
+                draft.materializeTimelines()
                 val marker = selectedMarker ?: return false
                 if (marker.isStart || markerAt(position, view) != marker) return false
                 gesture = MovingMarker
@@ -237,7 +234,7 @@ class ChartEditor(
 
     /** The marker whose line is nearest to [position], within a small distance. */
     private fun markerAt(position: Double, view: EditView): Marker? =
-        draft.toChart(songBeats).markers()
+        draft.toChart().markers()
             .map { it to abs(view.positionOfBeat(it.beat) - position) }
             .filter { it.second <= MARKER_TOLERANCE }
             .minByOrNull { it.second }?.first
@@ -293,8 +290,8 @@ class ChartEditor(
                 }
             }
             EditTool.Mark -> {
-                // Markers are edited in the draft, so a new chart's default stages become real ones.
-                draft.materializeTimelines(songBeats)
+                // Markers are edited in the draft, so a new chart's default timelines become real ones.
+                draft.materializeTimelines()
                 val marker = markerAt(position, view)
                 if (marker != null) {
                     selectedMarker = marker
@@ -512,7 +509,7 @@ class ChartEditor(
         cancel()
         rangeStart = null
         val at = view.beatAt(0.0)
-        val ends = draft.toChart(songBeats).sections.sorted()
+        val ends = draft.toChart().sections.sorted()
         val from = ends.lastOrNull { it < at - SAME_BEAT }
         val to = ends.firstOrNull { it >= at - SAME_BEAT } ?: Double.POSITIVE_INFINITY
         selectSection(from ?: 0.0) { b ->
@@ -584,12 +581,19 @@ class ChartEditor(
     /** Adds a marker of [kind] at the tapped beat, and selects it. */
     fun createMarker(kind: MarkerKind): Boolean {
         val beat = pendingMarkerBeat ?: return false
-        draft.materializeTimelines(songBeats)
+        draft.materializeTimelines()
         val marker = draft.addMarker(kind, beat) ?: return false
         pendingMarkerBeat = null
         selectedMarker = marker
         return true
     }
+
+    /**
+     * Why a stage end cannot be added at the tapped beat, or null when it can (or nothing is
+     * tapped).
+     */
+    val pendingStageRefusal: StageRefusal?
+        get() = pendingMarkerBeat?.let { draft.toChart().stageRefusal(it) }
 
     fun cancelMarker() {
         pendingMarkerBeat = null
@@ -598,7 +602,7 @@ class ChartEditor(
     /** Changes the selected speed or perfect-size marker's multiplier by [delta]. */
     fun changeMultiplier(delta: Double): Boolean {
         val marker = selectedMarker ?: return false
-        draft.materializeTimelines(songBeats)
+        draft.materializeTimelines()
         val value = draft.base.multiplierOf(marker) ?: return false
         return draft.setMultiplier(marker, value + delta)
     }
@@ -613,7 +617,7 @@ class ChartEditor(
 
     fun deleteMarker(): Boolean {
         val marker = selectedMarker ?: return false
-        draft.materializeTimelines(songBeats)
+        draft.materializeTimelines()
         if (!draft.removeMarker(marker)) return false
         selectedMarker = null
         return true
