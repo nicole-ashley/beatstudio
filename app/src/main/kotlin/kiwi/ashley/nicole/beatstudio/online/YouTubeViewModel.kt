@@ -150,7 +150,11 @@ class YouTubeViewModel(app: Application) : AndroidViewModel(app) {
     private fun explain(what: String, e: Exception): String = when (e) {
         is ReCaptchaException -> "$what: YouTube wants to check you are not a robot. Try again later."
         is ContentNotAvailableException -> "$what: ${e.message ?: "this video is not available"}"
-        is java.net.UnknownHostException -> "$what: no internet connection"
+        // Also what Android throws when the app may not use the network (a per-app network
+        // switch, a firewall or a private DNS that blocks the host).
+        is java.net.UnknownHostException ->
+            "$what: could not find ${e.message ?: "YouTube"}. Check the internet connection, and that Beatstudio may use the network " +
+                "(the app's Network or mobile data setting, a VPN, firewall or Private DNS)."
         else -> "$what: ${e.message ?: e}"
     }
 }
