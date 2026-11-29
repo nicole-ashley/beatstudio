@@ -701,30 +701,30 @@ private fun DrawScope.drawNoteLine(c: Offset, half: Float, base: Float, color: C
 
 /**
  * A swipe arrow as the game draws it: a thick shaft ending in the corner of a right-angled head whose
- * arms are about half the arrow's length, with square ends and a sharp point. [half] is half its length.
+ * arms are about half the arrow's length, with rounded ends and corners. [half] is half its length.
  */
 private fun DrawScope.drawArrow(center: Offset, half: Float, swipe: Swipe, color: Color = Palette.swipe, widthScale: Float = 1f, glow: Color? = null) {
     val len = sqrt((swipe.dx * swipe.dx + swipe.dy * swipe.dy).toFloat())
     val ux = swipe.dx / len
     val uy = swipe.dy / len
     val stroke = half * 0.36f * widthScale
-    // The point of the head sits on the outside of the stroke: pull the path's corner back so the
-    // whole arrow stays centred.
-    val tip = Offset(center.x + ux * (half - stroke * 0.7f), center.y + uy * (half - stroke * 0.7f))
-    val tail = Offset(center.x - ux * half, center.y - uy * half)
+    // Round caps and joins reach half a stroke past the path: pull both ends in so the arrow stays centred.
+    val reach = half - stroke / 2
+    val tip = Offset(center.x + ux * reach, center.y + uy * reach)
+    val tail = Offset(center.x - ux * reach, center.y - uy * reach)
     // Arrow head: two arms at ±135° from the direction.
     val arm = half * 0.95f
     val c = -0.7071f
     val s = 0.7071f
     val left = Offset(tip.x + (ux * c - uy * s) * arm, tip.y + (ux * s + uy * c) * arm)
     val right = Offset(tip.x + (ux * c + uy * s) * arm, tip.y + (-ux * s + uy * c) * arm)
-    val head = Path().apply { moveTo(left.x, left.y); lineTo(tip.x, tip.y); lineTo(right.x, right.y) }
-    // The shaft stops inside the head's corner, so its square end does not poke out of the point.
-    val shaftEnd = Offset(tip.x - ux * stroke * 0.5f, tip.y - uy * stroke * 0.5f)
-    val shaft = Path().apply { moveTo(tail.x, tail.y); lineTo(shaftEnd.x, shaftEnd.y) }
-    if (glow != null) drawGlow(Path().apply { addPath(shaft); addPath(head) }, stroke, half * 2.6f, glow)
-    drawPath(shaft, color, style = Stroke(stroke, cap = StrokeCap.Butt))
-    drawPath(head, color, style = Stroke(stroke, cap = StrokeCap.Butt, join = StrokeJoin.Miter, miter = 4f))
+    // One path with round ends and corners, so the glow (stroked from the same path) lines up with it.
+    val arrow = Path().apply {
+        moveTo(tail.x, tail.y); lineTo(tip.x, tip.y)
+        moveTo(left.x, left.y); lineTo(tip.x, tip.y); lineTo(right.x, right.y)
+    }
+    if (glow != null) drawGlow(arrow, stroke, half * 2.6f, glow)
+    drawPath(arrow, color, style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
 }
 
 /** [points] without points closer than half a pixel to the one before. */
