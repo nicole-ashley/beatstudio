@@ -46,10 +46,7 @@ fun ExportScreen(vm: ExportViewModel, onBack: () -> Unit, onEditProject: () -> U
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
             Text("Export to Beatstar", style = MaterialTheme.typography.titleMedium)
         }
-        Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             // Title, artist, id, cover, difficulty and Deluxe belong to the project: set them in Project settings.
             SongPreviewCard(
                 title = vm.title,
@@ -59,6 +56,10 @@ fun ExportScreen(vm: ExportViewModel, onBack: () -> Unit, onEditProject: () -> U
                 cover = vm.picture,
                 facts = "${input.chart.notes.size} notes · ${input.chart.sections.size} stages · ${formatNumber(input.bpm)} BPM · id ${vm.idText}",
             )
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             if (vm.title.isBlank()) {
                 Text("Give the song a title in Project settings first.", style = MaterialTheme.typography.bodySmall, color = Palette.miss)
             }
@@ -104,6 +105,7 @@ fun ExportScreen(vm: ExportViewModel, onBack: () -> Unit, onEditProject: () -> U
             )
             if (choosingGame) GameDialog(vm, onDismiss = { choosingGame = false })
             if (vm.busy) ExportProgressDialog(vm)
+        }
 
         }
     }
