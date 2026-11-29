@@ -5,11 +5,11 @@ plugins {
 }
 
 android {
-    namespace = "app.beatcomposer"
+    namespace = "kiwi.ashley.nicole.beatstudio"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "app.beatcomposer"
+        applicationId = "kiwi.ashley.nicole.beatstudio"
         minSdk = 26
         targetSdk = 36
         versionCode = 1

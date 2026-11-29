@@ -73,7 +73,7 @@ static void release(Encoder *e) {
 }
 
 JNIEXPORT jlong JNICALL
-Java_app_beatcomposer_export_VorbisEncoder_nativeCreate(JNIEnv *env, jclass cls, jint channels, jint rate, jfloat quality) {
+Java_kiwi_ashley_nicole_beatstudio_export_VorbisEncoder_nativeCreate(JNIEnv *env, jclass cls, jint channels, jint rate, jfloat quality) {
     Encoder *e = calloc(1, sizeof(Encoder));
     if (!e) return 0;
     vorbis_info_init(&e->vi);
@@ -98,7 +98,7 @@ Java_app_beatcomposer_export_VorbisEncoder_nativeCreate(JNIEnv *env, jclass cls,
 
 /* pcm: interleaved signed 16-bit samples, frames * channels of them. */
 JNIEXPORT jbyteArray JNICALL
-Java_app_beatcomposer_export_VorbisEncoder_nativeWrite(JNIEnv *env, jclass cls, jlong handle, jshortArray pcm, jint frames) {
+Java_kiwi_ashley_nicole_beatstudio_export_VorbisEncoder_nativeWrite(JNIEnv *env, jclass cls, jlong handle, jshortArray pcm, jint frames) {
     Encoder *e = (Encoder *) (intptr_t) handle;
     if (frames > 0) {
         jshort *s = (*env)->GetShortArrayElements(env, pcm, NULL);
@@ -116,7 +116,7 @@ Java_app_beatcomposer_export_VorbisEncoder_nativeWrite(JNIEnv *env, jclass cls, 
 
 /* Ends the stream, returns the last bytes and frees the encoder. */
 JNIEXPORT jbyteArray JNICALL
-Java_app_beatcomposer_export_VorbisEncoder_nativeFinish(JNIEnv *env, jclass cls, jlong handle) {
+Java_kiwi_ashley_nicole_beatstudio_export_VorbisEncoder_nativeFinish(JNIEnv *env, jclass cls, jlong handle) {
     Encoder *e = (Encoder *) (intptr_t) handle;
     vorbis_analysis_wrote(&e->vd, 0);
     drain(e);
@@ -128,6 +128,6 @@ Java_app_beatcomposer_export_VorbisEncoder_nativeFinish(JNIEnv *env, jclass cls,
 
 /* Frees the encoder without finishing it (the export failed or was cancelled). */
 JNIEXPORT void JNICALL
-Java_app_beatcomposer_export_VorbisEncoder_nativeRelease(JNIEnv *env, jclass cls, jlong handle) {
+Java_kiwi_ashley_nicole_beatstudio_export_VorbisEncoder_nativeRelease(JNIEnv *env, jclass cls, jlong handle) {
     release((Encoder *) (intptr_t) handle);
 }
