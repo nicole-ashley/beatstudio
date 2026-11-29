@@ -40,6 +40,13 @@ class SongColoursTest {
     }
 
     @Test
+    fun `a config json without colours has only the title and artist`() {
+        val text = SongColours.plainConfigJson("Title", "Artist")
+        assertEquals(mapOf("SongTemplate" to mapOf("SongTitle" to "Title", "SongArtist" to "Artist")), Json.parse(text))
+        assertNull(SongColours.parseConfig(text))
+    }
+
+    @Test
     fun `one base colour makes a whole set`() {
         val c = SongColours.fromBase(0x944f1f)
         assertEquals(5, c.streaks.size)

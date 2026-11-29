@@ -137,11 +137,11 @@ fun ColourEditorScreen(vm: PlayerViewModel, onBack: () -> Unit) {
                     }) { Text("The cover") }
                 }
                 OutlinedButton(onClick = { pickConfig.launch(arrayOf("application/json", "*/*")) }) { Text("A config.json") }
-                if (c != null) OutlinedButton(onClick = { vm.changeColours(null) }) { Text("Game default") }
+                if (c != null) OutlinedButton(onClick = { vm.changeColours(null) }) { Text("No colours") }
             }
             if (c == null) {
                 Text(
-                    "The song uses the game's default colours, and the export writes no config.json. " +
+                    "The song has no colours of its own: the game uses its default colours, and the export writes a config.json without colours. " +
                         "Start from a colour, the cover or a config.json to set your own.",
                     style = MaterialTheme.typography.bodySmall,
                 )

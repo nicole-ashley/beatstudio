@@ -313,7 +313,8 @@ project (set them in **Project settings**); the export page only shows them. The
   native library is missing, the app falls back to an uncompressed 48 kHz PCM `.wem`, which plays in
   the game on Android, sometimes with a little crackling, but is not yet confirmed on iOS. ADPCM and Opus `.wem` files we wrote ourselves did
   not play, so the app does not write them (it can still load them).
-- `config.json`, when the project has colours (Project settings > Colours): the song's colours in the
+- `config.json`: with only the title and artist when the project has no colours (the game then uses its
+  default colours), otherwise with the song's colours (Project settings > Colours) in the
   `SongTemplate` format of the community config editor. **Project settings > Colours > Edit** opens a
   colour editor with every field, grouped by where it shows in the game: the menu (`ColorGradient`, previewed with
   the same song card as the export page, squeezed so the whole gradient shows; the results screen after
