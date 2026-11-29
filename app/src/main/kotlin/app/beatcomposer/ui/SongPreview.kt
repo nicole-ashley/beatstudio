@@ -16,9 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.LocalFireDepartment
-import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -41,11 +39,13 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-/** The badge colour and icon of each difficulty, as on the game's song select. */
-private fun Difficulty.badge(): Pair<Color, ImageVector> = when (this) {
-    Difficulty.Normal -> Color(0xFF3FA55B) to Icons.Filled.MusicNote
-    Difficulty.Hard -> Color(0xFFF08A1A) to Icons.Filled.LocalFireDepartment
-    Difficulty.Extreme -> Color(0xFFC2185B) to Icons.Filled.Bolt
+/** How the game's song select dresses each difficulty: background, badge, badge text and icon. */
+private class DifficultyLook(val background: List<Color>, val badge: Color, val text: Color, val icon: ImageVector?)
+
+private fun Difficulty.look(): DifficultyLook = when (this) {
+    Difficulty.Normal -> DifficultyLook(listOf(Color(0xFFF7A21B), Color(0xFFE8890C), Color(0xFFB85F08)), Color(0xFF14243A), Color.White, null)
+    Difficulty.Hard -> DifficultyLook(listOf(Color(0xFFE0453F), Color(0xFFB81F2C), Color(0xFF8E1422)), Color(0xFFF08A1A), Color.White, Icons.Filled.LocalFireDepartment)
+    Difficulty.Extreme -> DifficultyLook(listOf(Color(0xFF24445A), Color(0xFF1A3346), Color(0xFF0F2131)), Color(0xFFC8141E), Color(0xFFFF8A8A), Icons.Filled.LocalFireDepartment)
 }
 
 /**
@@ -62,7 +62,7 @@ fun SongPreviewCard(
     facts: String,
     modifier: Modifier = Modifier,
 ) {
-    val background = Brush.radialGradient(listOf(Color(0xFFE0453F), Color(0xFFB81F2C), Color(0xFF8E1422)))
+    val background = Brush.radialGradient(difficulty.look().background)
     Column(
         modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(background).padding(vertical = 20.dp, horizontal = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -117,15 +117,19 @@ fun SongPreviewCard(
 
 @Composable
 private fun DifficultyBadge(difficulty: Difficulty, modifier: Modifier) {
-    val (colour, icon) = difficulty.badge()
+    val look = difficulty.look()
+    val icon = look.icon
     Row(
-        modifier.clip(RoundedCornerShape(14.dp)).background(colour).padding(start = 6.dp, end = 16.dp, top = 3.dp, bottom = 3.dp),
+        modifier.clip(RoundedCornerShape(14.dp)).background(look.badge)
+            .padding(start = if (icon != null) 6.dp else 18.dp, end = 18.dp, top = 3.dp, bottom = 3.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(22.dp).clip(CircleShape).background(Color(0xFF2A1200)), contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = null, tint = colour, modifier = Modifier.size(15.dp))
+        if (icon != null) {
+            Box(Modifier.size(22.dp).clip(CircleShape).background(Color(0xFF2A1200)), contentAlignment = Alignment.Center) {
+                Icon(icon, contentDescription = null, tint = look.badge, modifier = Modifier.size(15.dp))
+            }
         }
-        Text(difficulty.name.uppercase(), color = Color.White, fontSize = 13.sp, letterSpacing = 1.5.sp)
+        Text(difficulty.name.uppercase(), color = look.text, fontSize = 13.sp, letterSpacing = 1.5.sp)
     }
 }
