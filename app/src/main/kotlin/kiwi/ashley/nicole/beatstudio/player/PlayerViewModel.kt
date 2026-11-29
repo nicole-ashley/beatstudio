@@ -55,6 +55,7 @@ import kiwi.ashley.nicole.beatstudio.core.play.Judgement
 import kiwi.ashley.nicole.beatstudio.core.model.Difficulty
 import kiwi.ashley.nicole.beatstudio.core.model.BeatstarChart
 import kiwi.ashley.nicole.beatstudio.core.export.SongDetails
+import kiwi.ashley.nicole.beatstudio.core.export.SongColours
 import kiwi.ashley.nicole.beatstudio.core.export.SongExport
 import kiwi.ashley.nicole.beatstudio.core.play.GameScore
 import kiwi.ashley.nicole.beatstudio.core.play.PlaySession
@@ -355,6 +356,52 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * Project settings: replaces the project's music while the editor is open. The old music keeps
+     * playing until the new one is ready, and stays if the new file cannot be read.
+     */
+    fun changeMusic(uri: Uri) {
+        val name = loader.displayName(uri)
+        if (isPlaying) pause()
+        audioConverting = true
+        viewModelScope.launch {
+            try {
+                val prepared = withContext(Dispatchers.IO) { loader.prepareAudio(uri) }
+                audioName = name
+                audioSourceUri = uri
+                musicRemoved = false
+                audioUri = prepared
+                waveform = null
+                if (playfield != null) swapPlayerAudio(prepared)
+                readWaveform(prepared)
+                saveProject()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                message = "Could not read the audio: ${e.message ?: e}"
+            } finally {
+                audioConverting = false
+            }
+        }
+    }
+
+    /** Gives the open player new music, keeping the position. */
+    private fun swapPlayerAudio(uri: Uri) {
+        val position = songSeconds
+        player?.release()
+        val p = buildPlayer().apply {
+            setMediaItem(MediaItem.fromUri(uri))
+            prepare()
+        }
+        player = p
+        clock = PlaybackClock { p.currentPosition - musicDelayMs }
+        clock.rate = rate
+        p.playbackParameters = PlaybackParameters(rate.toFloat())
+        audioDurationSeconds = null
+        metronome = false
+        seekTo(position)
+    }
+
     /** Reads the waveform in the background. Without one, the scrub bar is a plain slider. */
     private fun readWaveform(uri: Uri) {
         waveformJob?.cancel()
@@ -407,6 +454,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         loaded = chart
         songDifficulty = chart.difficulty ?: SongExport.defaultTimelinesOf(chart.chart) ?: Difficulty.Normal
         deluxe = chart.deluxe ?: SongExport.needsDeluxe(chart.chart)
+        songColours = chart.colours
         needsTempo = chart.needsTempo
         // Without a tempo, a placeholder lets the player (and the tempo page) open.
         bpmText = formatBpm(chart.bpm ?: PLACEHOLDER_BPM)
@@ -1230,15 +1278,16 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * What the Beatstar export needs, or null without a chart or BPM. Call after [stopPlayer].
+     * What the Beatstar export needs, with the edits so far, or null without a chart or BPM.
      * The game has one BPM per song, so tempo changes are flattened to the first BPM here.
      */
     fun exportInput(): ExportInput? {
         val l = loaded ?: return null
         val t = timing ?: return null
+        val chart = draft?.toChart() ?: l.chart
         return ExportInput(
-            t.flatten(l.chart), t.bpm, t.offsetSeconds, l.title, l.artist, audioSourceUri, audioName, songDifficulty, deluxe,
-            songId = songId, artworkUri = artworkUri, useDefaultTimelines = useDefaultTimelines,
+            t.flatten(chart), t.bpm, t.offsetSeconds, l.title, l.artist, audioSourceUri, audioName, songDifficulty, deluxe,
+            songId = songId, artworkUri = artworkUri, useDefaultTimelines = useDefaultTimelines, colours = songColours,
         )
     }
 
@@ -1263,7 +1312,14 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The song id of the last export, the export's default-tables choice, and the cover: kept in the project. */
     var songId by mutableStateOf<Int?>(null); private set
-    var useDefaultTimelines: Boolean? = null; private set
+    var useDefaultTimelines by mutableStateOf<Boolean?>(null); private set
+    /** The song's colours (written as config.json by the export), or null for the game's defaults. */
+    var songColours by mutableStateOf<SongColours?>(null); private set
+
+    fun changeColours(colours: SongColours?) {
+        songColours = colours
+        saveProject()
+    }
     /** The cover picture: the project's copy, or a picture picked on the export page. */
     var artworkUri by mutableStateOf<Uri?>(null); private set
 
@@ -1347,6 +1403,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 tempoChanges = s.tempoChanges,
                 difficulty = s.difficulty,
                 deluxe = s.deluxe,
+                colours = s.colours,
             ),
         )
         needsTempo = !s.tempoConfirmed
@@ -1490,9 +1547,17 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** The cover's file name, for Project settings. */
     var artworkName by mutableStateOf<String?>(null); private set
 
-    /** Called when the export page closes: its default-tables choice goes into the project. */
-    fun updateFromExport(defaultTimelines: Boolean) {
-        useDefaultTimelines = defaultTimelines
+    /** Whether the export uses the default tables: the project's choice, else yes when the chart already has a difficulty's defaults. */
+    val exportsDefaultTimelines: Boolean
+        get() = useDefaultTimelines ?: (loaded?.chart?.let(SongExport::defaultTimelinesOf) != null)
+
+    /** The difficulty whose default tables the chart has now, or null if its values are its own. */
+    val chartDefaultTimelines: Difficulty?
+        get() = (draft?.toChart() ?: loaded?.chart)?.let(SongExport::defaultTimelinesOf)
+
+    /** Project settings: export with the difficulty's default speeds and perfect sizes. */
+    fun changeUseDefaultTimelines(value: Boolean) {
+        useDefaultTimelines = value
         saveProject()
     }
 
@@ -1542,6 +1607,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             artwork = projectArtwork,
             songId = songId,
             useDefaultTimelines = useDefaultTimelines,
+            colours = songColours,
             editor = editorState(),
         )
     }

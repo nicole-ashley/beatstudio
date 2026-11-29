@@ -216,6 +216,7 @@ object SongExport {
         artworkBundle: ByteArray?,
         chartCabName: String = TextAssetBundleSpec.randomCabName(),
         audioAligned: Boolean = false,
+        colours: SongColours? = null,
     ): SongFolder {
         require(bpm > 0) { "BPM must be positive" }
         val shiftSeconds = if (audioAligned) wholeBeatAlignment(bpm, offsetSeconds).first * 60.0 / bpm else offsetSeconds
@@ -244,6 +245,8 @@ object SongExport {
             "audio.bundle" to audioBundle,
         )
         artworkBundle?.let { files["artwork.bundle"] = it }
+        // One StreakConfig entry per multiplier level of the difficulty.
+        colours?.let { files["config.json"] = it.forLevels(details.difficulty.multiplierLevels).configJson(details.title, details.artist).encodeToByteArray() }
         return SongFolder(files, warnings)
     }
 

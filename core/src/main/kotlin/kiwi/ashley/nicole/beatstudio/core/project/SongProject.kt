@@ -1,5 +1,6 @@
 package kiwi.ashley.nicole.beatstudio.core.project
 
+import kiwi.ashley.nicole.beatstudio.core.export.SongColours
 import kiwi.ashley.nicole.beatstudio.core.model.BeatstarChart
 import kiwi.ashley.nicole.beatstudio.core.model.Difficulty
 import kiwi.ashley.nicole.beatstudio.core.model.EffectEvent
@@ -61,6 +62,8 @@ data class ProjectSettings(
     val songId: Int? = null,
     /** The export's "use the default speeds and perfect sizes" choice. */
     val useDefaultTimelines: Boolean? = null,
+    /** The song's colours (the song folder's `config.json`), or null for the game's defaults. */
+    val colours: SongColours? = null,
     val editor: EditorState = EditorState(),
 ) {
     val timing: SongTiming get() = SongTiming(bpm, offsetSeconds, tempoChanges)
@@ -196,6 +199,7 @@ object SongProject {
             "artwork" to s.artwork?.let(::fileMap),
             "songId" to s.songId,
             "useDefaultTimelines" to s.useDefaultTimelines,
+            "colours" to s.colours?.toMap(),
             "editor" to with(s.editor) {
                 linkedMapOf(
                     "positionSeconds" to positionSeconds,
@@ -221,7 +225,7 @@ object SongProject {
      */
     fun decodeSettings(text: String): ProjectSettings {
         val o = Json.parse(text) as? Map<*, *> ?: throw IllegalArgumentException("project.json is not a JSON object")
-        if (o["format"] != null && o["format"] != FORMAT) throw IllegalArgumentException("Not a Beatstudio project")
+        if (o["format"] != null && !ProjectMigration.isFormat(o["format"], FORMAT)) throw IllegalArgumentException("Not a Beatstudio project")
         val defaults = ProjectSettings()
         val e = o["editor"] as? Map<*, *> ?: emptyMap<String, Any?>()
         return ProjectSettings(
@@ -243,6 +247,7 @@ object SongProject {
             artwork = o.file("artwork"),
             songId = o.double("songId")?.toInt()?.takeIf { it > 0 },
             useDefaultTimelines = o.bool("useDefaultTimelines"),
+            colours = (o["colours"] as? Map<*, *>)?.let(SongColours::fromMap),
             editor = EditorState(
                 positionSeconds = e.double("positionSeconds")?.coerceAtLeast(0.0) ?: 0.0,
                 mode = e.string("mode"),

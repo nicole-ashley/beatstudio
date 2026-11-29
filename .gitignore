@@ -12,3 +12,4 @@ captures/
 *.bundle
 samples/
 __pycache__/
+.cxx/

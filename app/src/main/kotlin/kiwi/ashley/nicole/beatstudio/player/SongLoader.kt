@@ -4,11 +4,12 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.documentfile.provider.DocumentFile
-import kiwi.ashley.nicole.beatstudio.core.audio.PcmWem
+import kiwi.ashley.nicole.beatstudio.core.export.SongColours
 import kiwi.ashley.nicole.beatstudio.core.export.SongDetails
 import kiwi.ashley.nicole.beatstudio.core.model.Difficulty
 import kiwi.ashley.nicole.beatstudio.core.audio.SoundBank
-import kiwi.ashley.nicole.beatstudio.core.audio.WwiseVorbis
+import kiwi.ashley.nicole.beatstudio.core.audio.WemAudio
+import kiwi.ashley.nicole.beatstudio.core.audio.WwiseBank
 import kiwi.ashley.nicole.beatstudio.core.bundle.ChartBundle
 import kiwi.ashley.nicole.beatstudio.core.model.BeatstarChart
 import kiwi.ashley.nicole.beatstudio.core.moonscraper.ConversionIssue
@@ -17,6 +18,8 @@ import kiwi.ashley.nicole.beatstudio.core.moonscraper.MoonscraperChart
 import kiwi.ashley.nicole.beatstudio.core.moonscraper.MoonscraperConverter
 import kiwi.ashley.nicole.beatstudio.core.moonscraper.RailMode
 import kiwi.ashley.nicole.beatstudio.core.play.TempoChange
+import kiwi.ashley.nicole.beatstudio.core.audio.PcmWem
+import kiwi.ashley.nicole.beatstudio.core.audio.WwiseVorbis
 import org.json.JSONObject
 
 /** A chart ready to play, with what we know about its song. */
@@ -48,6 +51,8 @@ data class LoadedChart(
     val maxScore: Int? = null,
     /** info.json `type` is `Promode` (Deluxe), or null when there is no info.json. */
     val deluxe: Boolean? = null,
+    /** The song folder's config.json colours, if any. */
+    val colours: SongColours? = null,
 ) {
     /** True when the tempo page must find the tempo or the offset first. */
     val needsTempo: Boolean get() = bpm == null || offsetSeconds == null
@@ -114,6 +119,8 @@ class SongLoader(private val context: Context) {
         val chartFile = dir.findFile("chart.bundle") ?: error("No chart.bundle in this folder")
         val info = dir.findFile("info.json")?.let { loadInfo(it.uri) }
         val loaded = loadChart(chartFile.uri)
+        // A config.json that cannot be read only loses the colours, not the song.
+        val colours = dir.findFile("config.json")?.let { f -> runCatching { SongColours.parseConfig(readBytes(f.uri).decodeToString()) }.getOrNull() }
         val bpm = info?.bpm
         val offset = info?.offset
         if (bpm != null && offset != null) {
@@ -128,6 +135,7 @@ class SongLoader(private val context: Context) {
                 title = info.title ?: loaded.title,
                 artist = info.artist ?: loaded.artist,
                 offsetBakedIn = false,
+                colours = colours,
             )
         }
         return loaded.copy(
@@ -141,6 +149,7 @@ class SongLoader(private val context: Context) {
             difficulty = info?.difficulty?.let(Difficulty::fromId),
             maxScore = info?.maxScore,
             deluxe = info?.type?.let { it == SongDetails.TYPE_DELUXE },
+            colours = colours,
         )
     }
 
@@ -156,25 +165,20 @@ class SongLoader(private val context: Context) {
         val bytes = readBytes(uri)
         val fromBundle = bytes.startsWith("UnityFS")
         val wem = if (fromBundle) SoundBank.extractWem(bytes) else bytes
-        val isVorbis = wem.size > 22 && (wem[20].toInt() and 0xff) == 0xff && (wem[21].toInt() and 0xff) == 0xff
-        val isExtensible = wem.size > 22 && (wem[20].toInt() and 0xff) == 0xfe && (wem[21].toInt() and 0xff) == 0xff
-        // A PCM .wem (as our export writes) uses Wwise's extensible fmt chunk, which Android does not
-        // play: rewrite it as a plain WAV. An ordinary WAV file is played as it is.
-        val (ext, convert) = when {
-            isVorbis -> "ogg" to { WwiseVorbis(wem).toOgg() }
-            fromBundle || isExtensible -> {
-                val wav = PcmWem.toWav(wem) ?: throw IllegalArgumentException("Unsupported .wem codec (only Wwise Vorbis and 16-bit PCM)")
-                "wav" to { wav }
-            }
-            else -> return uri
-        }
+        // An ordinary WAV file is played as it is. A .wem (Wwise Vorbis, PCM with Wwise's extensible
+        // fmt chunk, ADPCM or Opus) is turned into an Ogg or a plain WAV that Android can play.
+        val isPlainWav = !fromBundle && wem.size > 22 && wem[20].toInt() == 1 && wem[21].toInt() == 0
+        if (isPlainWav) return uri
+        val codec = WwiseBank.codecName(wem)
         val dir = java.io.File(context.cacheDir, "audio").apply { mkdirs() }
+        val cached = dir.listFiles()?.firstOrNull { it.nameWithoutExtension == "%08x".format(wem.contentHashCode()) }
+        if (cached != null) return Uri.fromFile(cached)
+        val (ext, playable) = WemAudio.toPlayable(wem)
+            ?: if (fromBundle) throw IllegalArgumentException("Unsupported .wem codec ($codec)") else return uri
         val out = java.io.File(dir, "%08x.%s".format(wem.contentHashCode(), ext))
-        if (!out.exists()) {
-            val tmp = java.io.File(dir, out.name + ".tmp")
-            tmp.writeBytes(convert())
-            tmp.renameTo(out)
-        }
+        val tmp = java.io.File(dir, out.name + ".tmp")
+        tmp.writeBytes(playable)
+        tmp.renameTo(out)
         return Uri.fromFile(out)
     }
 

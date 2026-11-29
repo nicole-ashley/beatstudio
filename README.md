@@ -4,8 +4,8 @@ An Android app to play, test, edit and create Beatstar custom charts, and export
 format the Beatstar mods (Beatstar replacement and Beatclone) load.
 
 Status: **step 4 of 4**. The chart format core, a chart player/tester, a live composer (record notes
-by tapping along the song) and direct export to a mod song folder work. The PCM audio export still
-has to be tried in the game.
+by tapping along the song) and direct export to a mod song folder work. Converted music is written as Wwise Vorbis (44.1 kHz,
+like the community WAV to WEM converter; confirmed to play in the game), with 48 kHz PCM as the fallback.
 
 ## Modules
 
@@ -78,7 +78,7 @@ YouTube changes; downloading from YouTube is against its terms, so the app is fo
    In every mode, while the music is paused, drag one finger on the track to scroll.
    The music follows the finger like a tape: faster or slower, forwards or backwards, keeping
    its pitch at every speed. Moving the position bar while paused plays short bits of
-   the music from where the bar is. Both can be turned off with **Scrub sound** in Project settings.
+   the music from where the bar is. Both can be turned off with **Scrub sound** in Editor settings (the gear in the editor).
    The position bar under the track shows the music's waveform, so loud and quiet parts are easy to find.
    Pause stays where the music is. The back button next to Play returns to where you last pressed
    play (to hear a section again); press it again to go to the start of the song.
@@ -97,8 +97,9 @@ project is made as soon as the tempo page or the editor opens, with a copy of th
 Projects save by themselves every few seconds and when you leave the app (the bar under the
 transport says "saved"). In the editor, **Project** opens the **Project settings** page: the song title (the
 project's name; the folder is renamed after it when the page closes), the artist, the song's
-**unique id** (made with the project; **New id** picks another) and the cover picture, then the difficulty, tempo and the other settings. The export page uses the title, artist
-and cover. **Export** in the editor is a menu: **Chart** writes a Moonscraper `.chart` (with the
+**unique id** (made with the project; **New id** picks another), the cover picture and the music (**Change** swaps it
+while the editor stays open), then the difficulty, whether the export uses its default speeds and perfect sizes,
+the tempo and the other settings. The export uses the title, artist, cover and music. **Export** in the editor is a menu: **Chart** writes a Moonscraper `.chart` (with the
 tempo) for other tools, and **Beatstar** opens the export page below. Before writing a `.chart`, the
 app warns when some notes would not come back the same: a note on the lane where a hold or rail
 started while it is still going (Moonscraper shortens the sustain), or a note the `.chart`
@@ -112,7 +113,7 @@ A project folder holds:
 | `project.json` | What the chart cannot store: title, artist, tempo (BPM, offset, tempo changes), first beat of the bar, whether the tempo page was finished, difficulty, Deluxe, the song's unique id, the cover and the export's default-tables choice, and where the editor was (position, mode, snap, tool, zoom, music speed, metronome, hit sounds, tap delay). |
 | `chart.json` | The chart with exact beats (the game's format stores beats as 32-bit floats, Moonscraper rounds them to ticks). |
 | `music.*` | A copy of the music, with the picked file's extension (MP3, OGG, `audio.bundle`...). |
-| `artwork.*` | A copy of the cover picked on the export page. |
+| `artwork.*` | A copy of the cover picked in Project settings. |
 | `history/` | Earlier versions of the project (see **History** below), one `v-<time>-<kind>.json` file each. |
 
 The music delay and the metronome timing are not in the project: they depend on the phone and the
@@ -194,7 +195,7 @@ the Record chip plays and records (press it again, or pause, to stop).
   dragging the paused track down moves forward in the song. In record mode, notes you just recorded
   stay visible below the hit line for a moment.
 - **Undo / Redo** under the transport (they also undo stage, speed, perfect and effect changes). **Edit** plays back what you recorded at any time.
-- Project settings: **snap** (1/1 to 1/8 of a beat, or off) and **tap delay**, subtracted from each touch if your
+- Editor settings (the gear): **snap** (1/1 to 1/8 of a beat, or off) and **tap delay**, subtracted from each touch if your
   notes land late. While you record, the app measures how far your touches are from the nearest beat
   (median of the last touches near a beat); when they are 20 ms or more off, **Correct** adds that to
   the tap delay. Late touches matter: with a 1/4 snap, a touch 70 ms late at 120 BPM snaps one step late. Lower music speed makes fast parts easier to record.
@@ -294,7 +295,7 @@ screen width.
 
 ## Exporting to Beatstar
 
-**Export to Beatstar** (on the first screen, or **Export** in the player) writes a mod song folder into
+**Export to Beatstar** (**Export > Beatstar** in the editor) writes a mod song folder into
 `beatstar/songs` (pick that folder once; the app remembers it). The Beatstar and Beatclone mod builds
 read the same folder. The title, artist, song id, cover, difficulty and Deluxe come from the
 project (set them in **Project settings**); the export page only shows them. The folder holds:
@@ -306,26 +307,43 @@ project (set them in **Project settings**); the export page only shows them. The
 - `chart.bundle`: written from scratch (Unity 2019.4, Android, uncompressed). It is byte for byte what the
   community converter site makes for the same chart. The game starts the music at beat 0, so the
   audio offset is applied by moving every note, stage, speed and effect. When the app writes the
-  audio itself (PCM `.wem`), it puts silence in front of the music instead, so the notes only move by
+  audio itself (from MP3, OGG...), it puts silence in front of the music instead, so the notes only move by
   whole beats and stay on the grid. When Beatstar audio is reused as it is, the notes move by the
   offset and `info.json` gets an extra `"offset"` field (seconds), which the app reads back to load
   the folder with its real offset. Tempo changes are flattened to the first BPM without moving notes
   in time.
-  Optionally the speeds and perfect sizes are replaced by the chosen difficulty's default tables.
+  Optionally (Project settings) the speeds and perfect sizes are replaced by the difficulty's default tables.
 - `audio.bundle`: a Wwise bank holding one `.wem`, also written from scratch (byte for byte like the
-  site's). The audio comes from:
-  - the music loaded in the player: Beatstar audio (an `audio.bundle` or a Wwise Vorbis `.wem`) is
-    reused as it is; any other file (MP3, OGG, FLAC...) is decoded and written as a **PCM** `.wem`.
-    This is experimental: the game's own banks describe the song sound as Wwise Vorbis, so it may
-    refuse PCM. **Save the .wem only** writes that `.wem` alone for testing.
-  - a `.wem` made with Wwise (Vorbis Quality High), as for the converter site;
-  - the `audio.bundle` of another song folder.
+  site's). The audio is the music loaded in the player: Wwise audio (an `audio.bundle`, or a `.wem` in
+  Vorbis, ADPCM, Opus or 48 kHz PCM) is reused as it is; any other file (MP3, OGG, FLAC, WAV...) is
+  decoded, resampled to 44.1 kHz stereo, encoded with libvorbis (quality 0.4) and rewritten as a Wwise
+  Vorbis `.wem` (`WwiseVorbisWriter` in `core`): the same layout as the community WAV to WEM
+  converter's files. libvorbis is built with the NDK from `app/src/main/cpp`; CMake downloads the
+  libogg 1.3.5 and libvorbis 1.3.7 sources on the first build, so that build needs internet. When the
+  native library is missing, the app falls back to an uncompressed 48 kHz PCM `.wem`, which plays in
+  the game on Android, sometimes with a little crackling, but is not yet confirmed on iOS. ADPCM and Opus `.wem` files we wrote ourselves did
+  not play, so the app does not write them (it can still load them).
+- `config.json`, when the project has colours (Project settings > Colours): the song's colours in the
+  `SongTemplate` format of the community config editor. **Project settings > Colours > Edit** opens a
+  colour editor with every field, grouped by where it shows in the game: the menu (`ColorGradient`, previewed with
+  the same song card as the export page, squeezed so the whole gradient shows; the results screen after
+  the song uses it too, top to bottom), while playing (a sketch of the play area with the colours of a
+  chosen streak level, on the game's own dark background, or `ColorGradientInGame` at the top
+  multiplier; the track never changes), the lights that move with the music
+  (the ring around the score and the meters along the track: main `BaseColor`, second `DarkColor`), the streak levels (`StreakConfig`, one per multiplier level: 3 for Normal, 4 for
+  Hard, 5 for Extreme; inside of notes, perfect bar, sparkles at the track sides, white perfect text) and details (stage marker edge
+  `CheckpointOutlineColour`, lane glow `TrackIntensityGlow`, effects `VFXColor` and `VFXAlternativeColor`).
+  Each group is a card; gradients also show as a strip with their colours side by side.
+  It can also make the whole set from one colour or from the cover,
+  or import a `config.json`. Loading a song folder reads its `config.json`. The app itself takes the
+  project's colours too (`ThemeColours.fromSong` in `ui/Theme.kt`): the backdrop comes from the menu
+  gradient, darkened, and the surfaces and accents from the main colour; judgement colours stay the same.
 - `artwork.bundle`: written from scratch (a Sprite and a 512 x 512 ETC1 Texture2D, byte for byte like the
   site's) from the project's cover, cropped to a square. Without a cover, the cover shows the title and artist.
 
 **Export & play** does the same export, then opens the game so the song can be tried at once. The
 Beatstar replacement mod (package `com.spaceapegames.beatstar`) is chosen by itself when it is installed;
-otherwise choose the game app once (section 4 of the export page): the app lists installed apps with
+otherwise choose the game app once (**Choose game**, beside Export & play): the app lists installed apps with
 "beat" in their name or package (**Show all apps** lists every app). The game reads the songs folder
 when it starts: if it was already running, tap **Support** in its menu to reload the songs without
 restarting it. The mods have no known way to open a given song directly.
