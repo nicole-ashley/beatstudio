@@ -70,6 +70,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.runtime.DisposableEffect
@@ -187,10 +188,12 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
             now = vm::now,
             modifier = Modifier.fillMaxSize(),
             composeInput = if (live) composeInput else null,
-            grid = if (recording || editing) vm.snap else null,
+            // In Edit the grid, stage lines and passed notes stay while playing, so nothing jumps.
+            grid = if (recording || editMode) vm.snap else null,
             barStart = vm.barStartBeat,
             pressedLanes = if (live) vm.pressedLanes else emptySet(),
-            showPassed = recording,
+            showPassed = recording || editMode,
+            showMarkers = editMode,
             allowDiagonals = vm.deluxe,
             waveform = if (editMode) vm.waveform else null,
             previewNotes = if (live) vm.previewNotes() else emptyList(),
@@ -374,8 +377,13 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
                             )
                         }
                         if (editMode) {
-                            Column(Modifier.fillMaxWidth().height(EDITOR_CONTROLS_HEIGHT).padding(horizontal = 6.dp, vertical = 2.dp)) {
-                                EditorControls(vm, enabled = editing)
+                            // While playing, the controls stay as they are, dimmed and untouchable, so the panel does not change.
+                            Column(
+                                Modifier.fillMaxWidth().height(EDITOR_CONTROLS_HEIGHT).padding(horizontal = 6.dp, vertical = 2.dp)
+                                    .alpha(if (editing) 1f else 0.4f)
+                                    .then(if (editing) Modifier else Modifier.blockTouches()),
+                            ) {
+                                EditorControls(vm)
                             }
                         }
                     } else {
@@ -530,17 +538,17 @@ private fun RowScope.Segment(text: String, selected: Boolean = false, enabled: B
  * width; nothing scrolls sideways.
  */
 @Composable
-private fun EditorControls(vm: PlayerViewModel, enabled: Boolean) {
+private fun EditorControls(vm: PlayerViewModel) {
     val editor = vm.editor ?: return
     // Reading editVersion refreshes these controls after every editor change.
     val version = vm.editVersion
     Row(Modifier.fillMaxWidth()) {
         for (tool in EditTool.entries) {
             if (tool == EditTool.Rail && !vm.deluxe) continue // rails are Deluxe only
-            Segment(tool.name, selected = vm.editTool == tool, enabled = enabled) { vm.selectTool(tool) }
+            Segment(tool.name, selected = vm.editTool == tool) { vm.selectTool(tool) }
         }
     }
-    if (!enabled || version < 0) return
+    if (version < 0) return
     val chart = vm.playfield?.chart ?: return
     val railPoints = editor.railPoints
     val marker = editor.selectedMarker

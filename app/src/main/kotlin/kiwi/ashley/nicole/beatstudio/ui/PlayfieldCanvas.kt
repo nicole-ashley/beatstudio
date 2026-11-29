@@ -145,6 +145,8 @@ fun PlayfieldCanvas(
     bottomInset: Float = 0f,
     /** Where the hit line sits, as a fraction of the uncovered height between the insets. */
     hitLine: Float = HIT_LINE,
+    /** Draw the stage and other marker lines even without the editor (Edit mode while playing). */
+    showMarkers: Boolean = false,
 ) {
     val textMeasurer = rememberTextMeasurer()
     // The touch handlers outlive a recomposition, so they read the latest layout through these.
@@ -452,7 +454,7 @@ fun PlayfieldCanvas(
         drawLine(Palette.hitLine, Offset(0f, hitY), Offset(size.width, hitY), 3f)
 
         // Notes, far ones first so near ones draw on top.
-        val tileW = laneW * 0.8f
+        val tileW = laneW * 0.74f
         val tileH = laneW * 0.55f
         // Taps are tall like the game's, but shrink (down to tileH) when another note in the lane is close.
         val tallH = laneW * 0.95f
@@ -460,7 +462,7 @@ fun PlayfieldCanvas(
         val hidden = editor?.hidden.orEmpty()
         val edited = editor?.previews.orEmpty()
         // Editor: marker lines under the notes (labels come after them).
-        val markers = if (editor != null) playfield.chart.markers() else emptyList()
+        val markers = if (editor != null || showMarkers) playfield.chart.markers() else emptyList()
         fun markerBeat(m: Marker) = if (editor != null && m == editor.selectedMarker) editor.markerDragBeat ?: m.beat else m.beat
         for (m in markers) {
             val y = yOf(markerBeat(m))
@@ -481,18 +483,46 @@ fun PlayfieldCanvas(
             drawLine(Palette.accent, Offset(0f, y), Offset(size.width, y), 4f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(18f, 12f)))
         }
         // Every note of the chart, not only those on screen, so a tap keeps its height as notes scroll in and out.
-        val laneNotes = (playfield.chart.notes + previewNotes + edited).filter { it !in hidden }.groupBy { it.lane }
+        val allNotes = (playfield.chart.notes + previewNotes + edited).filter { it !in hidden }
+        val laneTaps = allNotes.filterIsInstance<Note.Tap>().groupBy { it.lane }
+        // Holds are rails that stay in their lane; rails can cross any lane on the way.
+        val rails = allNotes.mapNotNull {
+            when (it) {
+                is Note.Rail -> it.points
+                is Note.Hold -> listOf(it.start, NotePoint(it.endBeat, it.lane))
+                else -> null
+            }
+        }
+        // Two tiles touch when their centres are less than a tile's width apart, in lanes.
+        val touch = (tileW / laneW).toDouble()
+        /** Where [points] (a rail's centre line) is close enough to [lane] to touch a tile there, as beat ranges. */
+        fun railSpans(points: List<NotePoint>, lane: Int): List<ClosedFloatingPointRange<Double>> = buildList {
+            for (i in 1 until points.size) {
+                val a = points[i - 1]; val b = points[i]
+                val l0 = a.lane.toDouble(); val dl = b.lane - l0
+                val (t0, t1) = if (dl == 0.0) {
+                    if (abs(l0 - lane) < touch) 0.0 to 1.0 else 1.0 to 0.0
+                } else {
+                    val u = (lane - touch - l0) / dl; val v = (lane + touch - l0) / dl
+                    minOf(u, v).coerceAtLeast(0.0) to maxOf(u, v).coerceAtMost(1.0)
+                }
+                if (t0 < t1) add((a.beat + (b.beat - a.beat) * t0)..(a.beat + (b.beat - a.beat) * t1))
+            }
+        }
         fun tapHeight(tap: Note.Tap): Float {
             val y = yOf(tap.beat)
             var room = Float.MAX_VALUE
-            for (o in laneNotes[tap.lane].orEmpty()) {
-                if (o === tap) continue
-                room = minOf(
-                    room,
-                    if (o is Note.Tap) abs(yOf(o.beat) - y)
-                    // A hold or rail reaches a little below its head: leave that room too.
-                    else 2 * (minOf(abs(yOf(o.startBeat) - y), abs(yOf(o.endBeat) - y)) - tileH * 0.45f),
-                )
+            for (o in laneTaps[tap.lane].orEmpty()) {
+                if (o !== tap) room = minOf(room, abs(yOf(o.beat) - y))
+            }
+            for (points in rails) {
+                for (span in railSpans(points, tap.lane)) {
+                    val near = minOf(yOf(span.start), yOf(span.endInclusive))
+                    val far = maxOf(yOf(span.start), yOf(span.endInclusive))
+                    // Distance to the rail's stretch in this lane; it also reaches a little past its ends.
+                    val gap = if (y in near..far) 0f else minOf(abs(y - near), abs(y - far))
+                    room = minOf(room, 2 * (gap - tileH * 0.45f))
+                }
             }
             return (room - laneW * 0.08f).coerceIn(tileH, tallH)
         }
