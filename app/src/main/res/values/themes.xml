@@ -1,5 +1,5 @@
 <resources>
-    <style name="Theme.BeatComposer" parent="android:Theme.Material.NoActionBar">
+    <style name="Theme.Beatstudio" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@drawable/splash_background</item>
         <item name="android:statusBarColor">#FF3A1170</item>
         <item name="android:navigationBarColor">#FF0C0620</item>
