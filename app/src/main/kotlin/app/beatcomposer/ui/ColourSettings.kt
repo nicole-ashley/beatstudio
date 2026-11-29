@@ -175,18 +175,18 @@ fun ColourEditorScreen(vm: PlayerViewModel, onBack: () -> Unit) {
                     }
                 }
                 PlayAreaPreview(c, previewLevel.coerceAtMost(levelCount - 1), shownStreaks[previewLevel.coerceAtMost(levelCount - 1)])
+                // BaseColor and DarkColor: the lights that move with the music (the ring around the score
+                // and the meters along the track), blending from one to the other.
+                GroupTitle("Lights that move with the music")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Swatch("Main", c.base, Modifier.weight(1f)) { picking = ColourPick("Music lights: main", it, false) { v -> set(c.copy(base = v!!)) } } // BaseColor
+                    Swatch("Second", c.dark, Modifier.weight(1f)) { picking = ColourPick("Music lights: second", it, false) { v -> set(c.copy(dark = v!!)) } } // DarkColor
+                    Spacer(Modifier.weight(1f))
+                }
                 // ColorGradientInGame: the background once the multiplier is above x1 (pick a streak above 1 to see it).
                 GradientGroup("Background from x2", c.gradientInGame, linear = true, onPick = { i, title -> // ColorGradientInGame
                     picking = ColourPick("While playing $title", c.gradientInGame[i].colour, false) { v -> set(c.copy(gradientInGame = c.gradientInGame.withColour(i, v!!))) }
                 }, onCount = { set(c.copy(gradientInGame = c.gradientInGame.resized(it))) })
-            }
-
-            SectionCard("Song disc") {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Swatch("Main", c.base, Modifier.weight(1f)) { picking = ColourPick("Disc: main", it, false) { v -> set(c.copy(base = v!!)) } } // BaseColor
-                    Swatch("Shade", c.dark, Modifier.weight(1f)) { picking = ColourPick("Disc: shade", it, false) { v -> set(c.copy(dark = v!!)) } } // DarkColor
-                    Spacer(Modifier.weight(1f))
-                }
             }
 
             // StreakConfig: one entry per multiplier level of the difficulty (Normal 3, Hard 4, Extreme 5).
@@ -256,7 +256,7 @@ private fun List<ColourStop>.resized(count: Int): List<ColourStop> {
  * A sketch of the play area: the game's dark background at x1 and the song's in-game gradient from
  * x2 on ([level] counts from 0), the game's silver track (the song's colours do not change it), dark notes whose middle line glows in the
  * streak's note colour, the perfect bar in the streak's colour with its orange outline, the
- * "PERFECT" text, and the sparkles at the track sides.
+ * "PERFECT" text, the sparkles at the track sides, and the lights that move with the music.
  */
 @Composable
 private fun PlayAreaPreview(c: SongColours, level: Int, streak: StreakColours) {
@@ -284,9 +284,28 @@ private fun PlayAreaPreview(c: SongColours, level: Int, streak: StreakColours) {
             val track = Path().apply { moveTo(topL, y0); lineTo(topR, y0); lineTo(botR, h); lineTo(botL, h); close() }
             drawPath(track, Brush.horizontalGradient(listOf(Color(0xFF8F9AB6), Color(0xFFC9D2EA), Color(0xFF8F9AB6)), startX = botL, endX = botR))
             for (i in 1..2) drawLine(Color.White.copy(alpha = 0.55f), Offset(xAt(i / 3f, y0), y0), Offset(xAt(i / 3f, h), h), strokeWidth = 1.5.dp.toPx())
-            // The score circle at the top.
-            drawCircle(Color(0xFF0E1218), h * 0.16f, Offset(w / 2, h * 0.12f))
-            drawCircle(Color(0xFFD9A54A), h * 0.16f, Offset(w / 2, h * 0.12f), style = Stroke(3.dp.toPx()))
+            // The lights that move with the music: meters along the track sides (main at the top,
+            // second at the bottom) and beside the score circle, and the ring around it.
+            val main = rgb(c.base); val second = rgb(c.dark)
+            var my = y0 + 6.dp.toPx()
+            while (my < h) {
+                val k = (my - y0) / (h - y0)
+                val col = lerp(main, second, k)
+                val len = (4 + 3 * kotlin.math.abs(kotlin.math.sin(my / 17f))).dp.toPx()
+                drawLine(col, Offset(xAt(0f, my) - 3.dp.toPx() - len, my), Offset(xAt(0f, my) - 3.dp.toPx(), my), strokeWidth = 2.dp.toPx())
+                drawLine(col, Offset(xAt(1f, my) + 3.dp.toPx(), my), Offset(xAt(1f, my) + 3.dp.toPx() + len, my), strokeWidth = 2.dp.toPx())
+                my += 5.dp.toPx()
+            }
+            val sc = Offset(w / 2, h * 0.12f); val sr = h * 0.16f
+            var dx = sr + 6.dp.toPx()
+            while (dx < w / 2) {
+                drawCircle(main, 1.3.dp.toPx(), Offset(sc.x - dx, sc.y)); drawCircle(main, 1.3.dp.toPx(), Offset(sc.x + dx, sc.y))
+                dx += 4.dp.toPx()
+            }
+            // The score circle, with the music ring (second at the top, main at the bottom) and its gold edge.
+            drawCircle(Brush.verticalGradient(listOf(second, main), startY = sc.y - sr, endY = sc.y + sr), sr + 4.dp.toPx(), sc, style = Stroke(5.dp.toPx()))
+            drawCircle(Color(0xFF0E1218), sr, sc)
+            drawCircle(Color(0xFFD9A54A), sr, sc, style = Stroke(2.dp.toPx()))
             // The perfect bar: the streak's colour, with an orange outline.
             val barTop = h * 0.7f; val barBot = h * 0.8f
             val bl = xAt(0f, barBot) + 4.dp.toPx(); val br = xAt(1f, barBot) - 4.dp.toPx()

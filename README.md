@@ -318,8 +318,8 @@ project (set them in **Project settings**); the export page only shows them. The
   colour editor with every field, grouped by where it shows in the game: the menu (`ColorGradient`, previewed with
   the same song card as the export page), while playing (a sketch of the play area with the colours of a
   chosen streak level: the game's own dark background at x1, `ColorGradientInGame` from x2 on; the
-  track never changes), the song disc
-  (main `BaseColor`, shade `DarkColor`), the streak levels (`StreakConfig`, one per multiplier level: 3 for Normal, 4 for
+  track never changes), the lights that move with the music
+  (the ring around the score and the meters along the track: main `BaseColor`, second `DarkColor`), the streak levels (`StreakConfig`, one per multiplier level: 3 for Normal, 4 for
   Hard, 5 for Extreme; inside of notes, perfect bar, sparkles at the track sides, white perfect text) and details (stage marker edge
   `CheckpointOutlineColour`, lane glow `TrackIntensityGlow`, effects `VFXColor` and `VFXAlternativeColor`).
   Each group is a card; gradients also show as a strip with their colours side by side.
