@@ -206,7 +206,6 @@ private fun StartDialog(
                 Choice(
                     title = "From YouTube Music",
                     detail = "Search for a song, and use the audio and cover.",
-                    primary = true,
                     onClick = onYouTube,
                 )
                 Choice(
