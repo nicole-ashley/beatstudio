@@ -14,6 +14,13 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
+
+        externalNativeBuild {
+            cmake {
+                // 16 KB page sizes (Android 15+): the NDK's own flag, next to the linker flags in CMakeLists.txt.
+                arguments += "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON"
+            }
+        }
     }
 
     buildTypes {
@@ -58,6 +65,8 @@ dependencies {
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.ui.graphics)
+    // Compose's native path library: the first 16 KB page aligned release, in case Compose pulls an older one.
+    implementation(libs.androidx.graphics.path)
     implementation(libs.compose.ui.tooling.preview)
     implementation(libs.compose.material3)
     implementation(libs.compose.material.icons)

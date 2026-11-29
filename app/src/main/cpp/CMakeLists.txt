@@ -49,3 +49,5 @@ target_include_directories(beatvorbis PRIVATE
 target_compile_definitions(beatvorbis PRIVATE HAVE_ALLOCA_H=1)
 target_compile_options(beatvorbis PRIVATE -O2 -w)
 target_link_libraries(beatvorbis m)
+# 16 KB page alignment for Android 15+ devices (the default from NDK r28; this NDK may be older).
+target_link_options(beatvorbis PRIVATE "-Wl,-z,max-page-size=16384" "-Wl,-z,common-page-size=16384")
