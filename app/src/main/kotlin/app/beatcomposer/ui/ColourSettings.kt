@@ -132,35 +132,38 @@ fun ColourEditorScreen(vm: PlayerViewModel, onBack: () -> Unit) {
             }
             fun set(new: SongColours) = vm.changeColours(new)
 
-            Section("Circle colours")
-            ColourRow("Top", c.base) { picking = ColourPick("Top", it, false) { v -> set(c.copy(base = v!!)) } }
-            ColourRow("Bottom", c.dark) { picking = ColourPick("Bottom", it, false) { v -> set(c.copy(dark = v!!)) } }
-
-            GradientSection("Menu gradient", c.gradient, onPick = { i, title ->
+            // Our own grouping, by where each colour shows up in the game (config.json keys in brackets).
+            Section("Backgrounds")
+            GradientSection("Song list", c.gradient, onPick = { i, title -> // ColorGradient
                 picking = ColourPick(title, c.gradient[i].colour, false) { v -> set(c.copy(gradient = c.gradient.withColour(i, v!!))) }
             }, onCount = { set(c.copy(gradient = c.gradient.resized(it))) })
-            GradientSection("Game gradient", c.gradientInGame, onPick = { i, title ->
+            GradientSection("While playing", c.gradientInGame, onPick = { i, title -> // ColorGradientInGame
                 picking = ColourPick(title, c.gradientInGame[i].colour, false) { v -> set(c.copy(gradientInGame = c.gradientInGame.withColour(i, v!!))) }
             }, onCount = { set(c.copy(gradientInGame = c.gradientInGame.resized(it))) })
 
-            Section("Streak multipliers")
+            Section("Song disc")
+            ColourRow("Main", c.base) { picking = ColourPick("Disc: main", it, false) { v -> set(c.copy(base = v!!)) } } // BaseColor
+            ColourRow("Shade", c.dark) { picking = ColourPick("Disc: shade", it, false) { v -> set(c.copy(dark = v!!)) } } // DarkColor
+
+            Section("Streak levels") // StreakConfig
             c.streaks.forEachIndexed { i, s ->
-                Text("Multiplier ${i + 1}", style = MaterialTheme.typography.labelLarge)
+                val level = "Level ${i + 1}"
+                Text(level, style = MaterialTheme.typography.labelLarge)
                 fun put(n: StreakColours) = set(c.copy(streaks = c.streaks.toMutableList().also { it[i] = n }))
-                ColourRow("Note glow", s.glow) { picking = ColourPick("Multiplier ${i + 1}: note glow", it, false) { v -> put(s.copy(glow = v!!)) } }
-                ColourRow("Perfect bar", s.perfectBar) { picking = ColourPick("Multiplier ${i + 1}: perfect bar", it, false) { v -> put(s.copy(perfectBar = v!!)) } }
-                ColourRow("VFX", s.vfx) { picking = ColourPick("Multiplier ${i + 1}: VFX", it, false) { v -> put(s.copy(vfx = v!!)) } }
+                ColourRow("Glow around notes", s.glow) { picking = ColourPick("$level: glow around notes", it, false) { v -> put(s.copy(glow = v!!)) } }
+                ColourRow("Perfect line", s.perfectBar) { picking = ColourPick("$level: perfect line", it, false) { v -> put(s.copy(perfectBar = v!!)) } }
+                ColourRow("Effects", s.vfx) { picking = ColourPick("$level: effects", it, false) { v -> put(s.copy(vfx = v!!)) } }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Invert perfect bar", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    Text("Flip the perfect line", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                     Switch(checked = s.invertPerfectBar, onCheckedChange = { put(s.copy(invertPerfectBar = it)) })
                 }
             }
 
-            Section("Additional")
-            ColourRow("Checkpoint outline", c.checkpointOutline) { picking = ColourPick("Checkpoint outline", it, false) { v -> set(c.copy(checkpointOutline = v!!)) } }
-            ColourRow("Track glow", c.trackIntensityGlow) { picking = ColourPick("Track glow", it, true) { v -> set(c.copy(trackIntensityGlow = v)) } }
-            ColourRow("VFX colour", c.vfx) { picking = ColourPick("VFX colour", it, true) { v -> set(c.copy(vfx = v)) } }
-            ColourRow("VFX alternative", c.vfxAlternative) { picking = ColourPick("VFX alternative", it, true) { v -> set(c.copy(vfxAlternative = v)) } }
+            Section("Details")
+            ColourRow("Stage marker edge", c.checkpointOutline) { picking = ColourPick("Stage marker edge", it, false) { v -> set(c.copy(checkpointOutline = v!!)) } } // CheckpointOutlineColour
+            ColourRow("Lane glow", c.trackIntensityGlow) { picking = ColourPick("Lane glow", it, true) { v -> set(c.copy(trackIntensityGlow = v)) } } // TrackIntensityGlow
+            ColourRow("Effects", c.vfx) { picking = ColourPick("Effects", it, true) { v -> set(c.copy(vfx = v)) } } // VFXColor
+            ColourRow("Effects, second colour", c.vfxAlternative) { picking = ColourPick("Effects, second colour", it, true) { v -> set(c.copy(vfxAlternative = v)) } } // VFXAlternativeColor
             Spacer(Modifier.height(24.dp))
         }
     }
@@ -212,6 +215,13 @@ private fun Section(title: String) {
     Text(title, style = MaterialTheme.typography.titleSmall)
 }
 
+/** The gradient runs from the centre out: name its colours that way. */
+private fun bandName(i: Int, count: Int) = when (i) {
+    0 -> "Centre"
+    count - 1 -> "Edge"
+    else -> if (count == 3) "Middle" else "Middle ${i}"
+}
+
 @Composable
 private fun GradientSection(title: String, stops: List<ColourStop>, onPick: (Int, String) -> Unit, onCount: (Int) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -219,7 +229,7 @@ private fun GradientSection(title: String, stops: List<ColourStop>, onPick: (Int
         TextButton(onClick = { onCount(stops.size - 1) }, enabled = stops.size > 2) { Text("−") }
         TextButton(onClick = { onCount(stops.size + 1) }, enabled = stops.size < 8) { Text("+") }
     }
-    stops.forEachIndexed { i, s -> ColourRow("Colour ${i + 1}", s.colour) { onPick(i, "$title: colour ${i + 1}") } }
+    stops.forEachIndexed { i, s -> ColourRow(bandName(i, stops.size), s.colour) { onPick(i, "$title: ${bandName(i, stops.size).lowercase()}") } }
 }
 
 /** One colour field: its name, a swatch and its hex code; tap to change it. */

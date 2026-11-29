@@ -315,10 +315,12 @@ project (set them in **Project settings**); the export page only shows them. The
   not play, so the app does not write them (it can still load them).
 - `config.json`, when the project has colours (Project settings > Colours): the song's colours in the
   `SongTemplate` format of the community config editor. **Project settings > Colours > Edit** opens a
-  colour editor with every field, grouped like that editor: circle colours (`BaseColor` top, `DarkColor`
-  bottom), menu gradient (`ColorGradient`), game gradient (`ColorGradientInGame`), the four streak
-  multipliers (note glow, perfect bar, VFX, invert) and the additional colours (checkpoint outline,
-  track glow, VFX, VFX alternative). It can also make the whole set from one colour or from the cover,
+  colour editor with every field, grouped by where it shows in the game: backgrounds (song list
+  `ColorGradient`, while playing `ColorGradientInGame`, from the centre to the edge), the song disc
+  (main `BaseColor`, shade `DarkColor`), the four streak levels (`StreakConfig`: glow around notes,
+  perfect line, effects, flip the perfect line) and details (stage marker edge
+  `CheckpointOutlineColour`, lane glow `TrackIntensityGlow`, effects `VFXColor` and `VFXAlternativeColor`).
+  It can also make the whole set from one colour or from the cover,
   or import a `config.json`. Loading a song folder reads its `config.json`.
 - `artwork.bundle`: written from scratch (a Sprite and a 512 x 512 ETC1 Texture2D, byte for byte like the
   site's) from the project's cover, cropped to a square. Without a cover, the cover shows the title and artist.
