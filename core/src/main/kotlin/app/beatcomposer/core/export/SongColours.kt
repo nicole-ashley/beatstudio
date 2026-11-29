@@ -30,6 +30,17 @@ data class SongColours(
     val vfxAlternative: Int? = null,
 ) {
     /** The `SongTemplate` object, without the title and artist (they come from the song). */
+    /**
+     * The same colours with exactly [levels] streak entries (3 for Normal, 4 for Hard, 5 for Extreme):
+     * extra ones are dropped, missing ones repeat the last.
+     */
+    fun forLevels(levels: Int): SongColours {
+        if (streaks.size == levels || streaks.isEmpty()) return this
+        val out = streaks.take(levels).toMutableList()
+        while (out.size < levels) out += out.last()
+        return copy(streaks = out)
+    }
+
     fun toMap(): Map<String, Any?> = linkedMapOf(
         "BaseColor" to hex(base),
         "DarkColor" to hex(dark),
@@ -95,7 +106,7 @@ data class SongColours(
                 gradient = listOf(ColourStop(light, 0.0), ColourStop(mid, 0.5), ColourStop(deep, 1.0)),
                 checkpointOutline = mix(base, 0xFFFFFF, 0.6),
                 gradientInGame = listOf(ColourStop(deep, 0.0), ColourStop(base, 0.5), ColourStop(darkest, 1.0)),
-                streaks = listOf(0.0, 0.25, 0.5, 0.75).map { t ->
+                streaks = listOf(0.0, 0.2, 0.4, 0.6, 0.8).map { t ->
                     val glow = mix(base, 0xFFFFFF, 0.15 + 0.5 * t)
                     StreakColours(glow = glow, perfectBar = mix(base, 0xFFFFFF, 0.6 + 0.3 * t), vfx = mix(base, 0xFFFFFF, 0.3 + 0.4 * t))
                 },

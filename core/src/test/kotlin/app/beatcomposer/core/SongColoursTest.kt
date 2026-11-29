@@ -2,6 +2,7 @@ package app.beatcomposer.core
 
 import app.beatcomposer.core.export.SongColours
 import app.beatcomposer.core.project.Json
+import app.beatcomposer.core.model.Difficulty
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
@@ -41,10 +42,21 @@ class SongColoursTest {
     @Test
     fun `one base colour makes a whole set`() {
         val c = SongColours.fromBase(0x944f1f)
-        assertEquals(4, c.streaks.size)
+        assertEquals(5, c.streaks.size)
         assertEquals(3, c.gradient.size)
         // Written and read back, nothing changes.
         assertEquals(c, SongColours.parseConfig(c.configJson("A", "B")))
+    }
+
+    @Test
+    fun `streak entries follow the difficulty's multiplier levels`() {
+        val c = SongColours.fromBase(0x944f1f)
+        assertEquals(3, c.forLevels(Difficulty.Normal.multiplierLevels).streaks.size)
+        assertEquals(c.streaks.take(4), c.forLevels(Difficulty.Hard.multiplierLevels).streaks)
+        val four = c.forLevels(4)
+        val five = four.forLevels(Difficulty.Extreme.multiplierLevels).streaks
+        assertEquals(5, five.size)
+        assertEquals(five[3], five[4])
     }
 
     @Test

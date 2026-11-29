@@ -317,8 +317,8 @@ project (set them in **Project settings**); the export page only shows them. The
   `SongTemplate` format of the community config editor. **Project settings > Colours > Edit** opens a
   colour editor with every field, grouped by where it shows in the game: backgrounds (song list
   `ColorGradient`, while playing `ColorGradientInGame`, from the centre to the edge), the song disc
-  (main `BaseColor`, shade `DarkColor`), the four streak levels (`StreakConfig`: glow around notes,
-  perfect line, effects, flip the perfect line) and details (stage marker edge
+  (main `BaseColor`, shade `DarkColor`), the streak levels (`StreakConfig`, one per multiplier level: 3 for Normal, 4 for
+  Hard, 5 for Extreme; inside of notes, perfect bar, sparkles at the track sides, white perfect text) and details (stage marker edge
   `CheckpointOutlineColour`, lane glow `TrackIntensityGlow`, effects `VFXColor` and `VFXAlternativeColor`).
   Each group is a card; gradients show as a strip with their colours side by side.
   It can also make the whole set from one colour or from the cover,

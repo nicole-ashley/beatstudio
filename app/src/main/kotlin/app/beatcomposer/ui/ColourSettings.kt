@@ -153,20 +153,24 @@ fun ColourEditorScreen(vm: PlayerViewModel, onBack: () -> Unit) {
                 }
             }
 
-            SectionCard("Streak levels") { // StreakConfig
-                c.streaks.forEachIndexed { i, s ->
+            // StreakConfig: one entry per multiplier level of the difficulty (Normal 3, Hard 4, Extreme 5).
+            // Levels beyond the difficulty's are kept, so changing the difficulty loses nothing.
+            val levels = vm.songDifficulty.multiplierLevels
+            val allStreaks = c.forLevels(maxOf(levels, c.streaks.size)).streaks
+            SectionCard("Streak levels", note = "${vm.songDifficulty.name} has $levels multiplier levels.") {
+                allStreaks.take(levels).forEachIndexed { i, s ->
                     val level = "Level ${i + 1}"
-                    fun put(n: StreakColours) = set(c.copy(streaks = c.streaks.toMutableList().also { it[i] = n }))
+                    fun put(n: StreakColours) = set(c.copy(streaks = allStreaks.toMutableList().also { it[i] = n }))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         GroupTitle(level, Modifier.weight(1f))
-                        Text("Flip perfect line", style = MaterialTheme.typography.labelSmall)
+                        Text("White perfect text", style = MaterialTheme.typography.labelSmall)
                         Spacer(Modifier.size(6.dp))
                         Switch(checked = s.invertPerfectBar, onCheckedChange = { put(s.copy(invertPerfectBar = it)) })
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Swatch("Note glow", s.glow, Modifier.weight(1f)) { picking = ColourPick("$level: glow around notes", it, false) { v -> put(s.copy(glow = v!!)) } }
-                        Swatch("Perfect line", s.perfectBar, Modifier.weight(1f)) { picking = ColourPick("$level: perfect line", it, false) { v -> put(s.copy(perfectBar = v!!)) } }
-                        Swatch("Effects", s.vfx, Modifier.weight(1f)) { picking = ColourPick("$level: effects", it, false) { v -> put(s.copy(vfx = v!!)) } }
+                        Swatch("Note inside", s.glow, Modifier.weight(1f)) { picking = ColourPick("$level: inside of notes", it, false) { v -> put(s.copy(glow = v!!)) } }
+                        Swatch("Perfect bar", s.perfectBar, Modifier.weight(1f)) { picking = ColourPick("$level: perfect bar", it, false) { v -> put(s.copy(perfectBar = v!!)) } }
+                        Swatch("Side sparkles", s.vfx, Modifier.weight(1f)) { picking = ColourPick("$level: sparkles at the track sides", it, false) { v -> put(s.copy(vfx = v!!)) } }
                     }
                 }
             }

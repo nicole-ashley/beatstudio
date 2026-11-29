@@ -234,7 +234,8 @@ object SongExport {
             "audio.bundle" to audioBundle,
         )
         artworkBundle?.let { files["artwork.bundle"] = it }
-        colours?.let { files["config.json"] = it.configJson(details.title, details.artist).encodeToByteArray() }
+        // One StreakConfig entry per multiplier level of the difficulty.
+        colours?.let { files["config.json"] = it.forLevels(details.difficulty.multiplierLevels).configJson(details.title, details.artist).encodeToByteArray() }
         return SongFolder(files, warnings)
     }
 
