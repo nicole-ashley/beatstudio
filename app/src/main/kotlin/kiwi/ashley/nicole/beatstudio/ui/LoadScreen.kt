@@ -7,6 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,8 +19,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -32,6 +39,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -137,7 +145,8 @@ private fun ChooseStep(
                 detail = "Each song is a project: its chart, music, cover and settings in one folder, saved by itself, " +
                     "so you can stop and come back later. Pick (or create) a folder for all your projects.",
                 primary = true,
-            ) { pickProjectsFolder.launch(null) }
+                onClick = { pickProjectsFolder.launch(null) },
+            )
         } else {
             val list = vm.projectList
             val last = vm.lastProject
@@ -148,9 +157,16 @@ private fun ChooseStep(
                 )
             }
             // The last project first, then the others, last saved first.
-            for (p in listOfNotNull(last) + list.filter { it != last }) {
-                ProjectCard(p, primary = p == last) {
+            val ordered = listOfNotNull(last) + list.filter { it != last }
+            for (p in ordered.filter { vm.showHiddenProjects || !it.hidden }) {
+                ProjectCard(p, primary = p == last && !p.hidden, onHide = { vm.setProjectHidden(p, !p.hidden) }) {
                     if (vm.openProject(p.uri)) onFolderOpened()
+                }
+            }
+            val hiddenCount = list.count { it.hidden }
+            if (hiddenCount > 0) {
+                TextButton(onClick = vm::toggleHiddenProjects) {
+                    Text(if (vm.showHiddenProjects) "Hide hidden" else "Show hidden ($hiddenCount)")
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -230,9 +246,9 @@ private fun StartDialog(
     )
 }
 
-/** A project in the projects folder. */
+/** A project in the projects folder, with a menu to hide it (or show it again). */
 @Composable
-private fun ProjectCard(p: ProjectEntry, primary: Boolean, onClick: () -> Unit) {
+private fun ProjectCard(p: ProjectEntry, primary: Boolean, onHide: () -> Unit, onClick: () -> Unit) {
     val saved = remember(p.lastSaved) {
         if (p.lastSaved > 0) DateUtils.getRelativeTimeSpanString(p.lastSaved, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString() else null
     }
@@ -240,23 +256,48 @@ private fun ProjectCard(p: ProjectEntry, primary: Boolean, onClick: () -> Unit) 
         title = p.title ?: p.folderName,
         detail = listOfNotNull(p.artist, saved?.let { "saved $it" }).joinToString("  ·  ").ifEmpty { p.folderName },
         primary = primary,
+        modifier = if (p.hidden) Modifier.alpha(0.5f) else Modifier,
         onClick = onClick,
-    )
+    ) {
+        var menu by remember { mutableStateOf(false) }
+        Box {
+            IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More") }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(
+                    text = { Text(if (p.hidden) "Unhide" else "Hide") },
+                    onClick = {
+                        menu = false
+                        onHide()
+                    },
+                )
+            }
+        }
+    }
 }
 
-/** One answer to the first question: a big tappable card. */
+/** One answer to the first question: a big tappable card, with an optional button at its end. */
 @Composable
-private fun Choice(title: String, detail: String, primary: Boolean = false, onClick: () -> Unit) {
-    Column(
-        Modifier
+private fun Choice(
+    title: String,
+    detail: String,
+    primary: Boolean = false,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    Row(
+        modifier
             .fillMaxWidth()
             .background(if (primary) Palette.accent.copy(alpha = 0.18f) else Palette.surface, RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+            .padding(start = 16.dp, top = 16.dp, bottom = 16.dp, end = if (trailing != null) 4.dp else 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(title, style = MaterialTheme.typography.titleMedium, color = if (primary) Palette.accent else Color.Unspecified)
-        Text(detail, style = MaterialTheme.typography.bodySmall)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = if (primary) Palette.accent else Color.Unspecified)
+            Text(detail, style = MaterialTheme.typography.bodySmall)
+        }
+        trailing?.invoke()
     }
 }
 

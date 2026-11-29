@@ -1375,6 +1375,20 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Whether the first page lists the hidden projects too. */
+    var showHiddenProjects by mutableStateOf(false); private set
+
+    fun toggleHiddenProjects() {
+        showHiddenProjects = !showHiddenProjects
+    }
+
+    /** Hides a project from the first page, or shows it again; nothing is deleted. */
+    fun setProjectHidden(entry: ProjectEntry, hide: Boolean) {
+        projects.setHidden(entry.uri, hide)
+        projectList = projectList.map { if (it.uri == entry.uri) it.copy(hidden = hide) else it }
+        if (projectList.none { it.hidden }) showHiddenProjects = false
+    }
+
     /** The project opened last, if it is still in the list (to offer it first). */
     val lastProject: ProjectEntry?
         get() = projects.lastProject?.let { last -> projectList.firstOrNull { it.uri == last } }
