@@ -16,6 +16,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.BiasAlignment
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import app.beatcomposer.core.export.ColourStop
 import app.beatcomposer.core.export.StreakColours
 import androidx.compose.foundation.background
@@ -95,6 +100,8 @@ fun ColourEditorScreen(vm: PlayerViewModel, onBack: () -> Unit) {
     // The colour being picked: a title, its current value, whether it may be empty, and where it goes.
     var picking by remember { mutableStateOf<ColourPick?>(null) }
     var generating by remember { mutableStateOf(false) }
+    // The streak level shown in the play area preview.
+    var previewLevel by remember { mutableStateOf(0) }
     val c = vm.songColours
 
     Column(Modifier.fillMaxSize()) {
@@ -106,11 +113,6 @@ fun ColourEditorScreen(vm: PlayerViewModel, onBack: () -> Unit) {
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            // Previews: the song select (menu gradient) and the background while playing.
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PreviewBox("Song list", songBackground(c), Modifier.weight(1f))
-                PreviewBox("While playing", gameBackground(c), Modifier.weight(1f))
-            }
             Text("Start from", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { generating = true }) { Text("A colour") }
@@ -136,12 +138,38 @@ fun ColourEditorScreen(vm: PlayerViewModel, onBack: () -> Unit) {
             fun set(new: SongColours) = vm.changeColours(new)
 
             // Our own grouping, by where each colour shows up in the game (config.json keys in comments).
-            SectionCard("Backgrounds") {
-                GradientGroup("Song list", c.gradient, linear = false, onPick = { i, title -> // ColorGradient
-                    picking = ColourPick(title, c.gradient[i].colour, false) { v -> set(c.copy(gradient = c.gradient.withColour(i, v!!))) }
+            // The song list, previewed with the same card as the export page.
+            SectionCard("Menu") {
+                SongPreviewCard(
+                    title = vm.loaded?.title?.takeUnless { it == "New chart" } ?: "Song title",
+                    artist = vm.loaded?.artist ?: "Artist",
+                    difficulty = vm.songDifficulty,
+                    deluxe = vm.deluxe,
+                    cover = vm.artworkUri,
+                    facts = "",
+                    modifier = Modifier.clip(RoundedCornerShape(12.dp)),
+                    colours = c,
+                )
+                GradientGroup("Background", c.gradient, linear = false, onPick = { i, title -> // ColorGradient
+                    picking = ColourPick("Menu $title", c.gradient[i].colour, false) { v -> set(c.copy(gradient = c.gradient.withColour(i, v!!))) }
                 }, onCount = { set(c.copy(gradient = c.gradient.resized(it))) })
-                GradientGroup("While playing", c.gradientInGame, linear = true, onPick = { i, title -> // ColorGradientInGame
-                    picking = ColourPick(title, c.gradientInGame[i].colour, false) { v -> set(c.copy(gradientInGame = c.gradientInGame.withColour(i, v!!))) }
+            }
+
+            // The play area, with the colours of one streak level.
+            val levelCount = vm.songDifficulty.multiplierLevels
+            val shownStreaks = c.forLevels(maxOf(levelCount, c.streaks.size)).streaks
+            SectionCard("While playing") {
+                Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Streak", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    (0 until levelCount).forEach { i ->
+                        TextButton(onClick = { previewLevel = i }) {
+                            Text("${i + 1}", color = if (i == previewLevel.coerceAtMost(levelCount - 1)) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                PlayAreaPreview(c, shownStreaks[previewLevel.coerceAtMost(levelCount - 1)])
+                GradientGroup("Background", c.gradientInGame, linear = true, onPick = { i, title -> // ColorGradientInGame
+                    picking = ColourPick("While playing $title", c.gradientInGame[i].colour, false) { v -> set(c.copy(gradientInGame = c.gradientInGame.withColour(i, v!!))) }
                 }, onCount = { set(c.copy(gradientInGame = c.gradientInGame.resized(it))) })
             }
 
@@ -223,10 +251,49 @@ private fun gameBackground(colours: SongColours?): Brush {
     return Brush.verticalGradient(*stops.toTypedArray())
 }
 
+/**
+ * A sketch of the play area: the in-game background, three lanes with notes (inside colour of
+ * [streak]), the perfect bar, sparkles at the track sides, the lane glow and stage marker edge.
+ */
 @Composable
-private fun PreviewBox(label: String, brush: Brush, modifier: Modifier) {
-    Box(modifier.height(120.dp).clip(RoundedCornerShape(12.dp)).background(brush), contentAlignment = Alignment.BottomStart) {
-        Text(label, color = Color.White, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(8.dp))
+private fun PlayAreaPreview(c: SongColours, streak: StreakColours) {
+    Box(Modifier.fillMaxWidth().height(230.dp).clip(RoundedCornerShape(12.dp)).background(gameBackground(c))) {
+        Canvas(Modifier.matchParentSize()) {
+            val trackW = size.width * 0.62f
+            val left = (size.width - trackW) / 2
+            val laneW = trackW / 3
+            val barY = size.height * 0.78f
+            // Lanes, and the lane glow along the track edges when it is set.
+            for (i in 0 until 3) drawRect(Color.White.copy(alpha = if (i % 2 == 0) 0.10f else 0.05f), Offset(left + i * laneW, 0f), Size(laneW, size.height))
+            val edge = c.trackIntensityGlow?.let(::rgb) ?: Color.White.copy(alpha = 0.5f)
+            drawLine(edge, Offset(left, 0f), Offset(left, size.height), strokeWidth = 3.dp.toPx())
+            drawLine(edge, Offset(left + trackW, 0f), Offset(left + trackW, size.height), strokeWidth = 3.dp.toPx())
+            // A stage marker across the track.
+            val markerY = size.height * 0.22f
+            drawLine(rgb(c.checkpointOutline), Offset(left, markerY), Offset(left + trackW, markerY), strokeWidth = 2.dp.toPx())
+            // Notes: white tiles with the streak's inside colour.
+            val tileH = laneW * 0.42f
+            listOf(0 to 0.35f, 2 to 0.5f, 1 to 0.64f).forEach { (lane, y) ->
+                val tl = Offset(left + lane * laneW + laneW * 0.1f, size.height * y)
+                val ts = Size(laneW * 0.8f, tileH)
+                drawRoundRect(Color.White, tl, ts, CornerRadius(6.dp.toPx()))
+                drawRoundRect(rgb(streak.glow), tl + Offset(ts.width * 0.2f, ts.height * 0.25f), Size(ts.width * 0.6f, ts.height * 0.5f), CornerRadius(4.dp.toPx()))
+            }
+            // The perfect bar.
+            drawRect(rgb(streak.perfectBar), Offset(left, barY - 9.dp.toPx()), Size(trackW, 18.dp.toPx()))
+            // Sparkles at the track sides.
+            listOf(0.15f, 0.4f, 0.6f, 0.85f).forEachIndexed { i, y ->
+                val r = (if (i % 2 == 0) 3f else 2f).dp.toPx()
+                drawCircle(rgb(streak.vfx), r, Offset(left - 10.dp.toPx(), size.height * y))
+                drawCircle(rgb(streak.vfx), r, Offset(left + trackW + 10.dp.toPx(), size.height * (1 - y)))
+            }
+        }
+        Text(
+            "PERFECT",
+            color = if (streak.invertPerfectBar) Color.White else Color.Black.copy(alpha = 0.75f),
+            style = MaterialTheme.typography.labelSmall,
+            modifier = Modifier.align(BiasAlignment(0f, 0.56f)),
+        )
     }
 }
 

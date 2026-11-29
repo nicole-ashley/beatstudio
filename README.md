@@ -315,12 +315,13 @@ project (set them in **Project settings**); the export page only shows them. The
   not play, so the app does not write them (it can still load them).
 - `config.json`, when the project has colours (Project settings > Colours): the song's colours in the
   `SongTemplate` format of the community config editor. **Project settings > Colours > Edit** opens a
-  colour editor with every field, grouped by where it shows in the game: backgrounds (song list
-  `ColorGradient`, while playing `ColorGradientInGame`, from the centre to the edge), the song disc
+  colour editor with every field, grouped by where it shows in the game: the menu (`ColorGradient`, previewed with
+  the same song card as the export page), while playing (`ColorGradientInGame`, previewed as a sketch
+  of the play area with the colours of a chosen streak level), the song disc
   (main `BaseColor`, shade `DarkColor`), the streak levels (`StreakConfig`, one per multiplier level: 3 for Normal, 4 for
   Hard, 5 for Extreme; inside of notes, perfect bar, sparkles at the track sides, white perfect text) and details (stage marker edge
   `CheckpointOutlineColour`, lane glow `TrackIntensityGlow`, effects `VFXColor` and `VFXAlternativeColor`).
-  Each group is a card; gradients show as a strip with their colours side by side.
+  Each group is a card; gradients also show as a strip with their colours side by side.
   It can also make the whole set from one colour or from the cover,
   or import a `config.json`. Loading a song folder reads its `config.json`. The app itself takes the
   project's colours too (`ThemeColours.fromSong` in `ui/Theme.kt`): the backdrop comes from the in-game

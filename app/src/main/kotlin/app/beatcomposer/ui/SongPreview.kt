@@ -128,7 +128,7 @@ fun SongPreviewCard(
                 // The badge sits on the top of the rim.
                 DifficultyBadge(difficulty, Modifier.align(Alignment.TopCenter).padding(top = (BOX - discSize) / 2 - 10.dp))
             }
-            Text(facts, color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
+            if (facts.isNotEmpty()) Text(facts, color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
         }
     }
 }
