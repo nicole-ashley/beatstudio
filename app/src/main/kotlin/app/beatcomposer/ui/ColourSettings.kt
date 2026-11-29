@@ -319,11 +319,29 @@ private fun PlayAreaPreview(c: SongColours, top: Boolean, streak: StreakColours)
             drawCircle(Brush.verticalGradient(listOf(second, main), startY = sc.y - sr, endY = sc.y + sr), sr + 4.dp.toPx(), sc, style = Stroke(5.dp.toPx()))
             drawCircle(Color(0xFF0E1218), sr, sc)
             drawCircle(Color(0xFFD9A54A), sr, sc, style = Stroke(2.dp.toPx()))
+            // Shapes are laid out on the track (u: 0 at its left edge to 1 at its right, and the
+            // screen y), then mapped to the screen, so every edge follows the track's perspective.
+            fun trackRect(u0: Float, u1: Float, yTop: Float, yBot: Float, ru: Float, ry: Float) = Path().apply {
+                val corners = listOf(
+                    Triple(u0 + ru, yTop + ry, 180f), Triple(u1 - ru, yTop + ry, 270f),
+                    Triple(u1 - ru, yBot - ry, 0f), Triple(u0 + ru, yBot - ry, 90f),
+                )
+                var first = true
+                for ((cu, cy, start) in corners) {
+                    for (k in 0..6) {
+                        val a = Math.toRadians((start + 15f * k).toDouble())
+                        val y = cy + ry * kotlin.math.sin(a).toFloat()
+                        val x = xAt(cu + ru * kotlin.math.cos(a).toFloat(), y)
+                        if (first) { moveTo(x, y); first = false } else lineTo(x, y)
+                    }
+                }
+                close()
+            }
             // The perfect bar: the streak's colour, with an orange outline.
             val barTop = h * 0.7f; val barBot = h * 0.8f
-            val bl = xAt(0f, barBot) + 4.dp.toPx(); val br = xAt(1f, barBot) - 4.dp.toPx()
-            drawRoundRect(rgb(streak.perfectBar).copy(alpha = 0.9f), Offset(bl, barTop), Size(br - bl, barBot - barTop), CornerRadius(4.dp.toPx()))
-            drawRoundRect(Color(0xFFF39A1E), Offset(bl, barTop), Size(br - bl, barBot - barTop), CornerRadius(4.dp.toPx()), style = Stroke(2.dp.toPx()))
+            val bar = trackRect(0.015f, 0.985f, barTop, barBot, 0.012f, 3.dp.toPx())
+            drawPath(bar, rgb(streak.perfectBar).copy(alpha = 0.9f))
+            drawPath(bar, Color(0xFFF39A1E), style = Stroke(2.dp.toPx()))
             // "- P E R F E C T -", centred in the bar (under the notes). Letter spacing also follows
             // the last letter, so half of it is taken back to centre the visible text.
             val spacing = 7.sp
@@ -336,24 +354,17 @@ private fun PlayAreaPreview(c: SongColours, top: Boolean, streak: StreakColours)
                     platformStyle = PlatformTextStyle(includeFontPadding = false),
                 ),
             )
-            drawText(label, topLeft = Offset((bl + br) / 2 - (label.size.width - spacing.toPx()) / 2, (barTop + barBot) / 2 - label.size.height / 2))
-            // Notes: dark tiles with a white line glowing in the streak's note colour, following the
-            // track's perspective (each edge runs along its lane line).
-            fun quad(t0: Float, t1: Float, yTop: Float, yBot: Float, inX: Float, inTop: Float, inBot: Float) = Path().apply {
-                moveTo(xAt(t0, yTop) + inX, yTop + inTop); lineTo(xAt(t1, yTop) - inX, yTop + inTop)
-                lineTo(xAt(t1, yBot) - inX, yBot - inBot); lineTo(xAt(t0, yBot) + inX, yBot - inBot); close()
-            }
-            val round = Stroke(width = 5.dp.toPx(), join = StrokeJoin.Round)
+            val barMid = (barTop + barBot) / 2
+            drawText(label, topLeft = Offset(xAt(0.5f, barMid) - (label.size.width - spacing.toPx()) / 2, barMid - label.size.height / 2))
+            // Notes: dark tiles with a light bevelled edge, filling their lane with a small gap, and a
+            // white line glowing in the streak's note colour.
             listOf(0 to 0.34f, 2 to 0.45f, 0 to 0.58f).forEach { (lane, y) ->
-                val t0 = lane / 3f; val t1 = (lane + 1) / 3f
+                val u0 = lane / 3f + 0.014f; val u1 = (lane + 1) / 3f - 0.014f
                 val ty = h * y
-                val th = (xAt(t1, ty) - xAt(t0, ty)) * 0.72f
-                val gap = 4.dp.toPx()
-                val edge = quad(t0, t1, ty, ty + th, gap, 0f, 0f)
-                // Rounded corners: fill, plus a thick round-joined stroke of the same path.
-                drawPath(edge, Color(0xFF6A7680)); drawPath(edge, Color(0xFF6A7680), style = round)
-                val body = quad(t0, t1, ty, ty + th, gap + 2.dp.toPx(), 2.dp.toPx(), 3.dp.toPx())
-                drawPath(body, Color(0xFF1B2426)); drawPath(body, Color(0xFF1B2426), style = Stroke(width = 3.dp.toPx(), join = StrokeJoin.Round))
+                val th = (xAt(u1, ty) - xAt(u0, ty)) * 0.68f
+                drawPath(trackRect(u0, u1, ty, ty + th, 0.02f, 6.dp.toPx()), Color(0xFF6A7680))
+                drawPath(trackRect(u0 + 0.009f, u1 - 0.009f, ty + 2.dp.toPx(), ty + th - 3.dp.toPx(), 0.016f, 5.dp.toPx()), Color(0xFF1B2426))
+                val t0 = u0; val t1 = u1
                 val lineY = ty + th * 0.48f
                 val ll = xAt(t0, lineY) + (xAt(t1, lineY) - xAt(t0, lineY)) * 0.2f
                 val lr = xAt(t1, lineY) - (xAt(t1, lineY) - xAt(t0, lineY)) * 0.2f
