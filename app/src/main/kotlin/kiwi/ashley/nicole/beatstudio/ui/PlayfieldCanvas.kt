@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -870,6 +871,19 @@ private fun tapObstacles(notes: List<Note>, laneCount: Int): Map<Note.Tap, List<
     return result
 }
 
+/** The shortest distance from [p] to the polyline [points]. */
+private fun distanceToPolyline(p: Offset, points: List<Offset>): Float {
+    var best = Float.MAX_VALUE
+    for (i in 1 until points.size) {
+        val a = points[i - 1]; val b = points[i]
+        val ab = b - a
+        val len2 = ab.x * ab.x + ab.y * ab.y
+        val t = if (len2 == 0f) 0f else (((p.x - a.x) * ab.x + (p.y - a.y) * ab.y) / len2).coerceIn(0f, 1f)
+        best = minOf(best, (p - (a + ab * t)).getDistance())
+    }
+    return best
+}
+
 /** [points] without points closer than half a pixel to the one before. */
 private fun distinct(points: List<Offset>): List<Offset> =
     points.fold(mutableListOf()) { out, p -> if (out.isEmpty() || (p - out.last()).getDistance() > 0.5f) out += p; out }
@@ -968,15 +982,30 @@ private fun DrawScope.drawRail(
     }
     val corner = tileH * 0.16f
     fun tilePart(width: Float, below: Float, above: Float, color: Color, dy: Float = 0f, radius: Float = corner) {
-        // Cut flat at both ends, with rounded corners like a tap's: the middle, and a rounded strip at each end.
+        // Cut flat at both ends, with rounded corners like a tap's: everything between the two cuts,
+        // less a small wedge outside a quarter circle at each of the four end corners.
         val top = tail.y - above + dy
         val bottom = head.y + below + dy
         val r = radius.coerceAtMost((bottom - top) / 4).coerceAtLeast(0f)
-        val ends = Path().apply {
-            addRect(androidx.compose.ui.geometry.Rect(0f, top + r, size.width, bottom - r))
-            addRoundRect(RoundRect(head.x - width / 2, bottom - 2 * r, head.x + width / 2, bottom, CornerRadius(r)))
-            addRoundRect(RoundRect(tail.x - width / 2, top, tail.x + width / 2, top + 2 * r, CornerRadius(r)))
+        var ends = Path().apply { addRect(androidx.compose.ui.geometry.Rect(0f, top, size.width, bottom)) }
+        fun cutCorner(cx: Float, cy: Float, sx: Float, sy: Float) {
+            // The corner at (cx, cy); (sx, sy) point from it into the tile. No corner where the rail
+            // carries on sideways past the cut (a slant leaving the end): rounding there would notch it.
+            if (r <= 0f) return
+            val outside = Offset(cx - sx * 2f, cy + sy * r - dy)
+            if (distanceToPolyline(outside, outline) < width / 2) return
+            val box = androidx.compose.ui.geometry.Rect(minOf(cx, cx + sx * r), minOf(cy, cy + sy * r), maxOf(cx, cx + sx * r), maxOf(cy, cy + sy * r))
+            val wedge = Path.combine(
+                PathOperation.Difference,
+                Path().apply { addRect(box) },
+                Path().apply { addOval(androidx.compose.ui.geometry.Rect(Offset(cx + sx * r, cy + sy * r), r)) },
+            )
+            ends = Path.combine(PathOperation.Difference, ends, wedge)
         }
+        cutCorner(head.x - width / 2, bottom, 1f, -1f)
+        cutCorner(head.x + width / 2, bottom, -1f, -1f)
+        cutCorner(tail.x - width / 2, top, 1f, 1f)
+        cutCorner(tail.x + width / 2, top, -1f, 1f)
         clipPath(ends) {
             translate(top = dy) {
                 drawPath(outlinePath, color, style = Stroke(width, cap = StrokeCap.Butt, join = StrokeJoin.Round))
