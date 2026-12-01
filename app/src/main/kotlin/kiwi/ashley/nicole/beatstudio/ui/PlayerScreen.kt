@@ -71,6 +71,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.runtime.DisposableEffect
@@ -188,7 +189,8 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
             frame = vm.frame,
             acceptInput = vm.mode == PlayMode.Test && vm.isPlaying,
             now = vm::now,
-            modifier = Modifier.fillMaxSize(),
+            // Its own layer: redrawing the track every frame must not redraw the rest of the page.
+            modifier = Modifier.fillMaxSize().graphicsLayer(),
             composeInput = if (live) composeInput else null,
             // In Edit the grid, stage lines and passed notes stay while playing, so nothing jumps.
             grid = if (recording || editMode) vm.snap else null,
@@ -396,10 +398,10 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
                 }
                 Box(Modifier.padding(horizontal = 12.dp)) {
                     val range = vm.lengthSeconds.toFloat().coerceAtLeast(1f)
-                    vm.waveform?.let { WaveformBackdrop(it, range.toDouble(), Modifier.matchParentSize()) }
+                    vm.waveform?.let { WaveformBackdrop(it, range.toDouble(), Modifier.matchParentSize().graphicsLayer()) }
                     // The chart's density over the waveform, coloured against the difficulty's limit.
                     vm.stats?.takeIf { vm.editVersion >= 0 }?.let {
-                        DensityBackdrop(it, range.toDouble(), CheckLimits.of(vm.songDifficulty).maxNotesPerSecond, Modifier.matchParentSize())
+                        DensityBackdrop(it, range.toDouble(), CheckLimits.of(vm.songDifficulty).maxNotesPerSecond, Modifier.matchParentSize().graphicsLayer())
                     }
                     Scoped {
                         Slider(

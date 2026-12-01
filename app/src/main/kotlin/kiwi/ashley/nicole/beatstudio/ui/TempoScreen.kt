@@ -1,5 +1,6 @@
 package kiwi.ashley.nicole.beatstudio.ui
 
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -115,7 +116,7 @@ fun TempoScreen(
             Box(Modifier.fillMaxWidth().height(56.dp)) {
                 val range = vm.lengthSeconds.toFloat().coerceAtLeast(1f)
                 val changeSeconds = (1 until timing.segments.size).map { timing.segmentStartSeconds(it) }
-                vm.waveform?.let { WaveformBackdrop(it, range.toDouble(), Modifier.matchParentSize(), markers = changeSeconds) }
+                vm.waveform?.let { WaveformBackdrop(it, range.toDouble(), Modifier.matchParentSize().graphicsLayer(), markers = changeSeconds) }
                 Slider(
                     value = vm.songSeconds.toFloat().coerceIn(0f, range),
                     onValueChange = { vm.scrubTo(it.toDouble()) },
