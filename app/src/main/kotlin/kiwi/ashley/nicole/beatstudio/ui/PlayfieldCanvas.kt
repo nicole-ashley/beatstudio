@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -22,7 +23,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.changedToDown
@@ -965,8 +966,18 @@ private fun DrawScope.drawRail(
         moveTo(outline[0].x, outline[0].y)
         for (p in outline.drop(1)) lineTo(p.x, p.y)
     }
-    fun tilePart(width: Float, below: Float, above: Float, color: Color, dy: Float = 0f) {
-        clipRect(top = tail.y - above + dy, bottom = head.y + below + dy) {
+    val corner = tileH * 0.16f
+    fun tilePart(width: Float, below: Float, above: Float, color: Color, dy: Float = 0f, radius: Float = corner) {
+        // Cut flat at both ends, with rounded corners like a tap's: the middle, and a rounded strip at each end.
+        val top = tail.y - above + dy
+        val bottom = head.y + below + dy
+        val r = radius.coerceAtMost((bottom - top) / 4).coerceAtLeast(0f)
+        val ends = Path().apply {
+            addRect(androidx.compose.ui.geometry.Rect(0f, top + r, size.width, bottom - r))
+            addRoundRect(RoundRect(head.x - width / 2, bottom - 2 * r, head.x + width / 2, bottom, CornerRadius(r)))
+            addRoundRect(RoundRect(tail.x - width / 2, top, tail.x + width / 2, top + 2 * r, CornerRadius(r)))
+        }
+        clipPath(ends) {
             translate(top = dy) {
                 drawPath(outlinePath, color, style = Stroke(width, cap = StrokeCap.Butt, join = StrokeJoin.Round))
             }
@@ -979,7 +990,7 @@ private fun DrawScope.drawRail(
     }
     tilePart(tileW, tileH * 0.45f, tailRoom, Color.Black.copy(alpha = 0.35f), dy = tileH * 0.05f)
     tilePart(tileW, tileH * 0.45f, tailRoom, if (pressed) Color(0xFFC9CED6) else Color(0xFF6A7680))
-    tilePart(tileW - inset * 2, tileH * 0.45f - inset * 1.4f, tailRoom - inset, if (pressed) Color.White else Color(0xFF1B2426))
+    tilePart(tileW - inset * 2, tileH * 0.45f - inset * 1.4f, tailRoom - inset, if (pressed) Color.White else Color(0xFF1B2426), radius = corner * 0.8f)
     // The line along the rail: as thick as a tap's line. Its head (a line across for a hold, a dot
     // for a rail) is part of the same path, so the glow does not pile up where they meet.
     val thick = tileH * 0.1f
