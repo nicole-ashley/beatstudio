@@ -35,6 +35,11 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.ColorFilter
 import kiwi.ashley.nicole.beatstudio.core.compose.BeatSnap
 import kiwi.ashley.nicole.beatstudio.core.compose.ChartEditor
 import kiwi.ashley.nicole.beatstudio.core.compose.ChartIssue
@@ -321,6 +326,9 @@ fun PlayfieldCanvas(
         }
     } else Modifier
 
+    // The song's waveform as pictures, made once per waveform.
+    val waveImage = remember(waveform) { WaveformImage(waveform) }
+
     // What each tap must make room for, from the whole chart (not only the notes on screen, so a tap
     // keeps its height as notes scroll in and out). Worked out once per chart change, not every frame.
     val chartNotes = playfield.chart.notes
@@ -379,17 +387,16 @@ fun PlayfieldCanvas(
             val from = maxOf(0.0, songSeconds - behind)
             val to = playfield.horizonSeconds(songSeconds, ahead)
             if (to > from) {
-                val samples = 400
-                val dt = (to - from) / samples
+                // Drawn from a picture of the whole song's waveform made once, stretched piece by piece:
+                // positions are linear in time between speed changes (and the current time).
+                val cuts = (listOf(from, to, songSeconds) + playfield.speedChangeSeconds).filter { it in from..to }.distinct().sorted()
                 val maxHalf = size.width * 0.45f
-                val mid = size.width / 2
-                val bar = maxOf(2f, size.height / samples)
-                for (i in 0 until samples) {
-                    val t = from + i * dt
-                    val half = waveform.peakBetween(t, t + dt) * maxHalf
-                    if (half < 1f) continue
-                    val y = (hitY - playfield.positionOf(t + dt / 2, songSeconds) * unit).toFloat()
-                    drawLine(Palette.accentAlt.copy(alpha = 0.14f), Offset(mid - half, y), Offset(mid + half, y), bar)
+                val tint = ColorFilter.tint(Palette.accentAlt)
+                for (i in 1 until cuts.size) {
+                    val a = cuts[i - 1]; val b = cuts[i]
+                    waveImage.draw(this, a, b, yBottom = (hitY - playfield.positionOf(a, songSeconds) * unit).toFloat(),
+                        yTop = (hitY - playfield.positionOf(b, songSeconds) * unit).toFloat(),
+                        left = size.width / 2 - maxHalf, width = maxHalf * 2, tint = tint, alpha = 0.14f)
                 }
             }
         }
@@ -734,6 +741,80 @@ private fun DrawScope.drawArrow(center: Offset, half: Float, swipe: Swipe, color
     }
     if (glow != null) drawGlow(arrow, stroke, half * 2.6f, glow)
     drawPath(arrow, color, style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+}
+
+/**
+ * A song's waveform drawn once into pictures (time runs up, one row per waveform bucket, split in
+ * chunks a phone can hold as textures), so the track only stretches parts of them each frame.
+ */
+private class WaveformImage(private val waveform: Waveform?) {
+    private val chunks: List<ImageBitmap> by lazy { build() }
+
+    private fun build(): List<ImageBitmap> {
+        val w = waveform ?: return emptyList()
+        val peaks = w.peaks
+        val list = ArrayList<ImageBitmap>()
+        var start = 0
+        while (start < peaks.size) {
+            val rows = minOf(CHUNK_ROWS, peaks.size - start)
+            val bmp = android.graphics.Bitmap.createBitmap(WIDTH, CHUNK_ROWS, android.graphics.Bitmap.Config.ARGB_8888)
+            val row = IntArray(WIDTH)
+            for (r in 0 until rows) {
+                val half = (peaks[start + r].coerceIn(0f, 1f) * WIDTH / 2)
+                for (x in 0 until WIDTH) {
+                    // Soft edge: full inside, fading over the last pixel.
+                    val d = half - abs(x + 0.5f - WIDTH / 2f)
+                    val a = (d.coerceIn(0f, 1f) * 255).toInt()
+                    row[x] = (a shl 24) or 0xFFFFFF
+                }
+                // Later times higher up: row 0 of the chunk is its last bucket.
+                bmp.setPixels(row, 0, WIDTH, 0, CHUNK_ROWS - 1 - r, WIDTH, 1)
+            }
+            list += bmp.asImageBitmap()
+            start += CHUNK_ROWS
+        }
+        return list
+    }
+
+    /** Draws song time [from]..[to] between [yBottom] (at [from]) and [yTop] (at [to]). */
+    fun draw(scope: DrawScope, from: Double, to: Double, yBottom: Float, yTop: Float, left: Float, width: Float, tint: ColorFilter, alpha: Float) {
+        val w = waveform ?: return
+        val bps = w.bucketsPerSecond
+        val r0 = (from * bps).coerceAtLeast(0.0)
+        val r1 = minOf(to * bps, w.peaks.size.toDouble())
+        if (r1 <= r0) return
+        fun y(r: Double) = (yBottom + (yTop - yBottom) * ((r / bps - from) / (to - from))).toFloat()
+        var c = (r0 / CHUNK_ROWS).toInt()
+        while (c < chunks.size && c * CHUNK_ROWS < r1) {
+            val c0 = c * CHUNK_ROWS.toDouble()
+            val a = maxOf(r0, c0); val b = minOf(r1, c0 + CHUNK_ROWS)
+            if (b > a) {
+                // Source rows (flipped in the chunk) and where they land.
+                val srcTop = (CHUNK_ROWS - (b - c0)).toInt()
+                val srcBottom = kotlin.math.ceil(CHUNK_ROWS - (a - c0)).toInt()
+                val dstTop = y(c0 + CHUNK_ROWS - srcTop)
+                val dstBottom = y(c0 + CHUNK_ROWS - srcBottom)
+                val h = srcBottom - srcTop
+                if (h > 0 && dstBottom - dstTop >= 0.5f) {
+                    scope.drawImage(
+                        chunks[c],
+                        srcOffset = IntOffset(0, srcTop),
+                        srcSize = IntSize(WIDTH, h),
+                        dstOffset = IntOffset(left.toInt(), dstTop.toInt()),
+                        dstSize = IntSize(width.toInt(), (dstBottom - dstTop).toInt().coerceAtLeast(1)),
+                        alpha = alpha,
+                        colorFilter = tint,
+                    )
+                }
+            }
+            c++
+        }
+    }
+
+    private companion object {
+        const val WIDTH = 96
+        const val CHUNK_ROWS = 2048
+    }
 }
 
 /** A tap tile's width, as a fraction of the lane width. Holds and rails are as wide. */
