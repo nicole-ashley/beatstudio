@@ -178,7 +178,9 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
 
     // The track fills the screen; the header and the controls float over it on see-through panels.
     Box(Modifier.fillMaxSize().background(Palette.background)) {
-        PlayfieldCanvas(
+        // Per-frame reads (song time, frame counter) stay inside these Scoped blocks, so each frame
+        // redraws only them and not the whole page.
+        Scoped { PlayfieldCanvas(
             playfield = playfield,
             // Judgements (and Miss) only in play mode.
             session = if (vm.mode == PlayMode.Test) vm.session else null,
@@ -208,7 +210,7 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
             bottomInset = bottomInset,
             // Test and Record: the hit line sits low, just above the controls, as in the game.
             hitLine = if (editMode) HIT_LINE else PLAY_HIT_LINE,
-        )
+        ) }
         Column(Modifier.fillMaxSize()) {
             // Header (and settings when open). Only the header row's height counts for the track,
             // so opening the settings does not move the hit line.
@@ -220,10 +222,12 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
                     Column(Modifier.weight(1f)) {
                         Text(vm.loaded?.title ?: vm.loaded?.sourceName ?: "", style = MaterialTheme.typography.titleSmall, maxLines = 1)
-                        Text(
-                            "Stage ${playfield.stageAt(vm.songSeconds) + 1} of ${playfield.chart.sections.size.coerceAtLeast(1)}  ·  ${formatTime(vm.songSeconds)} / ${formatTime(vm.lengthSeconds)}",
-                            style = MaterialTheme.typography.bodySmall,
-                        )
+                        Scoped {
+                            Text(
+                                "Stage ${playfield.stageAt(vm.songSeconds) + 1} of ${playfield.chart.sections.size.coerceAtLeast(1)}  ·  ${formatTime(vm.songSeconds)} / ${formatTime(vm.lengthSeconds)}",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
                     }
                     Box {
                         TextButton(onClick = { showExportMenu = true }) { Text("Export") }
@@ -283,7 +287,7 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
                         TextButton(onClick = vm::applyMeasuredLateness) { Text("Correct") }
                     }
                 }
-                if (vm.mode == PlayMode.Test) vm.session?.let { s ->
+                if (vm.mode == PlayMode.Test) vm.session?.let { s -> Scoped {
                     if (vm.frame >= 0) {
                         Column(
                             Modifier.align(Alignment.TopEnd).padding(8.dp).background(PANEL, RoundedCornerShape(8.dp))
@@ -297,7 +301,7 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
                             Text("Combo ${s.combo}  ·  max ${s.maxCombo}", style = MaterialTheme.typography.bodySmall)
                         }
                     }
-                }
+                } }
             }
 
             // Hint, the mode's controls, then the scrub bar and transport at the bottom. Edit has the
@@ -397,11 +401,13 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
                     vm.stats?.takeIf { vm.editVersion >= 0 }?.let {
                         DensityBackdrop(it, range.toDouble(), CheckLimits.of(vm.songDifficulty).maxNotesPerSecond, Modifier.matchParentSize())
                     }
-                    Slider(
-                        value = vm.songSeconds.toFloat().coerceIn(0f, range),
-                        onValueChange = { vm.scrubTo(it.toDouble()) },
-                        valueRange = 0f..range,
-                    )
+                    Scoped {
+                        Slider(
+                            value = vm.songSeconds.toFloat().coerceIn(0f, range),
+                            onValueChange = { vm.scrubTo(it.toDouble()) },
+                            valueRange = 0f..range,
+                        )
+                    }
                 }
                 Row(
                     Modifier.fillMaxWidth().height(TRANSPORT_ROW_HEIGHT).padding(horizontal = 8.dp),
@@ -1029,3 +1035,7 @@ internal fun CoverPreview(uri: android.net.Uri, modifier: Modifier) {
         Box(shaped)
     }
 }
+
+/** Its own recomposition scope: state read inside [content] recomposes only [content]. */
+@Composable
+private fun Scoped(content: @Composable () -> Unit) = content()
