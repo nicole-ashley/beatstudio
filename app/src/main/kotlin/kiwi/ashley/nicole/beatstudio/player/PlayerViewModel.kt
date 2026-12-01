@@ -663,14 +663,30 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
      * there (the audio player itself seeks only when it plays).
      */
     fun scrubTo(seconds: Double) {
-        if (isPlaying || playfield == null) {
+        if (playfield == null) {
             seekTo(seconds)
             return
+        }
+        // Dragging the scrub bar while playing pauses until the finger lifts: seeking the player on
+        // every move made it stutter, and left it lagging behind for a while.
+        if (isPlaying) {
+            resumeAfterScrub = true
+            pause()
         }
         val t = seconds.coerceAtLeast(0.0)
         movePaused(t)
         if (scrubSound) scrubber?.snippet(t)
     }
+
+    /** The finger left the scrub bar: play on if it was playing when the drag began. */
+    fun endScrub() {
+        if (resumeAfterScrub) {
+            resumeAfterScrub = false
+            play()
+        }
+    }
+
+    private var resumeAfterScrub = false
 
     /** Moves the paused track to [t] without seeking the audio player. */
     private fun movePaused(t: Double) {

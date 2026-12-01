@@ -119,6 +119,7 @@ fun TempoScreen(
                 Slider(
                     value = vm.songSeconds.toFloat().coerceIn(0f, range),
                     onValueChange = { vm.scrubTo(it.toDouble()) },
+                    onValueChangeFinished = vm::endScrub,
                     valueRange = 0f..range,
                     modifier = Modifier.align(Alignment.Center),
                 )
