@@ -837,6 +837,15 @@ private fun EditorSettings(vm: PlayerViewModel) {
             FilterChip(selected = vm.hitSounds, onClick = { vm.hitSounds = !vm.hitSounds }, label = { Text("Hit sounds") })
             FilterChip(selected = vm.scrubSound, onClick = { vm.changeScrubSound(!vm.scrubSound) }, label = { Text("Scrub sound") })
         }
+        Text("Vibration", style = MaterialTheme.typography.labelLarge)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FilterChip(
+                selected = vm.vibrateMetronome,
+                onClick = { vm.changeVibrateMetronome(!vm.vibrateMetronome) },
+                label = { Text("Metronome vibrates") },
+            )
+            FilterChip(selected = vm.vibrateNotes, onClick = { vm.changeVibrateNotes(!vm.vibrateNotes) }, label = { Text("Notes vibrate") })
+        }
         Text("Scroll time: ${"%.1f".format(vm.scrollScale)} s at speed 1.0", style = MaterialTheme.typography.labelLarge)
         Slider(
             value = vm.scrollScale.toFloat(),
