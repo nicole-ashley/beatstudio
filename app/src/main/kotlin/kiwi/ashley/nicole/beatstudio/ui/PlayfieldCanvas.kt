@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.FilterQuality
 import kiwi.ashley.nicole.beatstudio.core.compose.BeatSnap
 import kiwi.ashley.nicole.beatstudio.core.compose.ChartEditor
 import kiwi.ashley.nicole.beatstudio.core.compose.ChartIssue
@@ -763,10 +764,7 @@ private class WaveformImage(private val waveform: Waveform?) {
             for (r in 0 until rows) {
                 val half = (peaks[start + r].coerceIn(0f, 1f) * WIDTH / 2)
                 for (x in 0 until WIDTH) {
-                    // Soft edge: full inside, fading over the last pixel.
-                    val d = half - abs(x + 0.5f - WIDTH / 2f)
-                    val a = (d.coerceIn(0f, 1f) * 255).toInt()
-                    row[x] = (a shl 24) or 0xFFFFFF
+                    row[x] = if (abs(x + 0.5f - WIDTH / 2f) <= half) -1 else 0
                 }
                 // Later times higher up: row 0 of the chunk is its last bucket.
                 bmp.setPixels(row, 0, WIDTH, 0, CHUNK_ROWS - 1 - r, WIDTH, 1)
@@ -805,6 +803,8 @@ private class WaveformImage(private val waveform: Waveform?) {
                         dstSize = IntSize(width.toInt(), (dstBottom - dstTop).toInt().coerceAtLeast(1)),
                         alpha = alpha,
                         colorFilter = tint,
+                        // Crisp bars, as when they were drawn one by one (smoothing blurred them).
+                        filterQuality = FilterQuality.None,
                     )
                 }
             }
@@ -813,7 +813,7 @@ private class WaveformImage(private val waveform: Waveform?) {
     }
 
     private companion object {
-        const val WIDTH = 96
+        const val WIDTH = 256
         const val CHUNK_ROWS = 2048
     }
 }
