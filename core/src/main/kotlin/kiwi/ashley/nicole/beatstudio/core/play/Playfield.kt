@@ -50,6 +50,8 @@ class Playfield(
 
     private val notesByStart = chart.notes.sortedBy { it.startBeat }
     private val noteTimes = notesByStart.map { timing.secondsAt(it.startBeat) to timing.secondsAt(it.endBeat) }
+    /** The longest note, in seconds: no note that starts earlier than this before a time reaches it. */
+    private val longestNote = noteTimes.maxOfOrNull { (start, end) -> end - start } ?: 0.0
 
     /** Seconds a note takes from the top of the track to the hit line, if it arrives at this song time. */
     fun approachSeconds(songSeconds: Double): Double = songSeconds - horizonStart(songSeconds)
@@ -115,7 +117,14 @@ class Playfield(
         val top = horizonSeconds(songSeconds, aheadUnits)
         val bottom = songSeconds - behindSeconds
         val result = ArrayList<Note>()
-        for (i in notesByStart.indices) {
+        // Bisect to the first note that can still reach the bottom, instead of scanning from the start.
+        var lo = 0
+        var hi = noteTimes.size
+        while (lo < hi) {
+            val mid = (lo + hi) ushr 1
+            if (noteTimes[mid].first < bottom - longestNote) lo = mid + 1 else hi = mid
+        }
+        for (i in lo until notesByStart.size) {
             val (start, end) = noteTimes[i]
             if (start > top) break
             if (end >= bottom) result += notesByStart[i]

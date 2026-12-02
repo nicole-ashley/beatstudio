@@ -27,6 +27,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -101,10 +102,10 @@ private fun ChooseStep(
     onSearchYouTube: () -> Unit,
 ) {
     val pickChart = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null && vm.openChart(uri)) onAskMusic()
+        if (uri != null) vm.openChart(uri, onAskMusic)
     }
     val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null && vm.openSongFolder(uri)) onFolderOpened()
+        if (uri != null) vm.openSongFolder(uri, onFolderOpened)
     }
     // Like a song folder: wait for the music (and its tags), then the tempo page.
     val pickAudio = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -131,12 +132,13 @@ private fun ChooseStep(
         }
     }
     val pickProject = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null && vm.openProject(uri, direct = true)) onFolderOpened()
+        if (uri != null) vm.openProject(uri, direct = true, onOpened = onFolderOpened)
     }
     LaunchedEffect(vm.projectsFolderName) { vm.refreshProjects() }
 
     StepColumn {
         Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineMedium)
+        if (vm.opening) LinearProgressIndicator(Modifier.fillMaxWidth())
 
         Text("Continue a project", style = MaterialTheme.typography.titleLarge)
         if (!vm.hasProjectsFolder) {
@@ -160,7 +162,7 @@ private fun ChooseStep(
             val ordered = listOfNotNull(last) + list.filter { it != last }
             for (p in ordered.filter { vm.showHiddenProjects || !it.hidden }) {
                 ProjectCard(p, primary = p == last && !p.hidden, onHide = { vm.setProjectHidden(p, !p.hidden) }) {
-                    if (vm.openProject(p.uri)) onFolderOpened()
+                    vm.openProject(p.uri, onOpened = onFolderOpened)
                 }
             }
             val hiddenCount = list.count { it.hidden }

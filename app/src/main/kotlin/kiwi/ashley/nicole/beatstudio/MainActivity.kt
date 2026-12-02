@@ -85,7 +85,11 @@ class MainActivity : ComponentActivity() {
                         }
 
                         // Leaving the app (or the phone locking) writes the open project, editor position included.
-                        LifecycleEventEffect(Lifecycle.Event.ON_STOP) { vm.saveProject(force = true) }
+                        LifecycleEventEffect(Lifecycle.Event.ON_START) { vm.setStarted(true) }
+                        LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+                            vm.setStarted(false)
+                            vm.saveProject(force = true)
+                        }
 
                         // A song folder or a project moves on by itself once its music is ready.
                         LaunchedEffect(page, vm.audioConverting) {

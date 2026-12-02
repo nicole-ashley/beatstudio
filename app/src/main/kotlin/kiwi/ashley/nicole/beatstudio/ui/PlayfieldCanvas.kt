@@ -338,8 +338,12 @@ fun PlayfieldCanvas(
     val editedNotes = editor?.previews
     val hiddenNotes = editor?.hidden
     val tapRoom = remember(chartNotes, previewNotes, editedNotes, hiddenNotes, playfield.laneCount) {
-        tapObstacles((chartNotes + previewNotes + editedNotes.orEmpty()).filter { hiddenNotes == null || it !in hiddenNotes }, playfield.laneCount)
+        val hidden = hiddenNotes?.toHashSet()
+        tapObstacles((chartNotes + previewNotes + editedNotes.orEmpty()).filter { hidden == null || it !in hidden }, playfield.laneCount)
     }
+
+    val edge = Palette.trackEdge
+    val edgeBrush = remember(edge) { Brush.verticalGradient(0f to edge.copy(alpha = 0f), 0.4f to edge, 1f to edge.copy(alpha = 0.6f)) }
 
     // Clipped: holds and rails reaching past the track must not draw over the header and controls.
     Canvas(modifier.clipToBounds().then(input)) {
@@ -364,11 +368,7 @@ fun PlayfieldCanvas(
         // Backdrop, then glassy lanes that fade out towards the top, where the notes come from.
         drawRect(Palette.backdrop)
         for (i in 0 until laneCount) {
-            val fill = if (i % 2 == 0) Palette.laneA else Palette.laneB
-            drawRect(
-                Brush.verticalGradient(0f to fill.copy(alpha = 0f), 0.35f to fill, 1f to fill, startY = 0f, endY = size.height),
-                Offset(i * laneW, 0f), Size(laneW, size.height),
-            )
+            drawRect(LANE_BRUSHES[i % 2], Offset(i * laneW, 0f), Size(laneW, size.height))
             if (i > 0) {
                 val x = i * laneW
                 // A soft glow around a thin divider.
@@ -379,10 +379,7 @@ fun PlayfieldCanvas(
         // Neon edges along both sides of the track.
         for (x in listOf(1.5f, size.width - 1.5f)) {
             drawLine(Palette.trackEdge.copy(alpha = 0.18f), Offset(x, 0f), Offset(x, size.height), 14f)
-            drawLine(
-                Brush.verticalGradient(0f to Palette.trackEdge.copy(alpha = 0f), 0.4f to Palette.trackEdge, 1f to Palette.trackEdge.copy(alpha = 0.6f)),
-                Offset(x, 0f), Offset(x, size.height), 3f,
-            )
+            drawLine(edgeBrush, Offset(x, 0f), Offset(x, size.height), 3f)
         }
 
         // The music's waveform along the track, centred, behind the grid and notes.
@@ -863,6 +860,11 @@ private class WaveformImage(private val waveform: Waveform?) {
 private const val TILE_WIDTH = 0.74f
 
 /** Something a tap must keep clear of: another tap ([tap], one beat) or a stretch of a hold or rail in its lane. */
+/** The glassy lanes, alternating, fading out towards the top (they span the full height drawn). */
+private val LANE_BRUSHES = listOf(Palette.laneA, Palette.laneB).map { fill ->
+    Brush.verticalGradient(0f to fill.copy(alpha = 0f), 0.35f to fill, 1f to fill)
+}
+
 private class Obstacle(val start: Double, val end: Double, val tap: Boolean)
 
 /**
@@ -896,19 +898,38 @@ private fun tapObstacles(notes: List<Note>, laneCount: Int): Map<Note.Tap, List<
     val result = HashMap<Note.Tap, List<Obstacle>>()
     for ((lane, taps) in notes.filterIsInstance<Note.Tap>().groupBy { it.lane }) {
         val sorted = taps.sortedBy { it.beat }
+        // Sorted once per lane, so each tap finds its stretches by bisection (this runs every frame
+        // while a hold is recorded or a note dragged).
         val laneSpans = spans.getOrNull(lane).orEmpty()
+        val byStart = laneSpans.sortedBy { it.start }
+        val byEnd = laneSpans.sortedBy { it.end }
+        val longest = laneSpans.maxOfOrNull { it.end - it.start } ?: 0.0
         for ((i, tap) in sorted.withIndex()) {
             val list = ArrayList<Obstacle>(4)
             sorted.getOrNull(i - 1)?.let { list += Obstacle(it.beat, it.beat, tap = true) }
             sorted.getOrNull(i + 1)?.let { list += Obstacle(it.beat, it.beat, tap = true) }
             // The nearest stretch below, above, and any the tap sits in.
-            laneSpans.filter { it.end < tap.beat }.maxByOrNull { it.end }?.let { list += it }
-            laneSpans.filter { it.start > tap.beat }.minByOrNull { it.start }?.let { list += it }
-            laneSpans.filter { tap.beat in it.start..it.end }.forEach { list += it }
+            byEnd.getOrNull(firstIndex(byEnd) { it.end >= tap.beat } - 1)?.let { list += it }
+            val above = firstIndex(byStart) { it.start > tap.beat }
+            byStart.getOrNull(above)?.let { list += it }
+            for (j in firstIndex(byStart) { it.start >= tap.beat - longest } until above) {
+                if (byStart[j].end >= tap.beat) list += byStart[j]
+            }
             result[tap] = list
         }
     }
     return result
+}
+
+/** The first index of the sorted [list] where [atOrAfter] holds (it must be false, then true), or its size. */
+private inline fun <T> firstIndex(list: List<T>, atOrAfter: (T) -> Boolean): Int {
+    var lo = 0
+    var hi = list.size
+    while (lo < hi) {
+        val mid = (lo + hi) ushr 1
+        if (atOrAfter(list[mid])) hi = mid else lo = mid + 1
+    }
+    return lo
 }
 
 /** The shortest distance from [p] to the polyline [points]. */
