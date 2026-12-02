@@ -543,7 +543,8 @@ fun PlayfieldCanvas(
             if (note in hidden) continue
             val index = session?.noteIndex(note) ?: -1
             // Held: the glow is in the press's colour where the note crosses the line. Off a rail, it turns
-            // red and widens from the rail's far side out to the finger (holds never go red).
+            // red and widens from the rail's far side out to the finger, no further than the middle of
+            // the outer lanes (holds never go red).
             val touch = if (index >= 0 && note !is Note.Tap) session?.heldTouch(index, songSeconds) else null
             val heldColour = touch?.let { heldAccuracy(session, index) }
             if (touch != null && heldColour != null) {
@@ -551,7 +552,7 @@ fun PlayfieldCanvas(
                 if (touch.onNote) {
                     touchGlow(x, heldColour)
                 } else {
-                    val finger = laneX(touch.finger)
+                    val finger = laneX(touch.finger.coerceIn(1.0, laneCount.toDouble()))
                     glowSpan(minOf(x - glowW / 2, finger), maxOf(x + glowW / 2, finger), Palette.miss)
                 }
             }
