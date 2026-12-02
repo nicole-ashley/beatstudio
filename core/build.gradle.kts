@@ -22,6 +22,6 @@ dependencies {
 
 tasks.test {
     useJUnitPlatform()
-    environment("BEAT_COMPOSER_SAMPLES", System.getenv("BEAT_COMPOSER_SAMPLES") ?: "")
+    environment("BEATSTUDIO_SAMPLES", System.getenv("BEATSTUDIO_SAMPLES") ?: "")
     testLogging { showStandardStreams = true }
 }

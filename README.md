@@ -27,7 +27,7 @@ Requirements: JDK 17 or newer. The app also needs the Android SDK (Android Studi
 `app-x86_64-debug.apk`, `app-x86-debug.apk`) and `app-universal-debug.apk`, which runs on all of them.
 Most phones use `arm64-v8a`; `adb shell getprop ro.product.cpu.abi` shows a device's ABI.
 
-On a machine without the Android SDK, set `BEAT_COMPOSER_CORE_ONLY=1` to build and test only `core`.
+On a machine without the Android SDK, set `BEATSTUDIO_CORE_ONLY=1` to build and test only `core`.
 
 ### Release signing
 
@@ -82,7 +82,7 @@ built in the tests. **Never commit game or community bundles.** To check the cod
 bundles you own, keep them outside the repository and run:
 
 ```sh
-BEAT_COMPOSER_SAMPLES=/path/to/bundles ./gradlew :core:test
+BEATSTUDIO_SAMPLES=/path/to/bundles ./gradlew :core:test
 ```
 
 Every chart bundle there must decode and re-encode byte for byte, community-built chart and audio bundles

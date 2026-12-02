@@ -30,7 +30,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import kiwi.ashley.nicole.beatstudio.R
 
-private const val SOURCE_URL = "https://github.com/nicole-ashley/beat-composer"
+private const val SOURCE_URL = "https://github.com/nicole-ashley/beatstudio"
 
 /** The app's own licence text, in assets/licenses (copied from the repository's LICENSE by the build). */
 private const val APP_LICENCE = "GPL-3.0.txt"

@@ -228,7 +228,7 @@ object SongProject {
 
     /** Reads settings from parsed JSON values (see [settingsToMap]). */
     fun settingsFromMap(o: Map<*, *>): ProjectSettings {
-        if (o["format"] != null && !ProjectMigration.isFormat(o["format"], FORMAT)) throw IllegalArgumentException("Not a Beatstudio project")
+        if (o["format"] != null && o["format"] != FORMAT) throw IllegalArgumentException("Not a Beatstudio project")
         val defaults = ProjectSettings()
         val e = o["editor"] as? Map<*, *> ?: emptyMap<String, Any?>()
         return ProjectSettings(

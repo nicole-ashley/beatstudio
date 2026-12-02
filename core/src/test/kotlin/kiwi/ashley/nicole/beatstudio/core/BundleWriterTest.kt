@@ -83,12 +83,12 @@ class BundleWriterTest {
 
     /**
      * Community-built bundles (uncompressed, Unity 2019.4.23f1) kept outside the repository must be
-     * rebuilt byte for byte from their contents. Set BEAT_COMPOSER_SAMPLES to run.
+     * rebuilt byte for byte from their contents. Set BEATSTUDIO_SAMPLES to run.
      */
     @Test
     fun `rebuilds real community bundles byte for byte`() {
-        val dir = System.getenv("BEAT_COMPOSER_SAMPLES")?.takeIf { it.isNotEmpty() }?.let(::File)
-        assumeTrue(dir != null && dir.isDirectory, "BEAT_COMPOSER_SAMPLES not set")
+        val dir = System.getenv("BEATSTUDIO_SAMPLES")?.takeIf { it.isNotEmpty() }?.let(::File)
+        assumeTrue(dir != null && dir.isDirectory, "BEATSTUDIO_SAMPLES not set")
         var checked = 0
         for (file in dir!!.listFiles { f -> f.name.endsWith(".bundle") }.orEmpty().sortedBy { it.name }) {
             val original = file.readBytes()
@@ -120,8 +120,8 @@ class BundleWriterTest {
     /** Community artwork bundles (Sprite + ETC1 Texture2D in a .resS file) can be renamed and repainted. */
     @Test
     fun `renames and repaints real artwork bundles`() {
-        val dir = System.getenv("BEAT_COMPOSER_SAMPLES")?.takeIf { it.isNotEmpty() }?.let(::File)
-        assumeTrue(dir != null && dir.isDirectory, "BEAT_COMPOSER_SAMPLES not set")
+        val dir = System.getenv("BEATSTUDIO_SAMPLES")?.takeIf { it.isNotEmpty() }?.let(::File)
+        assumeTrue(dir != null && dir.isDirectory, "BEATSTUDIO_SAMPLES not set")
         var checked = 0
         for (file in dir!!.listFiles { f -> f.name.endsWith(".bundle") }.orEmpty().sortedBy { it.name }) {
             val original = file.readBytes()

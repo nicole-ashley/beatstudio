@@ -5,7 +5,6 @@ import android.net.Uri
 import kiwi.ashley.nicole.beatstudio.core.model.BeatstarChart
 import kiwi.ashley.nicole.beatstudio.core.project.ProjectFile
 import kiwi.ashley.nicole.beatstudio.core.project.ProjectHistory
-import kiwi.ashley.nicole.beatstudio.core.project.ProjectMigration
 import kiwi.ashley.nicole.beatstudio.core.project.ProjectSettings
 import kiwi.ashley.nicole.beatstudio.core.project.ProjectVersion
 import kiwi.ashley.nicole.beatstudio.core.project.SongProject
@@ -89,7 +88,6 @@ class ProjectStore(private val context: Context) {
     fun open(uri: Uri): OpenedProject {
         val dir = contents(uri)
         val settingsFile = dir[SongProject.SETTINGS] ?: error("No ${SongProject.SETTINGS} in this folder: it is not a project")
-        migrate(uri, dir, settingsFile)
         val settings = SongProject.decodeSettings(files.readText(settingsFile.uri))
         val chartFile = dir[SongProject.CHART] ?: error("The project has no ${SongProject.CHART}")
         val chart = SongProject.decodeChart(files.readText(chartFile.uri))
@@ -246,27 +244,6 @@ class ProjectStore(private val context: Context) {
         if (contents[fileName]?.uri == source) return ProjectFile(fileName, originalName)
         files.open(source).use { input -> files.write(dir, fileName, contents) { input.copyTo(it) } }
         return ProjectFile(fileName, originalName)
-    }
-
-    /**
-     * Rewrites `project.json` and the kept versions of a project saved under the app's old name
-     * with the new format ids. Best effort: a file that cannot be rewritten still opens, since the
-     * decoders accept the old ids too.
-     */
-    private fun migrate(dir: Uri, contents: Map<String, SafEntry>, settingsFile: SafEntry) {
-        val targets = mutableListOf(dir to settingsFile)
-        historyDir(dir, contents, create = false)?.let { history ->
-            val historyFiles = files.list(history)
-            versionFiles(historyFiles).mapTo(targets) { history to it.first }
-        }
-        for ((folder, f) in targets) {
-            try {
-                val text = ProjectMigration.migrate(files.readText(f.uri)) ?: continue
-                files.write(folder, f.name, text.toByteArray())
-            } catch (e: Exception) {
-                // Left as it is; tried again the next time the project is opened.
-            }
-        }
     }
 
     fun displayName(uri: Uri): String = files.displayName(uri)
