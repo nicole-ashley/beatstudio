@@ -69,7 +69,7 @@ Repository secrets:
 | --- | --- |
 | `RELEASE_KEYSTORE_BASE64` | Release keystore, base64 (`base64 -w0 beatstudio-release.jks`) |
 | `RELEASE_KEYSTORE_PASSWORD` | Keystore password |
-| `RELEASE_KEY_ALIAS` | Key alias |
+| `RELEASE_KEY_ALIAS` | Key alias; optional when the keystore holds one key |
 | `RELEASE_KEY_PASSWORD` | Key password, if different from the keystore password |
 | `PR_KEY_SEED` | Random secret (`openssl rand -base64 32`). Each PR's signing key is derived from it and the PR number (`tools/ci/pr_keystore.py`), so all builds of a PR share a key and no two PRs do. |
 

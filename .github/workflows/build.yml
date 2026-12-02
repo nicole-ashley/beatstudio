@@ -83,12 +83,22 @@ jobs:
             python3 tools/ci/pr_keystore.py "$PR_NUMBER" "$store" "$password"
             alias=pr key_password="$password"
           else
-            if [[ -z "$RELEASE_KEYSTORE_BASE64" ]]; then
-              echo "::error::The RELEASE_KEYSTORE_* secrets are not set."
+            if [[ -z "$RELEASE_KEYSTORE_BASE64" || -z "$RELEASE_KEYSTORE_PASSWORD" ]]; then
+              echo "::error::RELEASE_KEYSTORE_BASE64 and RELEASE_KEYSTORE_PASSWORD must be set."
               exit 1
             fi
             base64 -d <<< "$RELEASE_KEYSTORE_BASE64" > "$store"
-            password="$RELEASE_KEYSTORE_PASSWORD" alias="$RELEASE_KEY_ALIAS" key_password="${RELEASE_KEY_PASSWORD:-$RELEASE_KEYSTORE_PASSWORD}"
+            password="$RELEASE_KEYSTORE_PASSWORD" key_password="${RELEASE_KEY_PASSWORD:-$RELEASE_KEYSTORE_PASSWORD}"
+            # Without RELEASE_KEY_ALIAS, use the keystore's only key.
+            alias="$RELEASE_KEY_ALIAS"
+            if [[ -z "$alias" ]]; then
+              aliases=$(keytool -list -keystore "$store" -storepass "$password" | grep PrivateKeyEntry | cut -d, -f1)
+              if [[ $(wc -l <<< "$aliases") -ne 1 || -z "$aliases" ]]; then
+                echo "::error::Set RELEASE_KEY_ALIAS: the keystore has no key or several keys."
+                exit 1
+              fi
+              alias="$aliases"
+            fi
           fi
           {
             echo "ORG_GRADLE_PROJECT_beatstudioStoreFile=$store"
@@ -130,37 +140,37 @@ jobs:
           done
           ls -l dist
 
-      # Pull request: one artifact per ABI, linked from the build comment.
+      # Pull request: one APK per ABI, uploaded without a zip and linked from the build comment.
       - id: arm64-v8a
         if: steps.version.outputs.kind == 'pr'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: beatstudio-${{ steps.version.outputs.name }}-arm64-v8a
           path: dist/*-arm64-v8a.apk
+          archive: false
       - id: armeabi-v7a
         if: steps.version.outputs.kind == 'pr'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: beatstudio-${{ steps.version.outputs.name }}-armeabi-v7a
           path: dist/*-armeabi-v7a.apk
+          archive: false
       - id: x86_64
         if: steps.version.outputs.kind == 'pr'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: beatstudio-${{ steps.version.outputs.name }}-x86_64
           path: dist/*-x86_64.apk
+          archive: false
       - id: x86
         if: steps.version.outputs.kind == 'pr'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: beatstudio-${{ steps.version.outputs.name }}-x86
           path: dist/*-x86.apk
+          archive: false
       - id: universal
         if: steps.version.outputs.kind == 'pr'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: beatstudio-${{ steps.version.outputs.name }}-universal
           path: dist/*-universal.apk
+          archive: false
 
       - name: PR comment
         if: steps.version.outputs.kind == 'pr' && env.SAME_REPO == 'true'
@@ -216,7 +226,7 @@ jobs:
           gh release create "$TAG" dist/*.apk --verify-tag --title "$TAG" --generate-notes \
             $([[ "$TAG" == *-* ]] && echo --prerelease)
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: test-reports
