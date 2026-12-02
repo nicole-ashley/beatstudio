@@ -20,7 +20,7 @@ import kiwi.ashley.nicole.beatstudio.core.audio.WemAudio
 import kiwi.ashley.nicole.beatstudio.core.audio.WwiseBank
 import kiwi.ashley.nicole.beatstudio.core.export.ArtworkBundle
 import kiwi.ashley.nicole.beatstudio.core.export.SongDetails
-import kiwi.ashley.nicole.beatstudio.core.export.SongColours
+import kiwi.ashley.nicole.beatstudio.core.export.SongSettings
 import kiwi.ashley.nicole.beatstudio.core.export.SongExport
 import kiwi.ashley.nicole.beatstudio.core.model.BeatstarChart
 import kiwi.ashley.nicole.beatstudio.core.model.Difficulty
@@ -35,20 +35,14 @@ data class ExportInput(
     val bpm: Double,
     /** Audio time of beat 0, in seconds. */
     val offsetSeconds: Double,
-    val title: String?,
-    val artist: String?,
+    /** Title, artist, difficulty, Deluxe, song id and colours as set in the player. */
+    val song: SongSettings,
     /** The music file as the user picked it (before any conversion for playback). */
     val musicUri: Uri?,
     val musicName: String?,
-    /** The difficulty chosen in the player, if any. */
-    val difficulty: Difficulty? = null,
-    /** Deluxe as chosen in the player. */
-    val deluxe: Boolean? = null,
-    /** From the song project: the id of the last export, the cover and the default-tables choice. */
-    val songId: Int? = null,
+    /** From the song project: the cover and the default-tables choice. */
     val artworkUri: Uri? = null,
     val useDefaultTimelines: Boolean? = null,
-    val colours: SongColours? = null,
 )
 
 /** An installed app that "Export & play" can open: the modded Beatstar or Beatclone. */
@@ -92,15 +86,16 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
 
     fun start(newInput: ExportInput) {
         input = newInput
-        title = newInput.title?.takeUnless { it == "New chart" }.orEmpty()
-        artist = newInput.artist.orEmpty()
-        idText = (newInput.songId ?: rememberedId(title, artist) ?: SongDetails.randomId()).toString()
+        val song = newInput.song
+        title = song.title?.takeUnless { it == "New chart" }.orEmpty()
+        artist = song.artist.orEmpty()
+        idText = (song.songId ?: rememberedId(title, artist) ?: SongDetails.randomId()).toString()
         val defaults = SongExport.defaultTimelinesOf(newInput.chart)
         useDefaultTimelines = newInput.useDefaultTimelines ?: (defaults != null)
         picture = newInput.artworkUri
         pictureName = newInput.artworkUri?.let { files.displayName(it) }
-        deluxe = newInput.deluxe ?: SongExport.needsDeluxe(newInput.chart)
-        (newInput.difficulty ?: defaults)?.let { difficulty = it }
+        deluxe = song.deluxe ?: SongExport.needsDeluxe(newInput.chart)
+        (song.difficulty ?: defaults)?.let { difficulty = it }
         if (game == null) game = defaultGame()
         status = null
         error = null
@@ -209,7 +204,7 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
                         if (pic != null) ArtworkEncoder.fromPicture(getApplication(), pic) else ArtworkEncoder.placeholder(details.title, details.artist),
                     )
                     val chart = if (defaultTimelines) SongExport.withDefaultTimelines(inp.chart, details.difficulty) else inp.chart
-                    SongExport.build(chart, inp.bpm, inp.offsetSeconds, details, WwiseBank.writeBundle(audio.wem), artwork, audioAligned = audio.aligned, colours = inp.colours)
+                    SongExport.build(chart, inp.bpm, inp.offsetSeconds, details, WwiseBank.writeBundle(audio.wem), artwork, audioAligned = audio.aligned, colours = inp.song.colours)
                 }
                 status = "Writing the song..."
                 val name = SongExport.folderName(details)

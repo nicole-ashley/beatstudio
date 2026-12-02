@@ -60,6 +60,7 @@ import kiwi.ashley.nicole.beatstudio.core.model.BeatstarChart
 import kiwi.ashley.nicole.beatstudio.core.export.SongDetails
 import kiwi.ashley.nicole.beatstudio.core.export.SongColours
 import kiwi.ashley.nicole.beatstudio.core.export.SongExport
+import kiwi.ashley.nicole.beatstudio.core.export.SongSettings
 import kiwi.ashley.nicole.beatstudio.core.play.GameScore
 import kiwi.ashley.nicole.beatstudio.core.play.PlaySession
 import kiwi.ashley.nicole.beatstudio.core.play.Playfield
@@ -273,15 +274,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Reads the BPM (and title, artist) from a song's info.json. Game audio starts on beat 0. */
     fun openInfo(uri: Uri) = openOffMain({ loader.loadInfo(uri) }) { info ->
-        loaded = loaded?.copy(
-            title = info.title ?: loaded?.title,
-            artist = info.artist ?: loaded?.artist,
-            difficulty = info.difficulty?.let(Difficulty::fromId) ?: loaded?.difficulty,
-            maxScore = info.maxScore ?: loaded?.maxScore,
-            deluxe = info.type?.let { it == SongDetails.TYPE_DELUXE } ?: loaded?.deluxe,
-        )
-        loaded?.difficulty?.let { songDifficulty = it }
-        loaded?.deluxe?.let { deluxe = it }
+        loaded = loaded?.copy(maxScore = info.maxScore ?: loaded?.maxScore)
+        song = info.settings.or(song)
         info.bpm?.let {
             setTiming(SongTiming(it, 0.0), notesKeepTime = false)
             bakedOffsetChecked = false
@@ -294,7 +288,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         closeProject()
         lastChartUri = null
         clearAudio()
-        applyLoaded(LoadedChart(ChartDraft.empty(), "New chart", bpm = null, title = "New chart"))
+        applyLoaded(LoadedChart(ChartDraft.empty(), "New chart", bpm = null, song = SongSettings(title = "New chart")))
     }
 
     /**
@@ -305,7 +299,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         closeProject()
         lastChartUri = null
         clearAudio()
-        applyLoaded(LoadedChart(ChartDraft.empty(), title, bpm = null, title = title, artist = artist))
+        applyLoaded(LoadedChart(ChartDraft.empty(), title, bpm = null, song = SongSettings(title = title, artist = artist)))
         // The same path as picking a cover by hand: it also gives the song a palette from it.
         if (cover != null) changeCover(cover)
         openAudio(music, name = musicName)
@@ -520,9 +514,12 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun applyLoaded(chart: LoadedChart) {
         loaded = chart
-        songDifficulty = chart.difficulty ?: SongExport.defaultTimelinesOf(chart.chart) ?: Difficulty.Normal
-        deluxe = chart.deluxe ?: SongExport.needsDeluxe(chart.chart)
-        songColours = chart.colours
+        // A song id stays with the song when the same chart is read again (another rail reading).
+        song = chart.song.copy(
+            difficulty = chart.song.difficulty ?: SongExport.defaultTimelinesOf(chart.chart) ?: Difficulty.Normal,
+            deluxe = chart.song.deluxe ?: SongExport.needsDeluxe(chart.chart),
+            songId = chart.song.songId ?: song.songId,
+        )
         needsTempo = chart.needsTempo
         // Without a tempo, a placeholder lets the player (and the tempo page) open.
         bpmText = formatBpm(chart.bpm ?: PLACEHOLDER_BPM)
@@ -593,11 +590,17 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Starts judging again from the current position, without moving the music. */
+    /**
+     * The open song's title, artist, difficulty, Deluxe, song id and colours: from the file or
+     * project it was opened from, then as changed here. Saved with the project and exported.
+     */
+    var song by mutableStateOf(SongSettings()); private set
+
     /** The song's difficulty: from info.json, or guessed from the chart's tables. Test scores with it and Export starts from it. */
-    var songDifficulty by mutableStateOf(Difficulty.Normal); private set
+    val songDifficulty: Difficulty get() = song.difficulty ?: Difficulty.Normal
 
     fun changeSongDifficulty(d: Difficulty) {
-        songDifficulty = d
+        song = song.copy(difficulty = d)
         val e = editor
         // Default speed and perfect tables follow the difficulty (one undo step).
         if (draft?.changeDifficulty(d) == true && e != null) {
@@ -609,10 +612,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Deluxe (Promode) charts can have rails and diagonal swipes; other charts cannot. */
-    var deluxe by mutableStateOf(false); private set
+    val deluxe: Boolean get() = song.deluxe == true
 
     fun changeDeluxe(value: Boolean) {
-        deluxe = value
+        song = song.copy(deluxe = value)
         recorder?.deluxe = value
         if (!value && editTool == EditTool.Rail) selectTool(EditTool.Select)
         refreshChecks()
@@ -1314,7 +1317,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Suggested file name for [saveChart]. */
     val saveName: String
-        get() = (loaded?.title ?: loaded?.sourceName?.substringBeforeLast('.') ?: "chart")
+        get() = (song.title ?: loaded?.sourceName?.substringBeforeLast('.') ?: "chart")
             .replace(Regex("[\\/:*?\"<>|]"), "_") + ".chart"
 
     /** The chart [saveChart] writes: from the editor (the draft) or from the export page (the player is closed there). */
@@ -1338,7 +1341,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val text = MoonscraperWriter.write(
             chart,
             timing.bpm,
-            SongMeta(name = loaded?.title, artist = loaded?.artist, offsetSeconds = timing.offsetSeconds),
+            SongMeta(name = song.title, artist = song.artist, offsetSeconds = timing.offsetSeconds),
             tempoChanges = timing.changes,
         )
         viewModelScope.launch {
@@ -1367,8 +1370,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val t = timing ?: return null
         val chart = draft?.toChart() ?: l.chart
         return ExportInput(
-            t.flatten(chart), t.bpm, t.offsetSeconds, l.title, l.artist, audioSourceUri, audioName, songDifficulty, deluxe,
-            songId = songId, artworkUri = artworkUri, useDefaultTimelines = useDefaultTimelines, colours = songColours,
+            t.flatten(chart), t.bpm, t.offsetSeconds, song, audioSourceUri, audioName,
+            artworkUri = artworkUri, useDefaultTimelines = useDefaultTimelines,
         )
     }
 
@@ -1391,14 +1394,15 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     var projectList by mutableStateOf<List<ProjectEntry>>(emptyList()); private set
     var projectListLoading by mutableStateOf(false); private set
 
-    /** The song id of the last export, the export's default-tables choice, and the cover: kept in the project. */
-    var songId by mutableStateOf<Int?>(null); private set
+    /** The song id of the last export (see [song]). */
+    val songId: Int? get() = song.songId
+    /** The export's default-tables choice, and the cover: kept in the project. */
     var useDefaultTimelines by mutableStateOf<Boolean?>(null); private set
     /** The song's colours (written as config.json by the export), or null for the game's defaults. */
-    var songColours by mutableStateOf<SongColours?>(null); private set
+    val songColours: SongColours? get() = song.colours
 
     fun changeColours(colours: SongColours?) {
-        songColours = colours
+        song = song.copy(colours = colours)
         saveProject()
     }
     /** The cover picture: the project's copy, or a picture picked on the export page. */
@@ -1506,24 +1510,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         clearAudio()
         lastChartUri = null
         val s = p.settings
-        applyLoaded(
-            LoadedChart(
-                chart = p.chart,
-                sourceName = p.folderName,
-                bpm = s.bpm,
-                title = s.title,
-                artist = s.artist,
-                offsetSeconds = s.offsetSeconds,
-                tempoChanges = s.tempoChanges,
-                difficulty = s.difficulty,
-                deluxe = s.deluxe,
-                colours = s.colours,
-            ),
-        )
-        needsTempo = !s.tempoConfirmed
-        barStartBeat = s.barStartBeat
+        applyProject(p.chart, p.folderName, s)
         // Older projects may have none yet: every project has its own song id.
-        songId = s.songId ?: SongDetails.randomId()
+        if (song.songId == null) song = song.copy(songId = SongDetails.randomId())
         useDefaultTimelines = s.useDefaultTimelines
         projectArtwork = s.artwork?.takeIf { p.artworkUri != null }
         projectArtworkSource = p.artworkUri
@@ -1564,7 +1553,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         projectArtworkSource = null
         artworkUri = null
         artworkName = null
-        songId = null
+        song = song.copy(songId = null)
         useDefaultTimelines = null
         pendingEditorState = null
         musicRemoved = false
@@ -1583,13 +1572,13 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             projectError = "Choose a projects folder first"
             return
         }
-        val title = loaded?.title?.takeUnless { it == "New chart" }
+        val title = song.title?.takeUnless { it == "New chart" }
         openOffMain(
             read = { projects.create(title).let { it to projects.folderName(it) } },
             onError = { message = "Could not make the project: ${it.message ?: it}" },
         ) { (uri, name) ->
             // The song's unique id in the game, kept with the project (the export updates the same song).
-            if (songId == null) songId = SongDetails.randomId()
+            if (song.songId == null) song = song.copy(songId = SongDetails.randomId())
             projectUri = uri
             projectName = name
             projectMusic = null
@@ -1605,16 +1594,16 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Typed in Project settings; the autosave writes it. */
     fun changeSongDetails(title: String, artist: String) {
-        loaded = loaded?.copy(title = title.trim().ifBlank { loaded?.title }, artist = artist.trim().ifBlank { null })
+        song = song.copy(title = title.trim().ifBlank { song.title }, artist = artist.trim().ifBlank { null })
     }
 
     /** The song id typed in Project settings (ignored until it is a positive number). */
     fun changeSongId(text: String) {
-        text.trim().toIntOrNull()?.takeIf { it > 0 }?.let { songId = it }
+        text.trim().toIntOrNull()?.takeIf { it > 0 }?.let { song = song.copy(songId = it) }
     }
 
     fun newSongId() {
-        songId = SongDetails.randomId()
+        song = song.copy(songId = SongDetails.randomId())
     }
 
     /**
@@ -1640,7 +1629,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun renameProjectFolder() {
         val uri = projectUri ?: return
-        val title = loaded?.title?.takeUnless { it == "New chart" } ?: return
+        val title = song.title?.takeUnless { it == "New chart" } ?: return
         saveProject(force = true)
         viewModelScope.launch {
             try {
@@ -1718,23 +1707,18 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The project's settings now; [ProjectSettings.music] and [ProjectSettings.artwork] are the files as last copied. */
     private fun projectSettings(): ProjectSettings? {
-        val l = loaded ?: return null
+        if (loaded == null) return null
         val t = playfield?.timing ?: timing ?: return null
         return ProjectSettings(
-            title = l.title?.takeUnless { it == "New chart" },
-            artist = l.artist,
+            song = song.copy(title = song.title?.takeUnless { it == "New chart" }),
             bpm = t.bpm,
             offsetSeconds = t.offsetSeconds,
             tempoChanges = t.changes,
             tempoConfirmed = !needsTempo,
             barStartBeat = barStartBeat,
-            difficulty = songDifficulty,
-            deluxe = deluxe,
             music = projectMusic,
             artwork = projectArtwork,
-            songId = songId,
             useDefaultTimelines = useDefaultTimelines,
-            colours = songColours,
             editor = editorState(),
         )
     }
@@ -1894,6 +1878,13 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Opens [chart] with a project's [settings]: its song, tempo and the tempo page's state. */
+    private fun applyProject(chart: BeatstarChart, name: String, settings: ProjectSettings) {
+        applyLoaded(LoadedChart(chart, name, settings.bpm, song = settings.song, offsetSeconds = settings.offsetSeconds, tempoChanges = settings.tempoChanges))
+        needsTempo = !settings.tempoConfirmed
+        barStartBeat = settings.barStartBeat
+    }
+
     private fun applyVersion(v: ProjectVersion) {
         val current = projectSettings() ?: v.settings
         val s = ProjectHistory.restoredSettings(v.settings, current)
@@ -1902,21 +1893,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         projectUri = null
         stopPlayer()
         projectUri = uri
-        applyLoaded(
-            LoadedChart(
-                chart = v.chart,
-                sourceName = projectName ?: "",
-                bpm = s.bpm,
-                title = s.title,
-                artist = s.artist,
-                offsetSeconds = s.offsetSeconds,
-                tempoChanges = s.tempoChanges,
-                difficulty = s.difficulty,
-                deluxe = s.deluxe,
-            ),
-        )
-        needsTempo = !s.tempoConfirmed
-        barStartBeat = s.barStartBeat
+        applyProject(v.chart, projectName ?: "", s)
         // Back where the editor was before the restore.
         pendingEditorState = s.editor
         startPlayer()

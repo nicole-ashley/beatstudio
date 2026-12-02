@@ -55,7 +55,7 @@ fun ExportScreen(vm: ExportViewModel, onBack: () -> Unit, onEditProject: () -> U
                 difficulty = vm.difficulty,
                 deluxe = vm.deluxe,
                 cover = vm.picture,
-                colours = input.colours,
+                colours = input.song.colours,
                 facts = "${input.chart.notes.size} notes · ${input.chart.sections.size} stages · ${formatNumber(input.bpm)} BPM · id ${vm.idText}",
             )
         Column(

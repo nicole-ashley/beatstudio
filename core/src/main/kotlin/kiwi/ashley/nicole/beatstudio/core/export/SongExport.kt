@@ -23,6 +23,10 @@ data class SongInfo(
     val maxScore: Int? = null,
     val type: String? = null,
 ) {
+    /** The details info.json gives (the rest is read separately: tempo, offset, max score). */
+    val settings: SongSettings
+        get() = SongSettings(title, artist, difficulty?.let(Difficulty::fromId), type?.let { it == SongDetails.TYPE_DELUXE })
+
     companion object {
         /** Reads info.json. Missing or odd fields are null; numbers written as text are accepted. */
         fun parse(text: String): SongInfo {

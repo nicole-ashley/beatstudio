@@ -3,10 +3,9 @@ package kiwi.ashley.nicole.beatstudio.player
 import android.content.Context
 import android.net.Uri
 import kiwi.ashley.nicole.beatstudio.core.export.SongColours
-import kiwi.ashley.nicole.beatstudio.core.export.SongDetails
+import kiwi.ashley.nicole.beatstudio.core.export.SongSettings
 import kiwi.ashley.nicole.beatstudio.core.export.SongExport
 import kiwi.ashley.nicole.beatstudio.core.export.SongInfo
-import kiwi.ashley.nicole.beatstudio.core.model.Difficulty
 import kiwi.ashley.nicole.beatstudio.core.audio.AudioFileKind
 import kiwi.ashley.nicole.beatstudio.core.audio.SoundBank
 import kiwi.ashley.nicole.beatstudio.core.audio.WemAudio
@@ -29,8 +28,8 @@ data class LoadedChart(
     val sourceName: String,
     /** Null when the source does not say (a chart.bundle without info.json). */
     val bpm: Double?,
-    val title: String? = null,
-    val artist: String? = null,
+    /** Title, artist, difficulty, Deluxe and colours, as far as the source says. */
+    val song: SongSettings = SongSettings(),
     val issues: List<ConversionIssue> = emptyList(),
     /** The song folder's audio.bundle, if any. Convert it with [SongLoader.prepareAudio]. */
     val audioBundle: Uri? = null,
@@ -46,14 +45,8 @@ data class LoadedChart(
      * so the offset is found again from the music and the notes (see PlayerViewModel).
      */
     val offsetBakedIn: Boolean = false,
-    /** From info.json, when the song folder has one. */
-    val difficulty: Difficulty? = null,
     /** info.json `maxScore`: the raw score that the game scales to the difficulty's total. */
     val maxScore: Int? = null,
-    /** info.json `type` is `Promode` (Deluxe), or null when there is no info.json. */
-    val deluxe: Boolean? = null,
-    /** The song folder's config.json colours, if any. */
-    val colours: SongColours? = null,
 ) {
     /** True when the tempo page must find the tempo or the offset first. */
     val needsTempo: Boolean get() = bpm == null || offsetSeconds == null
@@ -84,8 +77,7 @@ class SongLoader(private val context: Context) {
                     sourceName = name,
                     bpm = result.bpm.takeIf { result.hasTempo },
                     tempoChanges = result.tempoChanges,
-                    title = parsed.song["Name"],
-                    artist = parsed.song["Artist"],
+                    song = SongSettings(title = parsed.song["Name"], artist = parsed.song["Artist"]),
                     issues = result.issues,
                     offsetSeconds = parsed.song["Offset"]?.toDoubleOrNull(),
                 )
@@ -106,6 +98,7 @@ class SongLoader(private val context: Context) {
         val colours = dir["config.json"]?.let { f -> runCatching { SongColours.parseConfig(files.readText(f.uri)) }.getOrNull() }
         val audioBundle = dir["audio.bundle"]?.uri
         val folderName = files.folderName(treeUri)
+        val song = (info?.settings ?: SongSettings()).copy(colours = colours).or(loaded.song)
         val bpm = info?.bpm
         val offset = info?.offset
         if (bpm != null && offset != null) {
@@ -117,10 +110,8 @@ class SongLoader(private val context: Context) {
                 sourceName = folderName ?: loaded.sourceName,
                 bpm = bpm,
                 offsetSeconds = offset,
-                title = info.title ?: loaded.title,
-                artist = info.artist ?: loaded.artist,
+                song = song,
                 offsetBakedIn = false,
-                colours = colours,
             )
         }
         return loaded.copy(
@@ -129,12 +120,8 @@ class SongLoader(private val context: Context) {
             bpm = info?.bpm ?: loaded.bpm,
             // Game audio starts on beat 0, so a known BPM comes with a zero offset.
             offsetSeconds = loaded.offsetSeconds ?: info?.bpm?.let { 0.0 },
-            title = info?.title ?: loaded.title,
-            artist = info?.artist ?: loaded.artist,
-            difficulty = info?.difficulty?.let(Difficulty::fromId),
+            song = song,
             maxScore = info?.maxScore,
-            deluxe = info?.type?.let { it == SongDetails.TYPE_DELUXE },
-            colours = colours,
         )
     }
 

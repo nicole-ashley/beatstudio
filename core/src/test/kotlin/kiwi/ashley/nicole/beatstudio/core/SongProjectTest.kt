@@ -1,5 +1,6 @@
 package kiwi.ashley.nicole.beatstudio.core
 
+import kiwi.ashley.nicole.beatstudio.core.export.SongSettings
 import kiwi.ashley.nicole.beatstudio.core.model.BeatstarChart
 import kiwi.ashley.nicole.beatstudio.core.model.Difficulty
 import kiwi.ashley.nicole.beatstudio.core.model.EffectEvent
@@ -53,18 +54,20 @@ class SongProjectTest {
     @Test
     fun `settings survive a round trip`() {
         val s = ProjectSettings(
-            title = "Song \"with\" quotes\nand é",
-            artist = "Someone",
+            song = SongSettings(
+                title = "Song \"with\" quotes\nand é",
+                artist = "Someone",
+                difficulty = Difficulty.Hard,
+                deluxe = true,
+                songId = 123456,
+            ),
             bpm = 128.5,
             offsetSeconds = -0.042,
             tempoChanges = listOf(TempoChange(64.0, 140.0)),
             tempoConfirmed = false,
             barStartBeat = 3,
-            difficulty = Difficulty.Hard,
-            deluxe = true,
             music = ProjectFile("music.mp3", "My song.mp3"),
             artwork = ProjectFile("artwork.png", "cover.png"),
-            songId = 123456,
             useDefaultTimelines = false,
             editor = EditorState(
                 positionSeconds = 61.25, mode = "Edit", snap = "Eighth", tool = "Hold", editScale = 3.0,
@@ -78,7 +81,7 @@ class SongProjectTest {
     fun `missing and unknown fields fall back to defaults`() {
         val s = SongProject.decodeSettings("""{"bpm": 100, "future": {"x": [1, 2]}, "difficulty": "Impossible", "barStartBeat": 6}""")
         assertEquals(100.0, s.bpm)
-        assertNull(s.difficulty)
+        assertNull(s.song.difficulty)
         assertEquals(2, s.barStartBeat)
         assertEquals(EditorState(), s.editor)
         assertTrue(s.tempoConfirmed)
