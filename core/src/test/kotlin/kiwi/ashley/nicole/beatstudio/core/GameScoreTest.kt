@@ -67,7 +67,7 @@ class GameScoreTest {
 
     @Test
     fun oneCommunityPerfectPlusIsWorthFortyFour() {
-        // Dog Days Are Over (community, Normal): info.json maxScore 227,400, 5 stages.
+        // A Normal chart with a maxScore of 227,400 and 5 stages.
         val s = GameScore(Difficulty.Normal, stageCount = 5, rawMax = 227_400.0)
         s.judged(tap, PerfectPlus)
         assertEquals(44L, s.shown)
