@@ -35,7 +35,7 @@ data class ProjectFile(val file: String, val originalName: String? = null)
 
 /**
  * Everything about a song that its chart cannot store, kept in `project.json` next to the chart,
- * the music and the cover. Audio settings of the phone (music delay, click timing) are not here:
+ * the music and the cover. Audio settings of the phone (audio delay, click timing) are not here:
  * they belong to the phone and its headphones, not to the song.
  */
 data class ProjectSettings(

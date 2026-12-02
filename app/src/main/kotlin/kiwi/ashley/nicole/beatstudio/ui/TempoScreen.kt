@@ -231,7 +231,7 @@ fun TempoScreen(
             Text(
                 "Play and watch the beat view: the lines should sit on the loud hits. If they drift away over time, " +
                     "change the BPM a little. If they are always a bit early or late, change the offset. The beat view " +
-                    "is exact; the metronome can be off because of the phone (see Music delay below).",
+                    "is exact; the metronome can be off because of the phone (see Metronome timing below).",
                 style = MaterialTheme.typography.bodySmall,
             )
             BpmEditor(
@@ -282,25 +282,7 @@ fun TempoScreen(
                     "with ◀ ▶. It changes neither the tempo nor the notes.",
                 style = MaterialTheme.typography.bodySmall,
             )
-            if (hasMusic) {
-                Text("Music delay: ${vm.musicDelayMs} ms", style = MaterialTheme.typography.labelLarge)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { vm.changeMusicDelay(vm.musicDelayMs - 10) }) { Text("−10") }
-                    Slider(
-                        value = vm.musicDelayMs.toFloat(),
-                        onValueChange = { vm.changeMusicDelay(it.roundToInt()) },
-                        valueRange = -200f..500f,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(onClick = { vm.changeMusicDelay(vm.musicDelayMs + 10) }) { Text("+10") }
-                }
-                Text(
-                    "The phone takes a moment to play the music (longer with Bluetooth). Play and watch the white line " +
-                        "in the beat view: raise this delay if the loud hits pass it before you hear them, lower it if " +
-                        "after. It is kept for next time and does not change the chart.",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
+            AudioDelaySetting(vm, onCalibrate)
             Text("Metronome timing: ${vm.clickLeadMs} ms early", style = MaterialTheme.typography.labelLarge)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = { vm.changeClickLead(vm.clickLeadMs - 10) }) { Text("−10") }

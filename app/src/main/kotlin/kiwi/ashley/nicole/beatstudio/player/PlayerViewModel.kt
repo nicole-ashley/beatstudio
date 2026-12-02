@@ -127,13 +127,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     var metronome by mutableStateOf(false)
     private val prefs = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
     /**
-     * How long the music takes to come out of the speaker after the player reports it, in ms
-     * (more with Bluetooth). The song clock runs this much behind the player, so the track, the
-     * metronome, taps and recording all follow what is heard. Raise it if the metronome is ahead
-     * of the music. Only applies with music.
-     */
-    var musicDelayMs by mutableIntStateOf(prefs.getInt(PREF_MUSIC_DELAY, 0)); private set
-    /**
      * A fine correction of the metronome and hit sounds, in ms earlier. Clicks are already timed
      * to come out of the speaker on the beat; this is for phones that report their delay wrongly.
      */
@@ -400,6 +393,12 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * The song clock: the music player's position, or the system clock without music. What is
+     * heard late (Bluetooth) is made up for on the touches, by the audio delay (see [tapNow]).
+     */
+    private fun songClock(p: ExoPlayer?) = PlaybackClock(p?.let { exo -> { exo.currentPosition } })
+
     /** Gives the open player new music, keeping the position. */
     private fun swapPlayerAudio(uri: Uri) {
         val position = songSeconds
@@ -409,7 +408,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             prepare()
         }
         player = p
-        clock = PlaybackClock { p.currentPosition - musicDelayMs }
+        clock = songClock(p)
         clock.rate = rate
         p.playbackParameters = PlaybackParameters(rate.toFloat())
         audioDurationSeconds = null
@@ -549,7 +548,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         val p = player
-        clock = PlaybackClock(p?.let { exo -> { exo.currentPosition - musicDelayMs } })
+        clock = songClock(p)
         clock.rate = rate
         p?.playbackParameters = PlaybackParameters(rate.toFloat())
         clock.seek(0.0)
@@ -859,7 +858,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             clickLeadMs = clickLeadMs,
         )
         // The player's own position is exact to the millisecond; the smoothed clock can lag it a little.
-        val exact = { player?.let { it.currentPosition / 1000.0 - musicDelayMs / 1000.0 } ?: now }
+        val exact = { player?.let { it.currentPosition / 1000.0 } ?: now }
         scheduler.update(cueFinder, isPlaying, now, exact, rate, options)
     }
 
@@ -1069,10 +1068,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().putInt(PREF_CLICK_LEAD, clickLeadMs).apply()
     }
 
-    fun changeMusicDelay(ms: Int) {
-        musicDelayMs = ms.coerceIn(-200, 500)
-        prefs.edit().putInt(PREF_MUSIC_DELAY, musicDelayMs).apply()
-    }
 
     /** Sets the BPM of the tempo playing now, typed or nudged. */
     fun setSegmentBpm(index: Int, bpm: Double) {
@@ -1941,7 +1936,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
         /** Used until the tempo page sets the real tempo. */
         const val PLACEHOLDER_BPM = 120.0
-        private const val PREF_MUSIC_DELAY = "musicDelayMs"
         // A new key: the old setting compensated a delay that the click player now handles itself.
         private const val PREF_CLICK_LEAD = "clickTrimMs"
         private const val PREF_SCRUB_SOUND = "scrubSound"
