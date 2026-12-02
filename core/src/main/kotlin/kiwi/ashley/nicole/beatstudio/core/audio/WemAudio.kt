@@ -22,9 +22,8 @@ object WemAudio {
             return file.takeIf { tag == 0xFFFF || OpusWem.isOpus(it) || AdpcmWem.codecOf(it) != null }
         }
         val wav = PcmWem.toWav(file) ?: return null
-        val channels = (wav[22].toInt() and 0xff) or ((wav[23].toInt() and 0xff) shl 8)
-        val rate = (wav[24].toInt() and 0xff) or ((wav[25].toInt() and 0xff) shl 8) or
-            ((wav[26].toInt() and 0xff) shl 16) or ((wav[27].toInt() and 0xff) shl 24)
+        val channels = le16(wav, 22)
+        val rate = le32(wav, 24)
         if (rate != Resampler.GAME_RATE) return null
         return PcmWem.build(wav.copyOfRange(44, wav.size), channels, rate)
     }
@@ -32,7 +31,24 @@ object WemAudio {
     /** A plain 16-bit PCM WAV file. */
     fun wav(pcm: ByteArray, channels: Int, sampleRate: Int): ByteArray {
         val blockAlign = channels * 2
-        val fmt = WemRiff.Writer().u16(1).u16(channels).u32(sampleRate).u32(sampleRate * blockAlign).u16(blockAlign).u16(16).bytes()
-        return WemRiff.write(listOf("fmt " to fmt, "data" to pcm.copyOf(pcm.size / blockAlign * blockAlign)))
+        return WemRiff.write(listOf("fmt " to WemRiff.pcmFormat(channels, sampleRate), "data" to pcm.copyOf(pcm.size / blockAlign * blockAlign)))
+    }
+}
+
+/** What an audio file is, from its first bytes: a Unity bundle (Beatstar audio), a RIFF file (.wem or WAV), or anything else. */
+enum class AudioFileKind {
+    UnityBundle, Riff, Other;
+
+    companion object {
+        /** Bytes [of] needs. */
+        const val HEAD_BYTES = 8
+
+        fun of(head: ByteArray): AudioFileKind = when {
+            head.startsWith("UnityFS") -> UnityBundle
+            head.startsWith("RIFF") -> Riff
+            else -> Other
+        }
+
+        private fun ByteArray.startsWith(tag: String) = size >= tag.length && tag.indices.all { this[it] == tag[it].code.toByte() }
     }
 }

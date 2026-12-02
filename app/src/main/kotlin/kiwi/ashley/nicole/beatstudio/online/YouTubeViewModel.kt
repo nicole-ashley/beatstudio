@@ -49,6 +49,9 @@ class YouTubeViewModel(app: Application) : AndroidViewModel(app) {
     /** Songs whose audio was found for a preview, so the download does not look again. */
     private val streams = HashMap<String, YouTube.SongStream>()
 
+    /** The song's details read before, while its stream address still works. */
+    private fun freshStream(url: String): YouTube.SongStream? = streams[url]?.takeIf { it.isFresh }
+
     /** Taps a song: plays its preview, or stops it when it is the one playing. */
     fun tap(video: VideoResult) {
         if (downloading != null) return
@@ -63,7 +66,7 @@ class YouTubeViewModel(app: Application) : AndroidViewModel(app) {
         previewing = true
         previewJob = viewModelScope.launch {
             try {
-                val song = streams[video.url] ?: withContext(Dispatchers.IO) { YouTube.songStream(video.url) }.also { streams[video.url] = it }
+                val song = freshStream(video.url) ?: withContext(Dispatchers.IO) { YouTube.songStream(video.url) }.also { streams[video.url] = it }
                 if (selected != video) return@launch
                 val player = preview ?: SongPreview(
                     getApplication(), viewModelScope,
@@ -161,7 +164,7 @@ class YouTubeViewModel(app: Application) : AndroidViewModel(app) {
                     cleanOld(root)
                     // A new folder each time: an open project may still be copying the last one.
                     val dir = File(root, System.currentTimeMillis().toString())
-                    YouTube.download(video, streams[video.url], dir) { p -> viewModelScope.launch { progress = p } }
+                    YouTube.download(video, freshStream(video.url), dir) { p -> viewModelScope.launch { progress = p } }
                 }
                 onReady(downloaded)
             } catch (e: CancellationException) {

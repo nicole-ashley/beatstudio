@@ -36,7 +36,6 @@ import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.draw.clip
@@ -97,6 +96,7 @@ import kotlinx.coroutines.delay
 import kiwi.ashley.nicole.beatstudio.core.play.Judgement
 import kiwi.ashley.nicole.beatstudio.player.PlayMode
 import kiwi.ashley.nicole.beatstudio.player.PlayerViewModel
+import kiwi.ashley.nicole.beatstudio.storage.decodeSampled
 import kotlin.math.roundToInt
 
 @Composable
@@ -1010,23 +1010,18 @@ private fun ProjectSection(vm: PlayerViewModel, onOpenColours: () -> Unit) {
     vm.projectError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Palette.miss) }
 }
 
+/** The covers shown last, decoded at preview size. */
+private val coverPreviews = android.util.LruCache<android.net.Uri, ImageBitmap>(4)
+
 /** A small square preview of the cover picture, decoded in the background at about the size shown. */
 @Composable
 internal fun CoverPreview(uri: android.net.Uri, modifier: Modifier) {
     val context = LocalContext.current
-    val image by produceState<ImageBitmap?>(null, uri) {
-        value = withContext(Dispatchers.IO) {
-            try {
-                val resolver = context.contentResolver
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-                var sample = 1
-                while (minOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 256) sample *= 2
-                val options = BitmapFactory.Options().apply { inSampleSize = sample }
-                resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }?.asImageBitmap()
-            } catch (e: Exception) {
-                null
-            }
+    // Kept for the next page that shows the same cover, so it is there at once.
+    val image by produceState(coverPreviews.get(uri), uri) {
+        if (value == null) {
+            value = withContext(Dispatchers.IO) { decodeSampled(context, uri, minSide = 256)?.asImageBitmap() }
+            value?.let { coverPreviews.put(uri, it) }
         }
     }
     val shaped = modifier.clip(RoundedCornerShape(8.dp)).background(Palette.surface)

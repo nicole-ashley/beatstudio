@@ -24,14 +24,14 @@ object OpusWem {
         require(packets.all { it.size in 1..0xffff }) { "An Opus packet is empty or too large" }
         val dataSize = packets.sumOf { it.size }
         val seconds = sampleCount.toDouble() / SAMPLE_RATE
-        val fmt = WemRiff.Writer()
+        val fmt = leWriter()
             .u16(FORMAT_TAG).u16(channels).u32(SAMPLE_RATE)
             .u32(if (seconds > 0) (dataSize / seconds).toInt() else 0)
             .u16(0).u16(0)
             .u16(0x10).u16(frameSamples).u32(WemRiff.channelConfig(channels))
             .u32(sampleCount.toInt()).u32(packets.size).u16(preSkip).u8(1).u8(0)
-            .bytes()
-        val seek = WemRiff.Writer().apply { packets.forEach { u16(it.size) } }.bytes()
+            .toByteArray()
+        val seek = leWriter().apply { packets.forEach { u16(it.size) } }.toByteArray()
         val data = ByteArrayOutputStream(dataSize).apply { packets.forEach { write(it) } }.toByteArray()
         return WemRiff.write(listOf("fmt " to fmt, "seek" to seek, "data" to data))
     }
@@ -51,17 +51,17 @@ object OpusWem {
         val preSkip = le16(wem, fmt.second + 0x20)
 
         val ogg = OggPages(serial = 0x4f505553)
-        val head = WemRiff.Writer().apply {
-            "OpusHead".forEach { u8(it.code) }
+        val head = leWriter().apply {
+            tag("OpusHead")
             u8(1); u8(channels); u16(preSkip); u32(SAMPLE_RATE); u16(0); u8(0)
-        }.bytes()
+        }.toByteArray()
         ogg.page(listOf(head), granule = 0, first = true)
-        val tags = WemRiff.Writer().apply {
-            "OpusTags".forEach { u8(it.code) }
+        val tags = leWriter().apply {
+            tag("OpusTags")
             val vendor = "Beatstudio"
-            u32(vendor.length); vendor.forEach { u8(it.code) }
+            u32(vendor.length); tag(vendor)
             u32(0)
-        }.bytes()
+        }.toByteArray()
         ogg.page(listOf(tags), granule = 0)
 
         val end = preSkip + sampleCount
@@ -118,38 +118,11 @@ object OpusWem {
                 while (n >= 255) { lacing.write(255); n -= 255 }
                 lacing.write(n)
             }
-            val segments = lacing.toByteArray()
-            require(segments.size <= 255) { "Too many segments in one Ogg page" }
-            val header = WemRiff.Writer().apply {
-                "OggS".forEach { u8(it.code) }
-                u8(0)
-                u8((if (first) 2 else 0) or (if (last) 4 else 0))
-                u32(granule.toInt()); u32((granule ushr 32).toInt())
-                u32(serial); u32(sequence++); u32(0)
-                u8(segments.size)
-            }.bytes()
-            val page = ByteArrayOutputStream().apply {
-                write(header); write(segments); packets.forEach { write(it) }
-            }.toByteArray()
-            val crc = crc(page)
-            page[22] = crc.toByte(); page[23] = (crc ushr 8).toByte(); page[24] = (crc ushr 16).toByte(); page[25] = (crc ushr 24).toByte()
-            out.write(page)
+            val flags = (if (first) 2 else 0) or (if (last) 4 else 0)
+            val body = ByteArrayOutputStream().apply { packets.forEach { write(it) } }.toByteArray()
+            out.write(OggPage.build(flags, granule, serial, sequence++, lacing.toByteArray(), body))
         }
 
         fun toByteArray(): ByteArray = out.toByteArray()
-
-        private fun crc(data: ByteArray): Int {
-            var c = 0
-            for (b in data) c = (c shl 8) xor TABLE[((c ushr 24) and 0xff) xor (b.toInt() and 0xff)]
-            return c
-        }
-
-        companion object {
-            private val TABLE = IntArray(256) { i ->
-                var r = i shl 24
-                repeat(8) { r = if (r and 0x80000000.toInt() != 0) (r shl 1) xor 0x04c11db7 else r shl 1 }
-                r
-            }
-        }
     }
 }

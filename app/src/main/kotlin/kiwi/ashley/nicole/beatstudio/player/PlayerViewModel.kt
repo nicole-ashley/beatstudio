@@ -10,9 +10,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kiwi.ashley.nicole.beatstudio.core.plainNumber
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withContext
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -70,6 +73,7 @@ import kiwi.ashley.nicole.beatstudio.core.project.ProjectSettings
 import kiwi.ashley.nicole.beatstudio.core.project.ProjectVersion
 import kiwi.ashley.nicole.beatstudio.core.project.VersionKind
 import kiwi.ashley.nicole.beatstudio.export.ExportInput
+import kiwi.ashley.nicole.beatstudio.project.OpenedProject
 import kiwi.ashley.nicole.beatstudio.project.ProjectEntry
 import kiwi.ashley.nicole.beatstudio.project.ProjectStore
 import kotlinx.coroutines.delay
@@ -218,26 +222,60 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** The tempo map: first BPM, offset and tempo changes (null without a BPM). */
     val timing: SongTiming? get() = bpm?.let { SongTiming(it, audioOffsetMs / 1000.0, tempoChanges) }
 
-    /** Opens a chart file; true when it loaded. */
-    fun openChart(uri: Uri): Boolean = guard {
-        closeProject()
-        lastChartUri = uri
-        clearAudio()
-        applyLoaded(loader.loadChart(uri, railMode))
+    /** True while [openOffMain] reads a chart, song folder or project. */
+    var opening by mutableStateOf(false); private set
+
+    /**
+     * Runs [read] (file access) on an IO thread, then [apply] with its result on the main thread,
+     * then [onOpened]. A failure goes to [onError] instead. Ignored while another one runs.
+     */
+    private fun <T> openOffMain(
+        read: () -> T,
+        onOpened: () -> Unit = {},
+        onError: (Exception) -> Unit = { error = it.message ?: it.toString() },
+        apply: (T) -> Unit,
+    ) {
+        if (opening) return
+        opening = true
+        viewModelScope.launch {
+            val done = try {
+                apply(withContext(Dispatchers.IO) { read() })
+                true
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onError(e)
+                false
+            } finally {
+                opening = false
+            }
+            if (done) onOpened()
+        }
     }
 
-    /** Opens a mod song folder and starts converting its audio.bundle; true when the chart loaded. */
-    fun openSongFolder(uri: Uri): Boolean = guard {
-        val song = loader.loadSongFolder(uri)
-        closeProject()
-        clearAudio()
-        applyLoaded(song)
-        song.audioBundle?.let { openAudio(it, name = "audio.bundle") }
+    /** Opens a chart file, then calls [onOpened] if it loaded. */
+    fun openChart(uri: Uri, onOpened: () -> Unit = {}) {
+        val rails = railMode
+        openOffMain({ loader.loadChart(uri, rails) }, onOpened) { chart ->
+            closeProject()
+            lastChartUri = uri
+            clearAudio()
+            applyLoaded(chart)
+        }
+    }
+
+    /** Opens a mod song folder and starts converting its audio.bundle, then calls [onOpened] if the chart loaded. */
+    fun openSongFolder(uri: Uri, onOpened: () -> Unit = {}) {
+        openOffMain({ loader.loadSongFolder(uri) }, onOpened) { song ->
+            closeProject()
+            clearAudio()
+            applyLoaded(song)
+            song.audioBundle?.let { openAudio(it, name = "audio.bundle") }
+        }
     }
 
     /** Reads the BPM (and title, artist) from a song's info.json. Game audio starts on beat 0. */
-    fun openInfo(uri: Uri) = guard {
-        val info = loader.loadInfo(uri)
+    fun openInfo(uri: Uri) = openOffMain({ loader.loadInfo(uri) }) { info ->
         loaded = loaded?.copy(
             title = info.title ?: loaded?.title,
             artist = info.artist ?: loaded?.artist,
@@ -484,7 +522,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun changeRailMode(newMode: RailMode) {
         railMode = newMode
         // Reload a .chart with the new rail reading; the music already picked stays.
-        lastChartUri?.let { uri -> if (loaded?.sourceName?.endsWith(".chart") == true) guard { applyLoaded(loader.loadChart(uri, newMode)) } }
+        lastChartUri?.let { uri ->
+            if (loaded?.sourceName?.endsWith(".chart") == true) openOffMain({ loader.loadChart(uri, newMode) }) { applyLoaded(it) }
+        }
     }
 
     private fun applyLoaded(chart: LoadedChart) {
@@ -506,17 +546,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         error = null
     }
 
-    private fun formatBpm(v: Double) = if (v % 1.0 == 0.0) v.toLong().toString() else v.toString()
-
-    private inline fun guard(block: () -> Unit): Boolean {
-        return try {
-            block()
-            true
-        } catch (e: Exception) {
-            error = e.message ?: e.toString()
-            false
-        }
-    }
+    private fun formatBpm(v: Double) = plainNumber(v)
 
     // --- playback ---
 
@@ -890,10 +920,27 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Checks the chart again (see [issues]) and counts its [stats]. */
     private fun refreshChecks() {
+        checksJob?.cancel()
         val pf = playfield
-        issues = if (pf == null) emptyList() else ChartCheck.check(pf.chart, pf.timing, songDifficulty, deluxe)
-        stats = pf?.let { ChartStats.of(it.chart, it.timing, CheckLimits.of(songDifficulty).densityWindowSeconds) }
+        if (pf == null) {
+            issues = emptyList()
+            stats = null
+            return
+        }
+        val difficulty = songDifficulty
+        val deluxe = deluxe
+        // Checking a whole chart takes a moment: in the background, so the page opens (and edits land) at once.
+        checksJob = viewModelScope.launch {
+            val (found, counted) = withContext(Dispatchers.Default) {
+                ChartCheck.check(pf.chart, pf.timing, difficulty, deluxe) to
+                    ChartStats.of(pf.chart, pf.timing, CheckLimits.of(difficulty).densityWindowSeconds)
+            }
+            issues = found
+            stats = counted
+        }
     }
+
+    private var checksJob: Job? = null
 
     /** Moves to the next issue after the hit line (or the first one) and shows what it is. */
     fun nextIssue() {
@@ -1450,18 +1497,31 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private var savedChart: BeatstarChart? = null
     private val saveLock = Mutex()
 
+    /** Whether the app is on screen: the autosave runs only then (leaving the app saves once). */
+    private val started = MutableStateFlow(false)
+
+    fun setStarted(value: Boolean) {
+        started.value = value
+    }
+
     init {
-        // Autosave: every few seconds, write the project if anything changed.
+        // Autosave: every few seconds while the app is on screen, write the project if anything changed.
         viewModelScope.launch {
-            while (true) {
-                delay(AUTOSAVE_MS)
-                saveProject()
-                // Every few minutes, a version for the history (only if the song changed).
-                if (projectUri != null && System.currentTimeMillis() - lastVersionAt >= AUTO_VERSION_MS) {
-                    lastVersionAt = System.currentTimeMillis()
-                    keepVersion(VersionKind.Auto)
+            started.collectLatest { on ->
+                while (on) {
+                    delay(AUTOSAVE_MS)
+                    autosave()
                 }
             }
+        }
+    }
+
+    private fun autosave() {
+        saveProject()
+        // Every few minutes, a version for the history (only if the song changed).
+        if (projectUri != null && System.currentTimeMillis() - lastVersionAt >= AUTO_VERSION_MS) {
+            lastVersionAt = System.currentTimeMillis()
+            keepVersion(VersionKind.Auto)
         }
     }
 
@@ -1509,9 +1569,15 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
      * Opens a project folder: its chart, tempo and settings, and starts preparing its music.
      * [direct]: the folder was picked by itself, not from the projects folder (keep access to it).
      */
-    fun openProject(uri: Uri, direct: Boolean = false): Boolean = guard {
-        if (direct) projects.keepAccess(uri)
-        val p = projects.open(uri)
+    fun openProject(uri: Uri, direct: Boolean = false, onOpened: () -> Unit = {}) = openOffMain(
+        read = {
+            if (direct) projects.keepAccess(uri)
+            val p = projects.open(uri)
+            OpenedFiles(p, p.artworkUri?.let(projects::displayName), p.musicUri?.let(projects::displayName))
+        },
+        onOpened = onOpened,
+    ) { opened ->
+        val p = opened.project
         closeProject()
         clearAudio()
         lastChartUri = null
@@ -1538,7 +1604,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         projectArtwork = s.artwork?.takeIf { p.artworkUri != null }
         projectArtworkSource = p.artworkUri
         artworkUri = p.artworkUri
-        artworkName = s.artwork?.originalName ?: p.artworkUri?.let(projects::displayName)
+        artworkName = s.artwork?.originalName ?: opened.artworkName
         projectMusic = s.music?.takeIf { p.musicUri != null }
         projectMusicSource = p.musicUri
         pendingEditorState = s.editor
@@ -1550,13 +1616,16 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         // What is on disk counts as saved.
         savedSettings = null
         savedChart = p.chart
-        p.musicUri?.let { openAudio(it, name = s.music?.originalName ?: projects.displayName(it)) }
+        p.musicUri?.let { openAudio(it, name = s.music?.originalName ?: opened.musicName ?: "music") }
         if (s.music != null && p.musicUri == null) message = "The project's music file is missing: pick it again"
         // The start of a working session: keep the project as it was, to come back to it later.
         versions = emptyList()
         lastVersionAt = System.currentTimeMillis()
         keepVersion(VersionKind.Opened)
     }
+
+    /** A project as read from disk, with the names of its files (read off the main thread too). */
+    private class OpenedFiles(val project: OpenedProject, val artworkName: String?, val musicName: String?)
 
     /** Saves the open project now, then forgets it (another chart is opened). */
     private fun closeProject() {
@@ -1591,12 +1660,14 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         val title = loaded?.title?.takeUnless { it == "New chart" }
-        try {
+        openOffMain(
+            read = { projects.create(title).let { it to projects.folderName(it) } },
+            onError = { message = "Could not make the project: ${it.message ?: it}" },
+        ) { (uri, name) ->
             // The song's unique id in the game, kept with the project (the export updates the same song).
             if (songId == null) songId = SongDetails.randomId()
-            val uri = projects.create(title)
             projectUri = uri
-            projectName = projects.folderName(uri)
+            projectName = name
             projectMusic = null
             projectMusicSource = null
             projectArtwork = null
@@ -1605,8 +1676,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             savedChart = null
             saveProject(force = true)
             message = "Project ${projectName ?: ""} made: it now saves by itself"
-        } catch (e: Exception) {
-            message = "Could not make the project: ${e.message ?: e}"
         }
     }
 

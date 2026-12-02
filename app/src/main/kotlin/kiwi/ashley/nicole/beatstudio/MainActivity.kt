@@ -25,6 +25,7 @@ import kiwi.ashley.nicole.beatstudio.online.YouTubeViewModel
 import kiwi.ashley.nicole.beatstudio.player.PlayerViewModel
 import kiwi.ashley.nicole.beatstudio.ui.BeatstudioTheme
 import kiwi.ashley.nicole.beatstudio.ui.AudioDelayScreen
+import kiwi.ashley.nicole.beatstudio.ui.BusyDialog
 import kiwi.ashley.nicole.beatstudio.ui.ColourEditorScreen
 import kiwi.ashley.nicole.beatstudio.ui.EditorSettingsScreen
 import kiwi.ashley.nicole.beatstudio.ui.ExportScreen
@@ -91,8 +92,15 @@ class MainActivity : ComponentActivity() {
                             }
                         }
 
+                        // Reading a chart, song folder or project: a popup, so the page does not move.
+                        if (vm.opening) BusyDialog("Loading")
+
                         // Leaving the app (or the phone locking) writes the open project, editor position included.
-                        LifecycleEventEffect(Lifecycle.Event.ON_STOP) { vm.saveProject(force = true) }
+                        LifecycleEventEffect(Lifecycle.Event.ON_START) { vm.setStarted(true) }
+                        LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+                            vm.setStarted(false)
+                            vm.saveProject(force = true)
+                        }
 
                         // A song folder or a project moves on by itself once its music is ready.
                         LaunchedEffect(page, vm.audioConverting) {

@@ -63,6 +63,24 @@ internal class BinaryReader(val data: ByteArray, var pos: Int = 0, var bigEndian
         val r = pos % n
         if (r != 0) pos += n - r
     }
+
+    /**
+     * Reads an int32 count of records that are each at least [minRecordSize] bytes, and checks
+     * that that many could fit in the bytes left, so a damaged header cannot make us allocate
+     * gigabytes before the reads fail.
+     */
+    fun count(minRecordSize: Int): Int {
+        val n = i32()
+        if (n < 0 || n.toLong() * minRecordSize > data.size - pos) throw BundleFormatException("Bad count $n at ${pos - 4}")
+        return n
+    }
+
+    /** Moves the cursor forward by [n] records of [size] bytes, staying inside the data. */
+    fun skip(n: Int, size: Int = 1) {
+        val bytes = n.toLong() * size
+        if (n < 0 || bytes > data.size - pos) throw BundleFormatException("Bad skip of $bytes bytes at $pos")
+        pos += bytes.toInt()
+    }
 }
 
 /** Public view of [BinaryReader] for other core packages. */
@@ -71,8 +89,5 @@ class BinaryReaderAccess(data: ByteArray, littleEndian: Boolean) {
     fun u8(): Int = r.u8()
     fun i32(): Int = r.i32()
     fun align(n: Int) = r.align(n)
-    fun alignedString(): String {
-        val n = r.i32()
-        return r.bytes(n).decodeToString().also { r.align(4) }
-    }
+    fun alignedString(): String = r.bytes(r.count(1)).decodeToString().also { r.align(4) }
 }

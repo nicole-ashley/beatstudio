@@ -2,7 +2,7 @@ package kiwi.ashley.nicole.beatstudio.core.bundle
 
 import java.io.ByteArrayOutputStream
 
-/** Growable byte writer with switchable byte order, the counterpart of [BinaryReader]. */
+/** Growable byte writer with switchable byte order, the counterpart of [BinaryReader]. Calls chain. */
 internal class BinaryWriter(var bigEndian: Boolean = true) {
     private val out = ByteArrayOutputStream()
 
@@ -10,9 +10,9 @@ internal class BinaryWriter(var bigEndian: Boolean = true) {
 
     fun toByteArray(): ByteArray = out.toByteArray()
 
-    fun u8(v: Int) = out.write(v and 0xff)
+    fun u8(v: Int) = apply { out.write(v and 0xff) }
 
-    fun bytes(b: ByteArray) = out.write(b)
+    fun bytes(b: ByteArray) = apply { out.write(b) }
 
     private fun number(v: Long, count: Int) {
         for (i in 0 until count) {
@@ -21,11 +21,14 @@ internal class BinaryWriter(var bigEndian: Boolean = true) {
         }
     }
 
-    fun u16(v: Int) = number(v.toLong(), 2)
-    fun i32(v: Int) = number(v.toLong(), 4)
-    fun u32(v: Long) = number(v, 4)
-    fun u32(v: Int) = number(v.toLong() and 0xffffffffL, 4)
-    fun i64(v: Long) = number(v, 8)
+    fun u16(v: Int) = apply { number(v.toLong(), 2) }
+    fun i32(v: Int) = apply { number(v.toLong(), 4) }
+    fun u32(v: Long) = apply { number(v, 4) }
+    fun u32(v: Int) = apply { number(v.toLong() and 0xffffffffL, 4) }
+    fun i64(v: Long) = apply { number(v, 8) }
+
+    /** ASCII characters, no terminator (RIFF and Ogg tags). */
+    fun tag(s: String) = apply { s.forEach { out.write(it.code) } }
 
     fun cString(s: String) {
         out.write(s.encodeToByteArray())
