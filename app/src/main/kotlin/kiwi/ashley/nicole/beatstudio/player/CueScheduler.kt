@@ -25,12 +25,20 @@ class CueScheduler(private val clicks: ClickPlayer, private val buzzer: Buzzer?)
     private var scheduledUntil = Double.NaN
     /** What the scheduled cues were made for; a change schedules them again. */
     private var scheduledFor: Any? = null
+    /** The tag of each note vibration scheduled ahead, by its song time in ms (see [cancelNoteVibration]). */
+    private val noteVibrations = HashMap<Long, Any>()
 
     /** Drops the cues scheduled ahead; the next [update] schedules again from then. */
     fun reset() {
         clicks.cancelScheduled()
         buzzer?.cancelScheduled()
+        noteVibrations.clear()
         scheduledUntil = Double.NaN
+    }
+
+    /** Drops the vibration of the note at song time [t], if it is scheduled and not felt yet. */
+    fun cancelNoteVibration(t: Double) {
+        noteVibrations.remove(msOf(t))?.let { buzzer?.cancel(it) }
     }
 
     /**
@@ -68,11 +76,20 @@ class CueScheduler(private val clicks: ClickPlayer, private val buzzer: Buzzer?)
             }
         }
         if (options.noteSound) for (t in cues.noteTimesIn(from, horizon)) clicks.schedule(at(t), ClickPlayer.Sound.Hit)
-        if (options.noteVibration && buzzer != null) for (t in cues.noteTimesIn(from, horizon)) buzzer.schedule(heard(t), Buzzer.Kind.Note)
+        if (options.noteVibration && buzzer != null) {
+            noteVibrations.keys.removeAll { it < (now - 1.0) * 1000 }
+            for (t in cues.noteTimesIn(from, horizon)) {
+                val tag = Any()
+                noteVibrations[msOf(t)] = tag
+                buzzer.schedule(heard(t), Buzzer.Kind.Note, tag)
+            }
+        }
         scheduledUntil = horizon
     }
 
     private companion object {
+        fun msOf(t: Double) = Math.round(t * 1000)
+
         /** Cues are scheduled this far ahead (song seconds at normal speed); more than any audio delay. */
         const val LOOKAHEAD = 0.6
     }

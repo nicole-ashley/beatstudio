@@ -144,7 +144,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     var hitSounds by mutableStateOf(false)
     /** The metronome vibrates on each beat, stronger on the first of a bar (see [Buzzer]). */
     var vibrateMetronome by mutableStateOf(prefs.getBoolean(PREF_VIBRATE_METRONOME, false)); private set
-    /** A short vibration as each note reaches the hit line: when its lane flashes, or when it is due in Test. */
+    /**
+     * A short vibration as each note reaches the hit line: when its lane flashes, or when it is due
+     * in Test. In Test each hit also vibrates, and a Perfect+ hit drops its note's own vibration.
+     */
     var vibrateNotes by mutableStateOf(prefs.getBoolean(PREF_VIBRATE_NOTES, true)); private set
     /** Moving the paused track or the scrub bar plays the music under it (see [ScrubPlayer]). */
     var scrubSound by mutableStateOf(prefs.getBoolean(PREF_SCRUB_SOUND, true)); private set
@@ -933,16 +936,26 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         scheduler.update(cueFinder, isPlaying, now, exact, rate, options)
     }
 
-    /** Sounds that cannot be scheduled ahead: hits judged in Test. */
+    /** Cues that cannot be scheduled ahead: hits judged in Test. */
     private fun playCues(from: Double, to: Double) {
-        val c = clicks ?: return
-        if (!hitSounds || isLiveRecording) return // recording clicks on each touch instead
-        if (mode == PlayMode.Test) {
-            // In play mode, sound only the notes the player actually hit.
-            val events = session?.events ?: return
-            val fresh = events.subList(lastEventCount.coerceAtMost(events.size), events.size)
-            if (fresh.any { it.judgement != Judgement.Miss }) c.play(ClickPlayer.Sound.Hit)
-            lastEventCount = events.size
+        if (mode != PlayMode.Test) return
+        val s = session ?: return
+        val events = s.events
+        val fresh = events.subList(lastEventCount.coerceAtMost(events.size), events.size)
+        lastEventCount = events.size
+        // In play mode, sound and feel only the notes the player actually hit.
+        val hits = fresh.filter { it.judgement != Judgement.Miss }
+        if (hits.isEmpty()) return
+        if (hitSounds) clicks?.play(ClickPlayer.Sound.Hit)
+        if (vibrateNotes) {
+            // As in the game: each hit vibrates, and the note's own vibration (when it is due) is
+            // dropped after a Perfect+ hit, so feeling two vibrations means the timing was off.
+            buzzer?.now(Buzzer.Kind.Note)
+            for (h in hits) {
+                if (h.judgement == Judgement.PerfectPlus && !h.end) {
+                    cueScheduler?.cancelNoteVibration(s.timing.secondsAt(s.note(h.noteIndex).startBeat))
+                }
+            }
         }
     }
 

@@ -28,25 +28,32 @@ class Buzzer(context: Context) {
 
     private val thread = HandlerThread("buzzer").apply { start() }
     private val handler = Handler(thread.looper)
-    /** Token of the scheduled vibrations, so they can be dropped together. */
-    private val token = Any()
 
     /**
      * Vibrates so that it is felt at [atNanos] ([System.nanoTime]). Times already past are dropped.
      * Rescheduling after [cancelScheduled] starts from the current time, so nothing is doubled.
+     * [tag] lets [cancel] drop this one vibration.
      */
-    fun schedule(atNanos: Long, kind: Kind) {
+    fun schedule(atNanos: Long, kind: Kind, tag: Any = UNTAGGED) {
         val v = vibrator ?: return
         val effect = effects[kind] ?: return
         val now = System.nanoTime()
         if (atNanos < now - LATE_NANOS) return
         val uptime = SystemClock.uptimeMillis() + (atNanos - now) / 1_000_000L
-        handler.postAtTime({ v.vibrate(effect) }, token, uptime)
+        handler.postAtTime({ v.vibrate(effect) }, tag, uptime)
+    }
+
+    /** Vibrates now. */
+    fun now(kind: Kind) = schedule(System.nanoTime(), kind)
+
+    /** Drops the vibration scheduled with [tag], if it has not been felt yet. */
+    fun cancel(tag: Any) {
+        handler.removeCallbacksAndMessages(tag)
     }
 
     /** Drops the vibrations scheduled ahead (on pause, seek, or a change of what to play). */
     fun cancelScheduled() {
-        handler.removeCallbacksAndMessages(token)
+        handler.removeCallbacksAndMessages(null)
     }
 
     fun release() {
@@ -57,6 +64,9 @@ class Buzzer(context: Context) {
     private companion object {
         /** A vibration up to this late still plays (the frame that scheduled it ran a little behind). */
         const val LATE_NANOS = 15_000_000L
+
+        /** The tag of vibrations scheduled without one. */
+        val UNTAGGED = Any()
 
         fun effect(v: Vibrator, kind: Kind): VibrationEffect {
             // The lightest effect the phone has: a crisp "tick" primitive, scaled down.

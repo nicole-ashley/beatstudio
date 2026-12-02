@@ -263,6 +263,11 @@ Choose **Test** to try the chart as in the game: touches are judged (Perfect+, P
 and the combo, accuracy and counts show at the top right. Judging starts again when you seek or
 restart, and when you come back to Test after editing.
 
+With note **Vibration** on (editor settings), each hit vibrates, as in the game, and so does each
+note when it is due, unless it was already hit Perfect+. Two vibrations close together mean the tap
+was off: early when the tap came first, late when the note did. A late tap still within Perfect+
+(45 ms) also gives two, but they feel like one.
+
 **Tap timing** finds passages where the notes are likely off the music, assuming your taps are
 mostly on time (`TapTimings` in `core`). Every press in Test is kept, over all runs until another
 song is opened or a delay setting changes. Your offset over the whole song (left over from the
