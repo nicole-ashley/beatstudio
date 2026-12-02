@@ -70,6 +70,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.runtime.DisposableEffect
@@ -177,7 +179,9 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
 
     // The track fills the screen; the header and the controls float over it on see-through panels.
     Box(Modifier.fillMaxSize().background(Palette.background)) {
-        PlayfieldCanvas(
+        // Per-frame reads (song time, frame counter) stay inside these Scoped blocks, so each frame
+        // redraws only them and not the whole page.
+        Scoped { PlayfieldCanvas(
             playfield = playfield,
             // Judgements (and Miss) only in play mode.
             session = if (vm.mode == PlayMode.Test) vm.session else null,
@@ -185,12 +189,15 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
             frame = vm.frame,
             acceptInput = vm.mode == PlayMode.Test && vm.isPlaying,
             now = vm::now,
-            modifier = Modifier.fillMaxSize(),
+            // Its own layer: redrawing the track every frame must not redraw the rest of the page.
+            modifier = Modifier.fillMaxSize().graphicsLayer(),
             composeInput = if (live) composeInput else null,
-            grid = if (recording || editing) vm.snap else null,
+            // In Edit the grid, stage lines and passed notes stay while playing, so nothing jumps.
+            grid = if (recording || editMode) vm.snap else null,
             barStart = vm.barStartBeat,
             pressedLanes = if (live) vm.pressedLanes else emptySet(),
-            showPassed = recording,
+            showPassed = recording || editMode,
+            showMarkers = editMode,
             allowDiagonals = vm.deluxe,
             waveform = if (editMode) vm.waveform else null,
             previewNotes = if (live) vm.previewNotes() else emptyList(),
@@ -205,7 +212,7 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
             bottomInset = bottomInset,
             // Test and Record: the hit line sits low, just above the controls, as in the game.
             hitLine = if (editMode) HIT_LINE else PLAY_HIT_LINE,
-        )
+        ) }
         Column(Modifier.fillMaxSize()) {
             // Header (and settings when open). Only the header row's height counts for the track,
             // so opening the settings does not move the hit line.
@@ -217,10 +224,12 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
                     Column(Modifier.weight(1f)) {
                         Text(vm.loaded?.title ?: vm.loaded?.sourceName ?: "", style = MaterialTheme.typography.titleSmall, maxLines = 1)
-                        Text(
-                            "Stage ${playfield.stageAt(vm.songSeconds) + 1} of ${playfield.chart.sections.size.coerceAtLeast(1)}  ·  ${formatTime(vm.songSeconds)} / ${formatTime(vm.lengthSeconds)}",
-                            style = MaterialTheme.typography.bodySmall,
-                        )
+                        Scoped {
+                            Text(
+                                "Stage ${playfield.stageAt(vm.songSeconds) + 1} of ${playfield.chart.sections.size.coerceAtLeast(1)}  ·  ${formatTime(vm.songSeconds)} / ${formatTime(vm.lengthSeconds)}",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
                     }
                     Box {
                         TextButton(onClick = { showExportMenu = true }) { Text("Export") }
@@ -280,7 +289,7 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
                         TextButton(onClick = vm::applyMeasuredLateness) { Text("Correct") }
                     }
                 }
-                if (vm.mode == PlayMode.Test) vm.session?.let { s ->
+                if (vm.mode == PlayMode.Test) vm.session?.let { s -> Scoped {
                     if (vm.frame >= 0) {
                         Column(
                             Modifier.align(Alignment.TopEnd).padding(8.dp).background(PANEL, RoundedCornerShape(8.dp))
@@ -294,7 +303,7 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
                             Text("Combo ${s.combo}  ·  max ${s.maxCombo}", style = MaterialTheme.typography.bodySmall)
                         }
                     }
-                }
+                } }
             }
 
             // Hint, the mode's controls, then the scrub bar and transport at the bottom. Edit has the
@@ -374,8 +383,13 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
                             )
                         }
                         if (editMode) {
-                            Column(Modifier.fillMaxWidth().height(EDITOR_CONTROLS_HEIGHT).padding(horizontal = 6.dp, vertical = 2.dp)) {
-                                EditorControls(vm, enabled = editing)
+                            // While playing, the controls stay as they are, dimmed and untouchable, so the panel does not change.
+                            Column(
+                                Modifier.fillMaxWidth().height(EDITOR_CONTROLS_HEIGHT).padding(horizontal = 6.dp, vertical = 2.dp)
+                                    .alpha(if (editing) 1f else 0.4f)
+                                    .then(if (editing) Modifier else Modifier.blockTouches()),
+                            ) {
+                                EditorControls(vm)
                             }
                         }
                     } else {
@@ -384,16 +398,19 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
                 }
                 Box(Modifier.padding(horizontal = 12.dp)) {
                     val range = vm.lengthSeconds.toFloat().coerceAtLeast(1f)
-                    vm.waveform?.let { WaveformBackdrop(it, range.toDouble(), Modifier.matchParentSize()) }
+                    vm.waveform?.let { WaveformBackdrop(it, range.toDouble(), Modifier.matchParentSize().graphicsLayer()) }
                     // The chart's density over the waveform, coloured against the difficulty's limit.
                     vm.stats?.takeIf { vm.editVersion >= 0 }?.let {
-                        DensityBackdrop(it, range.toDouble(), CheckLimits.of(vm.songDifficulty).maxNotesPerSecond, Modifier.matchParentSize())
+                        DensityBackdrop(it, range.toDouble(), CheckLimits.of(vm.songDifficulty).maxNotesPerSecond, Modifier.matchParentSize().graphicsLayer())
                     }
-                    Slider(
-                        value = vm.songSeconds.toFloat().coerceIn(0f, range),
-                        onValueChange = { vm.scrubTo(it.toDouble()) },
-                        valueRange = 0f..range,
-                    )
+                    Scoped {
+                        Slider(
+                            value = vm.songSeconds.toFloat().coerceIn(0f, range),
+                            onValueChange = { vm.scrubTo(it.toDouble()) },
+                            onValueChangeFinished = vm::endScrub,
+                            valueRange = 0f..range,
+                        )
+                    }
                 }
                 Row(
                     Modifier.fillMaxWidth().height(TRANSPORT_ROW_HEIGHT).padding(horizontal = 8.dp),
@@ -434,7 +451,7 @@ private fun TestResults(vm: PlayerViewModel) {
     val c = s.counts
     // One row as tall as Record's info row, so Test and Record panels match.
     Row(Modifier.fillMaxWidth().height(INFO_ROW_HEIGHT).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        for ((label, j) in listOf("P+" to Judgement.PerfectPlus, "Perfect" to Judgement.Perfect, "Great" to Judgement.Great, "Miss" to Judgement.Miss)) {
+        for ((label, j) in listOf("P+" to Judgement.PerfectPlus, "Perfect" to Judgement.Perfect, "Early/Late" to Judgement.Great, "Miss" to Judgement.Miss)) {
             Box(
                 Modifier.weight(1f).height(38.dp).padding(2.dp).background(Palette.surface, RoundedCornerShape(8.dp)),
                 contentAlignment = Alignment.Center,
@@ -530,17 +547,17 @@ private fun RowScope.Segment(text: String, selected: Boolean = false, enabled: B
  * width; nothing scrolls sideways.
  */
 @Composable
-private fun EditorControls(vm: PlayerViewModel, enabled: Boolean) {
+private fun EditorControls(vm: PlayerViewModel) {
     val editor = vm.editor ?: return
     // Reading editVersion refreshes these controls after every editor change.
     val version = vm.editVersion
     Row(Modifier.fillMaxWidth()) {
         for (tool in EditTool.entries) {
             if (tool == EditTool.Rail && !vm.deluxe) continue // rails are Deluxe only
-            Segment(tool.name, selected = vm.editTool == tool, enabled = enabled) { vm.selectTool(tool) }
+            Segment(tool.name, selected = vm.editTool == tool) { vm.selectTool(tool) }
         }
     }
-    if (!enabled || version < 0) return
+    if (version < 0) return
     val chart = vm.playfield?.chart ?: return
     val railPoints = editor.railPoints
     val marker = editor.selectedMarker
@@ -814,10 +831,19 @@ private fun EditorSettings(vm: PlayerViewModel) {
             )
             TextButton(onClick = { vm.changeTapLatency(vm.tapLatencyMs + 10) }) { Text("+10") }
         }
-        Text("Sounds", style = MaterialTheme.typography.labelLarge)
+        // Each cue can be heard, felt, both, or neither.
+        Text("Metronome", style = MaterialTheme.typography.labelLarge)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            FilterChip(selected = vm.metronome, onClick = { vm.metronome = !vm.metronome }, label = { Text("Metronome") })
-            FilterChip(selected = vm.hitSounds, onClick = { vm.hitSounds = !vm.hitSounds }, label = { Text("Hit sounds") })
+            FilterChip(selected = vm.metronome, onClick = { vm.metronome = !vm.metronome }, label = { Text("Sound") })
+            FilterChip(selected = vm.vibrateMetronome, onClick = { vm.changeVibrateMetronome(!vm.vibrateMetronome) }, label = { Text("Vibration") })
+        }
+        Text("Notes", style = MaterialTheme.typography.labelLarge)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FilterChip(selected = vm.hitSounds, onClick = { vm.hitSounds = !vm.hitSounds }, label = { Text("Sound") })
+            FilterChip(selected = vm.vibrateNotes, onClick = { vm.changeVibrateNotes(!vm.vibrateNotes) }, label = { Text("Vibration") })
+        }
+        Text("Scrubbing", style = MaterialTheme.typography.labelLarge)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             FilterChip(selected = vm.scrubSound, onClick = { vm.changeScrubSound(!vm.scrubSound) }, label = { Text("Scrub sound") })
         }
         Text("Scroll time: ${"%.1f".format(vm.scrollScale)} s at speed 1.0", style = MaterialTheme.typography.labelLarge)
@@ -1021,3 +1047,7 @@ internal fun CoverPreview(uri: android.net.Uri, modifier: Modifier) {
         Box(shaped)
     }
 }
+
+/** Its own recomposition scope: state read inside [content] recomposes only [content]. */
+@Composable
+private fun Scoped(content: @Composable () -> Unit) = content()

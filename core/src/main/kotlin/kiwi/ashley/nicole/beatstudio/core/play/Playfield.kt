@@ -33,6 +33,9 @@ class Playfield(
         }
     }
 
+    /** Song times where the scroll speed changes: between them (and the current time), [positionOf] is linear. */
+    val speedChangeSeconds: List<Double> = speedSteps.drop(1).map { it.first }
+
     private fun stepIndexAt(seconds: Double): Int {
         var lo = 0
         var hi = speedSteps.size - 1

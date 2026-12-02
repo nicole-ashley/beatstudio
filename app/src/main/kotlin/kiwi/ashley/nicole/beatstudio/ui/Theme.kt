@@ -73,6 +73,8 @@ object Palette {
     val perfectBand = Color(0x5566D9FF)
     val perfectGlow = Color(0xFF66D9FF)
     val perfectPlus = Color(0xFFFFE066)
+    /** The glow of a Perfect+ hit or held note: purple-magenta, as in the game. */
+    val perfectPlusGlow = Color(0xFFC94DFF)
     val perfect = Color(0xFF5CE1FF)
     val great = Color(0xFFFFB347)
     val miss = Color(0xFFFF4D6D)

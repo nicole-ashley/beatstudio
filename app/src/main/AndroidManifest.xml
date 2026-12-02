@@ -3,6 +3,7 @@
 
     <!-- "Search YouTube" searches and downloads a song's audio and thumbnail. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.VIBRATE" />
 
     <!-- "Export & play" lists launchable apps to find the modded Beatstar or Beatclone (Android 11+ package visibility). -->
     <queries>

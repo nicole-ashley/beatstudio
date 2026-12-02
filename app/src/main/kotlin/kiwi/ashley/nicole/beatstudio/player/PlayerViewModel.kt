@@ -122,7 +122,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     var audioOffsetMs by mutableIntStateOf(0)
     var scrollScale by mutableDoubleStateOf(2.4)
     var rate by mutableDoubleStateOf(1.0); private set
-    var metronome by mutableStateOf(true)
+    /** The metronome clicks (see [vibrateMetronome] for its vibration; both can be on). */
+    var metronome by mutableStateOf(false)
     private val prefs = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
     /**
      * How long the music takes to come out of the speaker after the player reports it, in ms
@@ -136,7 +137,12 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
      * to come out of the speaker on the beat; this is for phones that report their delay wrongly.
      */
     var clickLeadMs by mutableIntStateOf(prefs.getInt(PREF_CLICK_LEAD, 0)); private set
+    /** Notes play a hit sound (see [vibrateNotes] for their vibration; both can be on). */
     var hitSounds by mutableStateOf(false)
+    /** The metronome vibrates on each beat, stronger on the first of a bar (see [Buzzer]). */
+    var vibrateMetronome by mutableStateOf(prefs.getBoolean(PREF_VIBRATE_METRONOME, false)); private set
+    /** A short vibration as each note reaches the hit line: when its lane flashes, or when it is due in Test. */
+    var vibrateNotes by mutableStateOf(prefs.getBoolean(PREF_VIBRATE_NOTES, true)); private set
     /** Moving the paused track or the scrub bar plays the music under it (see [ScrubPlayer]). */
     var scrubSound by mutableStateOf(prefs.getBoolean(PREF_SCRUB_SOUND, true)); private set
     private var scrubber: ScrubPlayer? = null
@@ -185,6 +191,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     private var player: ExoPlayer? = null
     private var clicks: ClickPlayer? = null
+    private var buzzer: Buzzer? = null
     private var cues: Cues? = null
     private var lastFrameSeconds = 0.0
     private var lastEventCount = 0
@@ -436,6 +443,29 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         scrubber = audio?.let(::ScrubPlayer)
     }
 
+    /** The metronome is heard or felt. */
+    val metronomeOn: Boolean get() = metronome || vibrateMetronome
+
+    /** One switch for the whole metronome (the tempo page): off turns both off, on turns the click on. */
+    fun toggleMetronome() {
+        if (metronomeOn) {
+            metronome = false
+            changeVibrateMetronome(false)
+        } else {
+            metronome = true
+        }
+    }
+
+    fun changeVibrateMetronome(value: Boolean) {
+        vibrateMetronome = value
+        prefs.edit().putBoolean(PREF_VIBRATE_METRONOME, value).apply()
+    }
+
+    fun changeVibrateNotes(value: Boolean) {
+        vibrateNotes = value
+        prefs.edit().putBoolean(PREF_VIBRATE_NOTES, value).apply()
+    }
+
     fun changeScrubSound(value: Boolean) {
         scrubSound = value
         if (!value) scrubber?.stop()
@@ -499,6 +529,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         session = newSession(chart, timing)
         cues = Cues(chart, timing)
         if (clicks == null) clicks = ClickPlayer()
+        if (buzzer == null) buzzer = Buzzer(getApplication())
         metronome = audioUri == null
         lastEventCount = 0
         val uri = audioUri
@@ -663,14 +694,30 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
      * there (the audio player itself seeks only when it plays).
      */
     fun scrubTo(seconds: Double) {
-        if (isPlaying || playfield == null) {
+        if (playfield == null) {
             seekTo(seconds)
             return
+        }
+        // Dragging the scrub bar while playing pauses until the finger lifts: seeking the player on
+        // every move made it stutter, and left it lagging behind for a while.
+        if (isPlaying) {
+            resumeAfterScrub = true
+            pause()
         }
         val t = seconds.coerceAtLeast(0.0)
         movePaused(t)
         if (scrubSound) scrubber?.snippet(t)
     }
+
+    /** The finger left the scrub bar: play on if it was playing when the drag began. */
+    fun endScrub() {
+        if (resumeAfterScrub) {
+            resumeAfterScrub = false
+            play()
+        }
+    }
+
+    private var resumeAfterScrub = false
 
     /** Moves the paused track to [t] without seeking the audio player. */
     private fun movePaused(t: Double) {
@@ -782,19 +829,22 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** Drops the clicks scheduled ahead, e.g. after a tempo change; the next frame schedules again. */
     private fun resetCueSchedule() {
         clicks?.cancelScheduled()
+        buzzer?.cancelScheduled()
         scheduledUntil = Double.NaN
     }
 
     /**
      * Schedules the metronome (and, outside Test, note hit sounds) for the next [CUE_LOOKAHEAD]
      * seconds, each at the exact time it must be heard: the click player places it in its output
-     * so that the phone's audio delay does not make it late.
+     * so that the phone's audio delay does not make it late. Vibrations (the metronome's,
+     * notes in every mode) are scheduled the same way, for when the beat is heard.
      */
     private fun scheduleCues(now: Double) {
         val c = clicks ?: return
         val cueFinder = cues ?: return
         val notes = hitSounds && !isLiveRecording && mode != PlayMode.Test
-        val key = listOf(isPlaying, metronome, notes, cueFinder, rate, clickLeadMs, barStartBeat)
+        val buzz = buzzer
+        val key = listOf(isPlaying, metronome, notes, cueFinder, rate, clickLeadMs, barStartBeat, vibrateMetronome, vibrateNotes)
         if (!isPlaying) {
             if (!scheduledUntil.isNaN()) resetCueSchedule()
             scheduledFor = key
@@ -813,13 +863,16 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val monoNow = System.nanoTime()
         val exact = player?.let { it.currentPosition / 1000.0 - musicDelayMs / 1000.0 } ?: now
         val lead = clickLeadMs * 1_000_000L
-        fun at(t: Double) = monoNow + ((t - exact) / rate * 1e9).toLong() - lead
-        if (metronome) {
+        fun heard(t: Double) = monoNow + ((t - exact) / rate * 1e9).toLong()
+        fun at(t: Double) = heard(t) - lead
+        if (metronome || vibrateMetronome) {
             for ((t, bar) in cueFinder.beatTimesIn(from, horizon, barStart = barStartBeat)) {
-                c.schedule(at(t), if (bar) ClickPlayer.Sound.Accent else ClickPlayer.Sound.Tick)
+                if (metronome) c.schedule(at(t), if (bar) ClickPlayer.Sound.Accent else ClickPlayer.Sound.Tick)
+                if (vibrateMetronome) buzz?.schedule(heard(t), if (bar) Buzzer.Kind.Accent else Buzzer.Kind.Beat)
             }
         }
         if (notes) for (t in cueFinder.noteTimesIn(from, horizon)) c.schedule(at(t), ClickPlayer.Sound.Hit)
+        if (vibrateNotes && buzz != null) for (t in cueFinder.noteTimesIn(from, horizon)) buzz.schedule(heard(t), Buzzer.Kind.Note)
         scheduledUntil = horizon
     }
 
@@ -1830,6 +1883,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         // A new key: the old setting compensated a delay that the click player now handles itself.
         private const val PREF_CLICK_LEAD = "clickTrimMs"
         private const val PREF_SCRUB_SOUND = "scrubSound"
+        private const val PREF_VIBRATE_METRONOME = "vibrateMetronome"
+        private const val PREF_VIBRATE_NOTES = "vibrateNotes"
         /** Seconds from where the music last started within which [back] goes to the song's start. */
         private const val BACK_TO_SONG_START = 0.5
         /** Clicks are scheduled this far ahead (song seconds at normal speed); more than any audio delay. */
@@ -1844,6 +1899,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         scrubber = null
         clicks?.release()
         clicks = null
+        buzzer?.release()
+        buzzer = null
         player?.release()
         player = null
     }

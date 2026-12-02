@@ -1,5 +1,6 @@
 package kiwi.ashley.nicole.beatstudio.ui
 
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -115,10 +116,11 @@ fun TempoScreen(
             Box(Modifier.fillMaxWidth().height(56.dp)) {
                 val range = vm.lengthSeconds.toFloat().coerceAtLeast(1f)
                 val changeSeconds = (1 until timing.segments.size).map { timing.segmentStartSeconds(it) }
-                vm.waveform?.let { WaveformBackdrop(it, range.toDouble(), Modifier.matchParentSize(), markers = changeSeconds) }
+                vm.waveform?.let { WaveformBackdrop(it, range.toDouble(), Modifier.matchParentSize().graphicsLayer(), markers = changeSeconds) }
                 Slider(
                     value = vm.songSeconds.toFloat().coerceIn(0f, range),
                     onValueChange = { vm.scrubTo(it.toDouble()) },
+                    onValueChangeFinished = vm::endScrub,
                     valueRange = 0f..range,
                     modifier = Modifier.align(Alignment.Center),
                 )
@@ -130,7 +132,7 @@ fun TempoScreen(
                     Icon(if (vm.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (vm.isPlaying) "Pause" else "Play")
                 }
                 Text(beatLabel(timing, vm.songSeconds, vm.barStartBeat), style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                FilterChip(selected = vm.metronome, onClick = { vm.metronome = !vm.metronome }, label = { Text("Metronome") })
+                FilterChip(selected = vm.metronomeOn, onClick = vm::toggleMetronome, label = { Text("Metronome") })
             }
             vm.message?.let { Text(it, color = Palette.accent, style = MaterialTheme.typography.bodyMedium) }
         }
