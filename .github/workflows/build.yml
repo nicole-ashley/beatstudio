@@ -83,12 +83,22 @@ jobs:
             python3 tools/ci/pr_keystore.py "$PR_NUMBER" "$store" "$password"
             alias=pr key_password="$password"
           else
-            if [[ -z "$RELEASE_KEYSTORE_BASE64" ]]; then
-              echo "::error::The RELEASE_KEYSTORE_* secrets are not set."
+            if [[ -z "$RELEASE_KEYSTORE_BASE64" || -z "$RELEASE_KEYSTORE_PASSWORD" ]]; then
+              echo "::error::RELEASE_KEYSTORE_BASE64 and RELEASE_KEYSTORE_PASSWORD must be set."
               exit 1
             fi
             base64 -d <<< "$RELEASE_KEYSTORE_BASE64" > "$store"
-            password="$RELEASE_KEYSTORE_PASSWORD" alias="$RELEASE_KEY_ALIAS" key_password="${RELEASE_KEY_PASSWORD:-$RELEASE_KEYSTORE_PASSWORD}"
+            password="$RELEASE_KEYSTORE_PASSWORD" key_password="${RELEASE_KEY_PASSWORD:-$RELEASE_KEYSTORE_PASSWORD}"
+            # Without RELEASE_KEY_ALIAS, use the keystore's only key.
+            alias="$RELEASE_KEY_ALIAS"
+            if [[ -z "$alias" ]]; then
+              aliases=$(keytool -list -keystore "$store" -storepass "$password" | grep PrivateKeyEntry | cut -d, -f1)
+              if [[ $(wc -l <<< "$aliases") -ne 1 || -z "$aliases" ]]; then
+                echo "::error::Set RELEASE_KEY_ALIAS: the keystore has no key or several keys."
+                exit 1
+              fi
+              alias="$aliases"
+            fi
           fi
           {
             echo "ORG_GRADLE_PROJECT_beatstudioStoreFile=$store"
