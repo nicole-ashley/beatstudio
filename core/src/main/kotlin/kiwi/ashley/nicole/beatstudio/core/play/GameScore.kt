@@ -62,10 +62,14 @@ class GameScore(
         return m
     }
 
+    /** A whole note judged at once: a tap, or a hold or rail missed at its start (two notes with an end swipe). */
     fun judged(note: Note, judgement: Judgement) {
         val notes = if (note !is Note.Tap && note.swipe != null) 2 else 1
         repeat(notes) { addNote(judgement) }
     }
+
+    /** One part of a hold or rail judged: its press, or its end swipe. */
+    fun judgedPart(judgement: Judgement) = addNote(judgement)
 
     /**
      * A beat line of a hold or rail passed while it is held (not multiplied): [share] is 1 if

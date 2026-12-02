@@ -48,19 +48,20 @@ class PlaySessionTest {
     }
 
     @Test
-    fun `holds must be held to the end`() {
+    fun `holds stay on the track while held, and leave when let go`() {
         val hold = Note.Hold(NotePoint(1.0, 2), NotePoint(3.0, 2))
         val ok = PlaySession(chart(hold), timing)
         ok.pointerDown(1, 2.0, 1.0)
         ok.update(2.0)
         assertEquals(0, ok.judgedCount)
         ok.update(3.0)
-        assertEquals(Judgement.PerfectPlus, last(ok))
+        assertEquals(1, ok.judgedCount)
 
         val early = PlaySession(chart(hold), timing)
         early.pointerDown(1, 2.0, 1.0)
         early.pointerUp(1, 2.0)
-        assertEquals(Judgement.Miss, last(early))
+        assertEquals(1, early.judgedCount)
+        assertEquals(0, early.counts[Judgement.Miss])
     }
 
     @Test
@@ -73,17 +74,38 @@ class PlaySessionTest {
     }
 
     @Test
-    fun `hold swipes are judged at the end`() {
+    fun `holds are judged as they are pressed, and their end swipes at the end`() {
         val s = PlaySession(chart(Note.Hold(NotePoint(1.0, 1), NotePoint(2.0, 1), swipe = Swipe.Down)), timing)
         s.pointerDown(1, 1.0, 1.0)
+        assertEquals(Judgement.PerfectPlus, last(s))
         s.update(2.0)
         assertEquals(0, s.judgedCount)
         s.swipe(1, Swipe.Down, 2.05)
         assertEquals(Judgement.Perfect, last(s))
+        assertEquals(1, s.judgedCount)
+        assertEquals(2, s.events.size)
     }
 
     @Test
-    fun `rails only break when the finger is lifted`() {
+    fun `letting go of a hold early misses only its end swipe`() {
+        val s = PlaySession(chart(Note.Hold(NotePoint(1.0, 1), NotePoint(3.0, 1), swipe = Swipe.Down)), timing)
+        s.pointerDown(1, 1.0, 1.0)
+        s.pointerUp(1, 2.0)
+        assertEquals(listOf(Judgement.PerfectPlus, Judgement.Miss), s.events.map { it.judgement })
+        assertEquals(1, s.judgedCount)
+    }
+
+    @Test
+    fun `holds end quietly`() {
+        val s = PlaySession(chart(Note.Hold(NotePoint(1.0, 1), NotePoint(2.0, 1))), timing)
+        s.pointerDown(1, 1.0, 1.0)
+        s.update(2.0)
+        assertEquals(1, s.judgedCount)
+        assertEquals(1, s.events.size) // only the press
+    }
+
+    @Test
+    fun `drifting off a rail does not break it`() {
         val rail = Note.Rail(listOf(NotePoint(1.0, 1), NotePoint(2.0, 3), NotePoint(3.0, 3)))
         val followed = PlaySession(chart(rail), timing)
         followed.pointerDown(1, 1.0, 1.0)
@@ -100,10 +122,13 @@ class PlaySessionTest {
         drifted.update(3.0)
         assertEquals(Judgement.PerfectPlus, last(drifted))
 
+        // Letting go early is not a miss: the rail just stops scoring and leaves.
         val lifted = PlaySession(chart(rail), timing)
         lifted.pointerDown(1, 1.0, 1.0)
         lifted.pointerUp(1, 2.0)
-        assertEquals(Judgement.Miss, last(lifted))
+        assertEquals(1, lifted.judgedCount)
+        assertEquals(listOf(Judgement.PerfectPlus), lifted.events.map { it.judgement })
+        assertEquals(1, lifted.combo)
     }
 
     /** One stage on Normal and a raw max of 48,000: one raw point shows as one point. */
@@ -113,17 +138,17 @@ class PlaySessionTest {
     fun `holds score beat lines for the time the finger was on them`() {
         val score = plainScore()
         val s = PlaySession(chart(Note.Hold(NotePoint(1.0, 1), NotePoint(4.0, 1))), timing, score = score)
-        s.pointerDown(1, 1.0, 1.0)
+        s.pointerDown(1, 1.0, 1.0) // the press scores at once
         s.update(1.9)
-        assertEquals(0L, score.shown)
+        assertEquals(250L, score.shown)
         s.update(2.0) // beat line 2: on the hold all along
-        assertEquals(50L, score.shown)
+        assertEquals(250L + 50, score.shown)
         s.pointerMove(1, 3.0, 2.5) // on until now, then off
         s.update(3.0) // beat line 3: half on, half off (0.5 + 0.5 × 0.4 of 50)
-        assertEquals(85L, score.shown)
+        assertEquals(250L + 85, score.shown)
         s.update(4.0) // beat line 4: off all along, then the hold completes
-        assertEquals(Judgement.PerfectPlus, last(s))
-        assertEquals(85L + 20 + 250, score.shown)
+        assertEquals(1, s.judgedCount)
+        assertEquals(250L + 85 + 20, score.shown)
     }
 
     @Test
@@ -133,8 +158,8 @@ class PlaySessionTest {
         s.pointerDown(1, 1.0, 1.0)
         s.update(2.0)
         s.pointerUp(1, 2.5)
-        assertEquals(Judgement.Miss, last(s))
-        assertEquals(50L, score.shown)
+        assertEquals(Judgement.PerfectPlus, last(s))
+        assertEquals(250L + 50, score.shown)
     }
 
     @Test
@@ -150,7 +175,7 @@ class PlaySessionTest {
             t += 0.05
             s.pointerMove(1, minOf(t, 2.0), t)
             s.update(t)
-            if (t in 2.01..2.04) assertEquals(50.0, score.total, 1e-9)
+            if (t in 2.01..2.04) assertEquals(250.0 + 50, score.total, 1e-9)
         }
         s.update(4.0)
         // Beat line 3: on for about three quarters of the beat, off for the rest.
