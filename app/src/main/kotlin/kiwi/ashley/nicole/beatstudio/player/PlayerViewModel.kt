@@ -122,7 +122,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     var audioOffsetMs by mutableIntStateOf(0)
     var scrollScale by mutableDoubleStateOf(2.4)
     var rate by mutableDoubleStateOf(1.0); private set
-    var metronome by mutableStateOf(true)
+    /** The metronome clicks (see [vibrateMetronome] for its vibration; both can be on). */
+    var metronome by mutableStateOf(false)
     private val prefs = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
     /**
      * How long the music takes to come out of the speaker after the player reports it, in ms
@@ -136,11 +137,12 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
      * to come out of the speaker on the beat; this is for phones that report their delay wrongly.
      */
     var clickLeadMs by mutableIntStateOf(prefs.getInt(PREF_CLICK_LEAD, 0)); private set
+    /** Notes play a hit sound (see [vibrateNotes] for their vibration; both can be on). */
     var hitSounds by mutableStateOf(false)
-    /** The metronome vibrates instead of clicking (see [Buzzer]). */
+    /** The metronome vibrates on each beat, stronger on the first of a bar (see [Buzzer]). */
     var vibrateMetronome by mutableStateOf(prefs.getBoolean(PREF_VIBRATE_METRONOME, false)); private set
     /** A short vibration as each note reaches the hit line: when its lane flashes, or when it is due in Test. */
-    var vibrateNotes by mutableStateOf(prefs.getBoolean(PREF_VIBRATE_NOTES, false)); private set
+    var vibrateNotes by mutableStateOf(prefs.getBoolean(PREF_VIBRATE_NOTES, true)); private set
     /** Moving the paused track or the scrub bar plays the music under it (see [ScrubPlayer]). */
     var scrubSound by mutableStateOf(prefs.getBoolean(PREF_SCRUB_SOUND, true)); private set
     private var scrubber: ScrubPlayer? = null
@@ -439,6 +441,19 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         scrubAudio = audio
         scrubber?.release()
         scrubber = audio?.let(::ScrubPlayer)
+    }
+
+    /** The metronome is heard or felt. */
+    val metronomeOn: Boolean get() = metronome || vibrateMetronome
+
+    /** One switch for the whole metronome (the tempo page): off turns both off, on turns the click on. */
+    fun toggleMetronome() {
+        if (metronomeOn) {
+            metronome = false
+            changeVibrateMetronome(false)
+        } else {
+            metronome = true
+        }
     }
 
     fun changeVibrateMetronome(value: Boolean) {
@@ -821,7 +836,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /**
      * Schedules the metronome (and, outside Test, note hit sounds) for the next [CUE_LOOKAHEAD]
      * seconds, each at the exact time it must be heard: the click player places it in its output
-     * so that the phone's audio delay does not make it late. Vibrations (a vibrating metronome,
+     * so that the phone's audio delay does not make it late. Vibrations (the metronome's,
      * notes in every mode) are scheduled the same way, for when the beat is heard.
      */
     private fun scheduleCues(now: Double) {
@@ -850,13 +865,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val lead = clickLeadMs * 1_000_000L
         fun heard(t: Double) = monoNow + ((t - exact) / rate * 1e9).toLong()
         fun at(t: Double) = heard(t) - lead
-        if (metronome) {
+        if (metronome || vibrateMetronome) {
             for ((t, bar) in cueFinder.beatTimesIn(from, horizon, barStart = barStartBeat)) {
-                if (vibrateMetronome && buzz != null) {
-                    buzz.schedule(heard(t), if (bar) Buzzer.Kind.Accent else Buzzer.Kind.Beat)
-                } else {
-                    c.schedule(at(t), if (bar) ClickPlayer.Sound.Accent else ClickPlayer.Sound.Tick)
-                }
+                if (metronome) c.schedule(at(t), if (bar) ClickPlayer.Sound.Accent else ClickPlayer.Sound.Tick)
+                if (vibrateMetronome) buzz?.schedule(heard(t), if (bar) Buzzer.Kind.Accent else Buzzer.Kind.Beat)
             }
         }
         if (notes) for (t in cueFinder.noteTimesIn(from, horizon)) c.schedule(at(t), ClickPlayer.Sound.Hit)

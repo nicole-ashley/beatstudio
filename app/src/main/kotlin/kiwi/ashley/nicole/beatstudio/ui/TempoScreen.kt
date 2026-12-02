@@ -132,7 +132,7 @@ fun TempoScreen(
                     Icon(if (vm.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (vm.isPlaying) "Pause" else "Play")
                 }
                 Text(beatLabel(timing, vm.songSeconds, vm.barStartBeat), style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                FilterChip(selected = vm.metronome, onClick = { vm.metronome = !vm.metronome }, label = { Text("Metronome") })
+                FilterChip(selected = vm.metronomeOn, onClick = vm::toggleMetronome, label = { Text("Metronome") })
             }
             vm.message?.let { Text(it, color = Palette.accent, style = MaterialTheme.typography.bodyMedium) }
         }
