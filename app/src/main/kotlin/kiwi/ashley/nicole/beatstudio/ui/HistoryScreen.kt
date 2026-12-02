@@ -1,5 +1,6 @@
 package kiwi.ashley.nicole.beatstudio.ui
 
+import kiwi.ashley.nicole.beatstudio.core.plainNumber
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -177,7 +178,7 @@ private fun summary(v: ProjectVersion, currentNotes: Int?): String {
         else -> " (${-diff} fewer than now)"
     }
     val s = v.settings
-    val bpm = if (s.bpm % 1.0 == 0.0) s.bpm.toLong().toString() else "%.2f".format(s.bpm)
+    val bpm = plainNumber(s.bpm, maxDecimals = 2)
     val changes = when (s.tempoChanges.size) {
         0 -> ""
         1 -> ", 1 tempo change"

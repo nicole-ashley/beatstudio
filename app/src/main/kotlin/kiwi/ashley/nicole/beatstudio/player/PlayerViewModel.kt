@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kiwi.ashley.nicole.beatstudio.core.plainNumber
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -497,7 +498,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         error = null
     }
 
-    private fun formatBpm(v: Double) = if (v % 1.0 == 0.0) v.toLong().toString() else v.toString()
+    private fun formatBpm(v: Double) = plainNumber(v)
 
     private inline fun guard(block: () -> Unit): Boolean {
         return try {

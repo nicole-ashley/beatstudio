@@ -1,5 +1,7 @@
 package kiwi.ashley.nicole.beatstudio.core.project
 
+import kiwi.ashley.nicole.beatstudio.core.plainNumber
+
 /**
  * A small JSON reader and writer for project files, so `core` needs no JSON library.
  * Objects keep their key order. Numbers are read as [Double].
@@ -24,7 +26,11 @@ object Json {
             is String -> writeString(out, value)
             is Boolean -> out.append(value)
             is Int, is Long -> out.append(value)
-            is Number -> out.append(formatDouble(value.toDouble()))
+            is Number -> {
+                val v = value.toDouble()
+                require(!v.isNaN() && !v.isInfinite()) { "JSON has no NaN or infinity" }
+                out.append(plainNumber(v))
+            }
             is Enum<*> -> writeString(out, value.name)
             is Map<*, *> -> {
                 val entries = value.entries.filter { it.value != null }
@@ -67,10 +73,8 @@ object Json {
 
     private fun pad(out: StringBuilder, indent: Int) { repeat(indent) { out.append("  ") } }
 
-    private fun formatDouble(v: Double): String {
-        require(!v.isNaN() && !v.isInfinite()) { "JSON has no NaN or infinity" }
-        return if (v == Math.rint(v) && kotlin.math.abs(v) < 1e15) v.toLong().toString() else v.toString()
-    }
+    /** [s] as a JSON string literal, quotes included. */
+    fun quote(s: String): String = StringBuilder().also { writeString(it, s) }.toString()
 
     private fun writeString(out: StringBuilder, s: String) {
         out.append('"')

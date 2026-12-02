@@ -1,5 +1,6 @@
 package kiwi.ashley.nicole.beatstudio.ui
 
+import kiwi.ashley.nicole.beatstudio.core.plainNumber
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -150,4 +151,4 @@ private fun GameDialog(vm: ExportViewModel, onDismiss: () -> Unit) {
     )
 }
 
-private fun formatNumber(v: Double) = if (v % 1.0 == 0.0) v.toLong().toString() else "%.2f".format(v)
+private fun formatNumber(v: Double) = plainNumber(v, maxDecimals = 2)

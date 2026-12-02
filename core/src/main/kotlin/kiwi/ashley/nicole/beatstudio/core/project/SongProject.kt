@@ -108,7 +108,10 @@ object SongProject {
         return "$base $n"
     }
 
-    fun encodeChart(chart: BeatstarChart): String = Json.write(
+    fun encodeChart(chart: BeatstarChart): String = Json.write(chartToMap(chart))
+
+    /** The chart as JSON values (what [encodeChart] writes), for files that hold it inside another object. */
+    fun chartToMap(chart: BeatstarChart): Map<String, Any?> =
         linkedMapOf(
             "id" to chart.id,
             "interactionsId" to chart.interactionsId,
@@ -117,8 +120,7 @@ object SongProject {
             "perfectSizes" to chart.perfectSizes.map(::multiplierMap),
             "effects" to chart.effects.map { linkedMapOf("beat" to it.beat, "ids" to it.effectIds) },
             "notes" to chart.notes.map(::noteMap),
-        ),
-    )
+        )
 
     private fun multiplierMap(m: TimedMultiplier) = linkedMapOf("beat" to m.beat, "multiplier" to m.multiplier)
 
@@ -142,8 +144,11 @@ object SongProject {
         put("size", n.size?.name)
     }
 
-    fun decodeChart(text: String): BeatstarChart {
-        val o = Json.parse(text) as? Map<*, *> ?: throw IllegalArgumentException("chart.json is not a JSON object")
+    fun decodeChart(text: String): BeatstarChart =
+        chartFromMap(Json.parse(text) as? Map<*, *> ?: throw IllegalArgumentException("chart.json is not a JSON object"))
+
+    /** Reads a chart from parsed JSON values (see [chartToMap]). */
+    fun chartFromMap(o: Map<*, *>): BeatstarChart {
         fun multipliers(key: String) = (o[key] as? List<*>).orEmpty().map { m ->
             m as? Map<*, *> ?: throw IllegalArgumentException("Bad $key entry")
             TimedMultiplier(m.double("beat"), m.double("multiplier") ?: throw IllegalArgumentException("$key entry without multiplier"))
@@ -182,7 +187,10 @@ object SongProject {
         }
     }
 
-    fun encodeSettings(s: ProjectSettings): String = Json.write(
+    fun encodeSettings(s: ProjectSettings): String = Json.write(settingsToMap(s))
+
+    /** The settings as JSON values (what [encodeSettings] writes). */
+    fun settingsToMap(s: ProjectSettings): Map<String, Any?> =
         linkedMapOf(
             "format" to FORMAT,
             "version" to VERSION,
@@ -214,8 +222,7 @@ object SongProject {
                     "tapLatencyMs" to tapLatencyMs,
                 )
             },
-        ),
-    )
+        )
 
     private fun fileMap(f: ProjectFile) = linkedMapOf("file" to f.file, "originalName" to f.originalName)
 
@@ -223,8 +230,11 @@ object SongProject {
      * Reads `project.json`. Missing or unknown fields are ignored (a value that makes no sense
      * falls back to its default), so older and newer app versions can open each other's projects.
      */
-    fun decodeSettings(text: String): ProjectSettings {
-        val o = Json.parse(text) as? Map<*, *> ?: throw IllegalArgumentException("project.json is not a JSON object")
+    fun decodeSettings(text: String): ProjectSettings =
+        settingsFromMap(Json.parse(text) as? Map<*, *> ?: throw IllegalArgumentException("project.json is not a JSON object"))
+
+    /** Reads settings from parsed JSON values (see [settingsToMap]). */
+    fun settingsFromMap(o: Map<*, *>): ProjectSettings {
         if (o["format"] != null && !ProjectMigration.isFormat(o["format"], FORMAT)) throw IllegalArgumentException("Not a Beatstudio project")
         val defaults = ProjectSettings()
         val e = o["editor"] as? Map<*, *> ?: emptyMap<String, Any?>()

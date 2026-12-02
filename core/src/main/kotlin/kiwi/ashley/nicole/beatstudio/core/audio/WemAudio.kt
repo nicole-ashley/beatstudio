@@ -34,3 +34,21 @@ object WemAudio {
         return WemRiff.write(listOf("fmt " to WemRiff.pcmFormat(channels, sampleRate), "data" to pcm.copyOf(pcm.size / blockAlign * blockAlign)))
     }
 }
+
+/** What an audio file is, from its first bytes: a Unity bundle (Beatstar audio), a RIFF file (.wem or WAV), or anything else. */
+enum class AudioFileKind {
+    UnityBundle, Riff, Other;
+
+    companion object {
+        /** Bytes [of] needs. */
+        const val HEAD_BYTES = 8
+
+        fun of(head: ByteArray): AudioFileKind = when {
+            head.startsWith("UnityFS") -> UnityBundle
+            head.startsWith("RIFF") -> Riff
+            else -> Other
+        }
+
+        private fun ByteArray.startsWith(tag: String) = size >= tag.length && tag.indices.all { this[it] == tag[it].code.toByte() }
+    }
+}
