@@ -107,7 +107,7 @@ fun TempoScreen(
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
             Column(Modifier.weight(1f)) {
                 Text("Tempo", style = MaterialTheme.typography.titleMedium)
-                Text(vm.loaded?.title ?: vm.loaded?.sourceName ?: "", style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                Text(vm.song.title ?: vm.loaded?.sourceName ?: "", style = MaterialTheme.typography.bodySmall, maxLines = 1)
             }
             TextButton(onClick = onDone) { Text(if (fromSettings) "Done" else "Continue") }
         }

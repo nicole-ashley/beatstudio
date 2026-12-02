@@ -161,8 +161,8 @@ fun ColourEditorScreen(vm: PlayerViewModel, onBack: () -> Unit) {
                 item {
                     SectionCard("Menu") {
                         SongPreviewCard(
-                            title = vm.loaded?.title?.takeUnless { it == "New chart" } ?: "Song title",
-                            artist = vm.loaded?.artist ?: "Artist",
+                            title = vm.song.title?.takeUnless { it == "New chart" } ?: "Song title",
+                            artist = vm.song.artist ?: "Artist",
                             difficulty = vm.songDifficulty,
                             deluxe = vm.deluxe,
                             cover = vm.artworkUri,

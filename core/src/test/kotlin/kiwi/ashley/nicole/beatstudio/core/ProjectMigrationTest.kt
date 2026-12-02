@@ -1,5 +1,6 @@
 package kiwi.ashley.nicole.beatstudio.core
 
+import kiwi.ashley.nicole.beatstudio.core.export.SongSettings
 import kiwi.ashley.nicole.beatstudio.core.model.BeatstarChart
 import kiwi.ashley.nicole.beatstudio.core.model.Note
 import kiwi.ashley.nicole.beatstudio.core.project.Json
@@ -14,7 +15,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 
 class ProjectMigrationTest {
-    private val settings = ProjectSettings(title = "Song", artist = "Someone", bpm = 128.5)
+    private val settings = ProjectSettings(song = SongSettings(title = "Song", artist = "Someone"), bpm = 128.5)
     private val chart = BeatstarChart(
         id = 508,
         interactionsId = "77-1",

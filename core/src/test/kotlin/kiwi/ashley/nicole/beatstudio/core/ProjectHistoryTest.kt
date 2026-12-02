@@ -1,5 +1,6 @@
 package kiwi.ashley.nicole.beatstudio.core
 
+import kiwi.ashley.nicole.beatstudio.core.export.SongSettings
 import kiwi.ashley.nicole.beatstudio.core.model.BeatstarChart
 import kiwi.ashley.nicole.beatstudio.core.model.Note
 import kiwi.ashley.nicole.beatstudio.core.model.NotePoint
@@ -29,13 +30,11 @@ class ProjectHistoryTest {
         effects = emptyList(),
     )
     private val settings = ProjectSettings(
-        title = "Song",
-        artist = "Someone",
+        song = SongSettings(title = "Song", artist = "Someone", songId = 123456),
         bpm = 128.5,
         offsetSeconds = -0.042,
         tempoChanges = listOf(TempoChange(64.0, 140.0)),
         music = ProjectFile("music.mp3", "My song.mp3"),
-        songId = 123456,
         editor = EditorState(positionSeconds = 12.5, tool = "Hold"),
     )
 
@@ -124,21 +123,20 @@ class ProjectHistoryTest {
     @Test
     fun `restoring keeps the files, the song id and the editor`() {
         val old = ProjectSettings(
-            title = "Old title",
+            song = SongSettings(title = "Old title", songId = 1),
             bpm = 100.0,
             music = ProjectFile("music.ogg"),
-            songId = 1,
             tempoConfirmed = false,
             editor = EditorState(positionSeconds = 1.0),
         )
         val current = settings.copy(artwork = ProjectFile("artwork.png"), useDefaultTimelines = true)
         val r = ProjectHistory.restoredSettings(old, current)
-        assertEquals("Old title", r.title)
+        assertEquals("Old title", r.song.title)
         assertEquals(100.0, r.bpm)
-        assertNull(r.artist)
+        assertNull(r.song.artist)
         assertEquals(current.music, r.music)
         assertEquals(current.artwork, r.artwork)
-        assertEquals(current.songId, r.songId)
+        assertEquals(current.song.songId, r.song.songId)
         assertEquals(true, r.useDefaultTimelines)
         assertTrue(r.tempoConfirmed)
         assertEquals(current.editor, r.editor)

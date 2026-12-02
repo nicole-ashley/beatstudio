@@ -82,7 +82,7 @@ class ProjectStore(private val context: Context) {
         return files.list(root).values.filter { it.isDirectory }.mapNotNull { folder ->
             val settingsFile = files.list(folder.uri)[SongProject.SETTINGS] ?: return@mapNotNull null
             val settings = try { SongProject.decodeSettings(files.readText(settingsFile.uri)) } catch (e: Exception) { null }
-            ProjectEntry(folder.uri, folder.name, settings?.title, settings?.artist, settingsFile.lastModified, folder.uri.toString() in hidden)
+            ProjectEntry(folder.uri, folder.name, settings?.song?.title, settings?.song?.artist, settingsFile.lastModified, folder.uri.toString() in hidden)
         }.sortedByDescending { it.lastSaved }
     }
 

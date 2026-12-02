@@ -1,6 +1,7 @@
 package kiwi.ashley.nicole.beatstudio.core.project
 
 import kiwi.ashley.nicole.beatstudio.core.export.SongColours
+import kiwi.ashley.nicole.beatstudio.core.export.SongSettings
 import kiwi.ashley.nicole.beatstudio.core.model.BeatstarChart
 import kiwi.ashley.nicole.beatstudio.core.model.Difficulty
 import kiwi.ashley.nicole.beatstudio.core.model.EffectEvent
@@ -39,8 +40,8 @@ data class ProjectFile(val file: String, val originalName: String? = null)
  * they belong to the phone and its headphones, not to the song.
  */
 data class ProjectSettings(
-    val title: String? = null,
-    val artist: String? = null,
+    /** Title, artist, difficulty, Deluxe, song id and colours. */
+    val song: SongSettings = SongSettings(),
     /** First BPM, from beat 0. */
     val bpm: Double = 120.0,
     /** Audio time of beat 0, in seconds. */
@@ -51,18 +52,12 @@ data class ProjectSettings(
     val tempoConfirmed: Boolean = true,
     /** The whole beat (0 to 3) the bars start on. */
     val barStartBeat: Int = 0,
-    val difficulty: Difficulty? = null,
-    val deluxe: Boolean? = null,
     /** The music, copied into the project folder. */
     val music: ProjectFile? = null,
     /** The cover picture, copied into the project folder. */
     val artwork: ProjectFile? = null,
-    /** The song id used for the last export, so the next export updates the same song. */
-    val songId: Int? = null,
     /** The export's "use the default speeds and perfect sizes" choice. */
     val useDefaultTimelines: Boolean? = null,
-    /** The song's colours (the song folder's `config.json`), or null for the game's defaults. */
-    val colours: SongColours? = null,
     val editor: EditorState = EditorState(),
 ) {
     val timing: SongTiming get() = SongTiming(bpm, offsetSeconds, tempoChanges)
@@ -193,20 +188,20 @@ object SongProject {
         linkedMapOf(
             "format" to FORMAT,
             "version" to VERSION,
-            "title" to s.title,
-            "artist" to s.artist,
+            "title" to s.song.title,
+            "artist" to s.song.artist,
             "bpm" to s.bpm,
             "offsetSeconds" to s.offsetSeconds,
             "tempoChanges" to s.tempoChanges.map { linkedMapOf("beat" to it.beat, "bpm" to it.bpm) },
             "tempoConfirmed" to s.tempoConfirmed,
             "barStartBeat" to s.barStartBeat,
-            "difficulty" to s.difficulty?.name,
-            "deluxe" to s.deluxe,
+            "difficulty" to s.song.difficulty?.name,
+            "deluxe" to s.song.deluxe,
             "music" to s.music?.let(::fileMap),
             "artwork" to s.artwork?.let(::fileMap),
-            "songId" to s.songId,
+            "songId" to s.song.songId,
             "useDefaultTimelines" to s.useDefaultTimelines,
-            "colours" to s.colours?.toMap(),
+            "colours" to s.song.colours?.toMap(),
             "editor" to with(s.editor) {
                 linkedMapOf(
                     "positionSeconds" to positionSeconds,
@@ -237,8 +232,14 @@ object SongProject {
         val defaults = ProjectSettings()
         val e = o["editor"] as? Map<*, *> ?: emptyMap<String, Any?>()
         return ProjectSettings(
-            title = o.string("title"),
-            artist = o.string("artist"),
+            song = SongSettings(
+                title = o.string("title"),
+                artist = o.string("artist"),
+                difficulty = o.string("difficulty")?.let { name -> Difficulty.entries.firstOrNull { it.name == name } },
+                deluxe = o.bool("deluxe"),
+                songId = o.double("songId")?.toInt()?.takeIf { it > 0 },
+                colours = (o["colours"] as? Map<*, *>)?.let(SongColours::fromMap),
+            ),
             bpm = o.double("bpm")?.takeIf { it > 0 } ?: defaults.bpm,
             offsetSeconds = o.double("offsetSeconds") ?: 0.0,
             tempoChanges = (o["tempoChanges"] as? List<*>).orEmpty().mapNotNull { c ->
@@ -249,13 +250,9 @@ object SongProject {
             },
             tempoConfirmed = o.bool("tempoConfirmed") ?: true,
             barStartBeat = o.double("barStartBeat")?.toInt()?.let { Math.floorMod(it, 4) } ?: 0,
-            difficulty = o.string("difficulty")?.let { name -> Difficulty.entries.firstOrNull { it.name == name } },
-            deluxe = o.bool("deluxe"),
             music = o.file("music"),
             artwork = o.file("artwork"),
-            songId = o.double("songId")?.toInt()?.takeIf { it > 0 },
             useDefaultTimelines = o.bool("useDefaultTimelines"),
-            colours = (o["colours"] as? Map<*, *>)?.let(SongColours::fromMap),
             editor = EditorState(
                 positionSeconds = e.double("positionSeconds")?.coerceAtLeast(0.0) ?: 0.0,
                 mode = e.string("mode"),
