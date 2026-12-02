@@ -11,8 +11,10 @@ on:
     branches: [main]
     tags: ['v*', '!v*-beta.*']
 
+# A newer push to a PR cancels its running build. Closing a PR gets its own group: its github.ref
+# is the base branch, so it would otherwise cancel the beta build of the merge.
 concurrency:
-  group: build-${{ github.ref }}
+  group: build-${{ github.event.action == 'closed' && 'closed-' || '' }}${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
