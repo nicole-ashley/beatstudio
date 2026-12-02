@@ -12,7 +12,7 @@ import java.io.File
 
 /**
  * Optional check against real audio bundles kept OUTSIDE the repository
- * (BEAT_COMPOSER_SAMPLES, see SampleBundlesTest). Each audio bundle must convert to Ogg Vorbis.
+ * (BEATSTUDIO_SAMPLES, see SampleBundlesTest). Each audio bundle must convert to Ogg Vorbis.
  * The Ogg files are written to build/sample-ogg/ for listening.
  */
 class SampleAudioTest {
@@ -24,8 +24,8 @@ class SampleAudioTest {
 
     @Test
     fun `real audio bundles convert to Ogg Vorbis`() {
-        val dir = System.getenv("BEAT_COMPOSER_SAMPLES")?.takeIf { it.isNotEmpty() }?.let(::File)
-        assumeTrue(dir != null && dir.isDirectory, "BEAT_COMPOSER_SAMPLES not set")
+        val dir = System.getenv("BEATSTUDIO_SAMPLES")?.takeIf { it.isNotEmpty() }?.let(::File)
+        assumeTrue(dir != null && dir.isDirectory, "BEATSTUDIO_SAMPLES not set")
         val audio = dir!!.listFiles().orEmpty().filter { it.isFile && isAudioBundle(it.readBytes()) }.sortedBy { it.name }
         assumeTrue(audio.isNotEmpty(), "No audio bundles in $dir")
         val outDir = File("build/sample-ogg").apply { mkdirs() }

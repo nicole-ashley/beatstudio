@@ -10,10 +10,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.ui.graphics.Brush
@@ -118,10 +114,7 @@ fun ColourEditorScreen(vm: PlayerViewModel, onBack: () -> Unit) {
     val c = vm.songColours
 
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
-            Text("Song colours", style = MaterialTheme.typography.titleMedium)
-        }
+        PageHeader("Song colours", onBack)
         fun set(new: SongColours) = vm.changeColours(new)
         // Lazy: only the sections on screen are built when the page opens.
         LazyColumn(

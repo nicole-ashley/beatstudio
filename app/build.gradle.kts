@@ -8,6 +8,17 @@ plugins {
 // Locally they can go in ~/.gradle/gradle.properties; all are optional.
 fun prop(name: String): String? = (findProperty(name) as String?)?.takeIf { it.isNotBlank() }
 
+// The About page's licence texts: src/main/assets/licenses, plus these two copied in so they are kept in one place.
+val licenceAssets = layout.buildDirectory.dir("generated/licenceAssets")
+val copyLicences by tasks.registering(Sync::class) {
+    from(rootProject.file("LICENSE")) { rename { "GPL-3.0.txt" } }
+    from(project(":core").file("src/main/resources/kiwi/ashley/nicole/beatstudio/core/audio/WW2OGG-LICENSE.txt")) {
+        rename { "ww2ogg.txt" }
+    }
+    into(licenceAssets.map { it.dir("licenses") })
+}
+tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(copyLicences) }
+
 // Release signing key (path relative to the repo root, or absolute). Without it, release APKs are unsigned.
 val releaseStoreFile = prop("beatstudioStoreFile")
 
@@ -62,6 +73,8 @@ android {
         compose = true
         resValues = true
     }
+
+    sourceSets.getByName("main").assets.srcDir(licenceAssets)
 
     // One APK per ABI plus a universal one, so each device can install a smaller APK.
     splits {

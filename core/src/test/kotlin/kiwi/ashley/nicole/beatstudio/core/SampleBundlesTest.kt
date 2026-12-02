@@ -15,7 +15,7 @@ import java.io.File
 
 /**
  * Optional check against real chart bundles kept OUTSIDE the repository (game and community
- * bundles must not be committed). Set BEAT_COMPOSER_SAMPLES to a folder of `.bundle` files;
+ * bundles must not be committed). Set BEATSTUDIO_SAMPLES to a folder of `.bundle` files;
  * without it this test is skipped.
  *
  * Each chart must decode and re-encode byte for byte in one of the two layouts.
@@ -23,8 +23,8 @@ import java.io.File
 class SampleBundlesTest {
     @Test
     fun `real bundles re-encode byte for byte`() {
-        val dir = System.getenv("BEAT_COMPOSER_SAMPLES")?.let(::File)
-        assumeTrue(dir != null && dir.isDirectory, "BEAT_COMPOSER_SAMPLES not set")
+        val dir = System.getenv("BEATSTUDIO_SAMPLES")?.let(::File)
+        assumeTrue(dir != null && dir.isDirectory, "BEATSTUDIO_SAMPLES not set")
         val files = dir!!.listFiles { f -> f.name.endsWith(".bundle") }.orEmpty().sortedBy { it.name }
         assumeTrue(files.isNotEmpty(), "No .bundle files in $dir")
         for (file in files) {
@@ -40,8 +40,8 @@ class SampleBundlesTest {
 
     @Test
     fun `real charts survive a round trip through a written chart file`() {
-        val dir = System.getenv("BEAT_COMPOSER_SAMPLES")?.let(::File)
-        assumeTrue(dir != null && dir.isDirectory, "BEAT_COMPOSER_SAMPLES not set")
+        val dir = System.getenv("BEATSTUDIO_SAMPLES")?.let(::File)
+        assumeTrue(dir != null && dir.isDirectory, "BEATSTUDIO_SAMPLES not set")
         val files = dir!!.listFiles { f -> f.name.endsWith(".bundle") }.orEmpty().sortedBy { it.name }
         for (file in files) {
             val bytes = chartBytesOrNull(file) ?: continue

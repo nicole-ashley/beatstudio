@@ -76,9 +76,11 @@ fun LoadScreen(
     onBack: () -> Unit,
     /** Start a project from a YouTube search (a projects folder is chosen by then). */
     onSearchYouTube: () -> Unit,
+    /** The About page (version and licences). */
+    onAbout: () -> Unit,
 ) {
     when (step) {
-        LoadStep.Choose -> ChooseStep(vm, onAskMusic, onFolderOpened, onContinue, onSearchYouTube)
+        LoadStep.Choose -> ChooseStep(vm, onAskMusic, onFolderOpened, onContinue, onSearchYouTube, onAbout)
         LoadStep.Music -> MusicStep(vm, onContinue, onBack)
         LoadStep.Preparing -> PreparingStep(vm, onContinue, onBack)
     }
@@ -99,6 +101,7 @@ private fun ChooseStep(
     onFolderOpened: () -> Unit,
     onContinue: () -> Unit,
     onSearchYouTube: () -> Unit,
+    onAbout: () -> Unit,
 ) {
     val pickChart = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) vm.openChart(uri, onAskMusic)
@@ -188,6 +191,8 @@ private fun ChooseStep(
                 Text("Back to ${vm.song.title ?: loaded.sourceName}")
             }
         }
+
+        TextButton(onClick = onAbout) { Text("About") }
     }
 
     if (startAsk) {

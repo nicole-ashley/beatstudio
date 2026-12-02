@@ -717,10 +717,7 @@ private fun MarkerControls(vm: PlayerViewModel, chart: BeatstarChart, marker: Ma
 fun ProjectScreen(vm: PlayerViewModel, onBack: () -> Unit, onOpenTempo: () -> Unit, onOpenHistory: () -> Unit, onOpenColours: () -> Unit) {
     BackHandler { onBack() }
     Column(Modifier.fillMaxSize().background(Palette.backdrop)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
-            Text("Project settings", style = MaterialTheme.typography.titleMedium)
-        }
+        PageHeader("Project settings", onBack)
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -792,10 +789,7 @@ private fun ProjectSettings(vm: PlayerViewModel, onOpenTempo: () -> Unit) {
 fun EditorSettingsScreen(vm: PlayerViewModel, onBack: () -> Unit, onCalibrate: () -> Unit) {
     BackHandler { onBack() }
     Column(Modifier.fillMaxSize().background(Palette.backdrop)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
-            Text("Editor settings", style = MaterialTheme.typography.titleMedium)
-        }
+        PageHeader("Editor settings", onBack)
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),

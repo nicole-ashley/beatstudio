@@ -23,6 +23,7 @@ import android.net.Uri
 import kiwi.ashley.nicole.beatstudio.export.ExportViewModel
 import kiwi.ashley.nicole.beatstudio.online.YouTubeViewModel
 import kiwi.ashley.nicole.beatstudio.player.PlayerViewModel
+import kiwi.ashley.nicole.beatstudio.ui.AboutScreen
 import kiwi.ashley.nicole.beatstudio.ui.BeatstudioTheme
 import kiwi.ashley.nicole.beatstudio.ui.AudioDelayScreen
 import kiwi.ashley.nicole.beatstudio.ui.BusyDialog
@@ -39,7 +40,7 @@ import kiwi.ashley.nicole.beatstudio.ui.TempoScreen
 import kiwi.ashley.nicole.beatstudio.ui.YouTubeScreen
 
 /** The app's pages, in the order of the guided flow. */
-private enum class Page { Choose, YouTube, Music, Preparing, Tempo, Editor, Project, History, Colours, EditorSettings, AudioDelay, Export }
+private enum class Page { Choose, YouTube, Music, Preparing, Tempo, Editor, Project, History, Colours, EditorSettings, AudioDelay, Export, About }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -130,6 +131,7 @@ class MainActivity : ComponentActivity() {
                                 onContinue = { openChart(backTo = if (current == Page.Music) Page.Music else Page.Choose) },
                                 onBack = { page = Page.Choose },
                                 onSearchYouTube = { page = Page.YouTube },
+                                onAbout = { page = Page.About },
                             )
                             Page.YouTube -> YouTubeScreen(
                                 youTubeVm,
@@ -192,6 +194,7 @@ class MainActivity : ComponentActivity() {
                                 onOpenHistory = { page = Page.History },
                                 onOpenColours = { page = Page.Colours },
                             )
+                            Page.About -> AboutScreen(onBack = { page = Page.Choose })
                             Page.Colours -> ColourEditorScreen(vm, onBack = { page = Page.Project })
                             Page.EditorSettings -> EditorSettingsScreen(
                                 vm,

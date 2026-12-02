@@ -27,7 +27,7 @@ Requirements: JDK 17 or newer. The app also needs the Android SDK (Android Studi
 `app-x86_64-debug.apk`, `app-x86-debug.apk`) and `app-universal-debug.apk`, which runs on all of them.
 Most phones use `arm64-v8a`; `adb shell getprop ro.product.cpu.abi` shows a device's ABI.
 
-On a machine without the Android SDK, set `BEAT_COMPOSER_CORE_ONLY=1` to build and test only `core`.
+On a machine without the Android SDK, set `BEATSTUDIO_CORE_ONLY=1` to build and test only `core`.
 
 ### Release signing
 
@@ -82,7 +82,7 @@ built in the tests. **Never commit game or community bundles.** To check the cod
 bundles you own, keep them outside the repository and run:
 
 ```sh
-BEAT_COMPOSER_SAMPLES=/path/to/bundles ./gradlew :core:test
+BEATSTUDIO_SAMPLES=/path/to/bundles ./gradlew :core:test
 ```
 
 Every chart bundle there must decode and re-encode byte for byte, community-built chart and audio bundles
@@ -457,5 +457,35 @@ The Wwise Vorbis converter is a Kotlin port of [ww2ogg](https://github.com/hcs64
 Gashlin, with its packed codebooks, under its BSD licence (copyright Xiph.org Foundation and Adam Gashlin).
 
 YouTube search and downloads use [NewPipe Extractor](https://github.com/TeamNewPipe/NewPipeExtractor)
-by Team NewPipe, under the GPL v3 (a library dependency, no code copied). An APK built with it is a
-GPL v3 work: share its source under the GPL v3 with anyone you give the APK to.
+by Team NewPipe, under the GPL v3 (a library dependency, no code copied).
+
+## Licence
+
+Copyright © 2026 Nicole Ashley.
+
+Beatstudio is free software: you can redistribute it and/or modify it under the terms of the GNU
+General Public License as published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version. It is distributed in the hope that it will be
+useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+FOR A PARTICULAR PURPOSE. See [LICENSE](LICENSE) for the full text.
+
+SPDX: `GPL-3.0-or-later`. Anyone who gets an APK must also be able to get its source under the same licence.
+
+Third-party code in the APK keeps its own licence; the texts are in `app/src/main/assets/licenses/`
+and on the app's About page (the build adds this repository's `LICENSE` and the ww2ogg licence there):
+
+| Component | Licence |
+| --- | --- |
+| NewPipe Extractor | GPL-3.0 |
+| nanojson, JSR 305 annotations, AndroidX, Jetpack Compose, Media3, Kotlin, kotlinx.coroutines | Apache-2.0 |
+| jsoup | MIT |
+| Rhino | MPL-2.0 |
+| Protocol Buffers, libogg, libvorbis, ww2ogg | BSD-3-Clause |
+| desugar_jdk_libs (OpenJDK) | GPL-2.0 with Classpath Exception |
+
+When a dependency is added or updated, update this table and the list in `ui/AboutScreen.kt`.
+
+The `finecomb` review skill in `.agents/skills/` is a third-party tool for contributors (Apache-2.0,
+see its `LICENSE`); it is not part of the app.
+
+Beatstudio is an unofficial fan tool. It is not affiliated with or endorsed by the makers of Beatstar or Beatclone.
