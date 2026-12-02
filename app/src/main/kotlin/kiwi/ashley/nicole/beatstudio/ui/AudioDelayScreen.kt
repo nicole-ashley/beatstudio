@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -32,27 +31,39 @@ import androidx.compose.ui.unit.dp
 import kiwi.ashley.nicole.beatstudio.player.PlayerViewModel
 import kotlin.math.roundToInt
 
-/** The audio delay of the output in use, set by hand or by calibration (editor settings). */
+/** A delay in ms with fine buttons on each side of a slider ([lower] and [higher] label them). */
 @Composable
-internal fun AudioDelaySetting(vm: PlayerViewModel, onCalibrate: () -> Unit) {
-    val range = PlayerViewModel.AUDIO_DELAY_RANGE
-    Text("Audio delay (${vm.outputDevice.name}): ${vm.audioDelayMs} ms", style = MaterialTheme.typography.labelLarge)
+internal fun DelaySlider(
+    value: Int,
+    range: IntRange,
+    onChange: (Int) -> Unit,
+    step: Int = 10,
+    lower: String = "−$step",
+    higher: String = "+$step",
+) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        TextButton(onClick = { vm.changeAudioDelay(vm.audioDelayMs - 10) }) { Text("−10") }
+        TextButton(onClick = { onChange(value - step) }) { Text(lower) }
         Slider(
-            value = vm.audioDelayMs.toFloat(),
-            onValueChange = { vm.changeAudioDelay(it.roundToInt()) },
+            value = value.toFloat(),
+            onValueChange = { onChange(it.roundToInt()) },
             valueRange = range.first.toFloat()..range.last.toFloat(),
             modifier = Modifier.weight(1f),
         )
-        TextButton(onClick = { vm.changeAudioDelay(vm.audioDelayMs + 10) }) { Text("+10") }
+        TextButton(onClick = { onChange(value + step) }) { Text(higher) }
     }
+}
+
+/** The audio delay of the output in use, with the way to the calibration (editor settings, tempo page). */
+@Composable
+internal fun AudioDelaySetting(vm: PlayerViewModel, onCalibrate: () -> Unit) {
+    Text("Audio delay (${vm.outputDevice.name}): ${vm.audioDelayMs} ms", style = MaterialTheme.typography.labelLarge)
+    DelaySlider(vm.audioDelayMs, PlayerViewModel.AUDIO_DELAY_RANGE, vm::changeAudioDelay)
     OutlinedButton(onClick = onCalibrate, modifier = Modifier.fillMaxWidth()) { Text("Calibrate") }
 }
 
 /**
- * Audio delay calibration: tap along a 120 BPM metronome (click and vibration) until the taps
- * line up with it. The delay is the average over the last bar of taps, kept for the output device.
+ * Audio delay calibration: a 120 BPM metronome clicks and vibrates; move the sound sooner or
+ * later until both come together. Kept for the output device in use as it changes.
  */
 @Composable
 fun AudioDelayScreen(vm: PlayerViewModel, onDone: () -> Unit) {
@@ -69,7 +80,6 @@ fun AudioDelayScreen(vm: PlayerViewModel, onDone: () -> Unit) {
     LaunchedEffect(Unit) {
         while (true) withFrameNanos { vm.onCalibrationFrame() }
     }
-    val measured = vm.calibratedDelayMs
 
     Column(Modifier.fillMaxSize().background(Palette.backdrop)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -78,34 +88,22 @@ fun AudioDelayScreen(vm: PlayerViewModel, onDone: () -> Unit) {
                 Text("Audio delay calibration", style = MaterialTheme.typography.titleMedium)
                 Text(vm.outputDevice.name, style = MaterialTheme.typography.bodySmall, maxLines = 1)
             }
-            TextButton(
-                onClick = {
-                    vm.saveCalibration()
-                    onDone()
-                },
-                enabled = measured != null,
-            ) { Text("Save") }
+            TextButton(onClick = onDone) { Text("Done") }
         }
 
         Column(
-            Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
-                "Tap on every beat until your taps line up with the clicks and vibrations.",
+                "Move the sound until each click comes with its vibration.",
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.fillMaxWidth(),
             )
             BeatLights(vm.calibrationBeat)
-            Text(measured?.let { "$it ms" } ?: "–", style = MaterialTheme.typography.displaySmall)
-            Text("Last 4 taps", style = MaterialTheme.typography.labelMedium)
-            Text(
-                if (vm.audioDelaySet) "Saved: ${vm.audioDelayMs} ms" else "Not calibrated",
-                style = MaterialTheme.typography.bodySmall,
-            )
-            Spacer(Modifier.weight(1f))
-            TapButton(vm.calibrationTapCount, onTap = vm::calibrationTap)
+            Text("${vm.audioDelayMs} ms", style = MaterialTheme.typography.displaySmall)
+            DelaySlider(vm.audioDelayMs, PlayerViewModel.AUDIO_DELAY_RANGE, vm::changeAudioDelay, step = 5, lower = "Later", higher = "Sooner")
         }
     }
 }

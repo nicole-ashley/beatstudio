@@ -821,6 +821,8 @@ private fun EditorSettings(vm: PlayerViewModel, onCalibrate: () -> Unit) {
             }
         }
         AudioDelaySetting(vm, onCalibrate)
+        Text("Tap delay: ${vm.tapDelayMs} ms", style = MaterialTheme.typography.labelLarge)
+        DelaySlider(vm.tapDelayMs, PlayerViewModel.TAP_DELAY_RANGE, vm::changeTapDelay)
         // Each cue can be heard, felt, both, or neither.
         Text("Metronome", style = MaterialTheme.typography.labelLarge)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

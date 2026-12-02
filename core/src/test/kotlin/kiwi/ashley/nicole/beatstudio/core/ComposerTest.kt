@@ -173,7 +173,7 @@ class ComposerTest {
         // A 70 ms late tap at 1/4 snap lands a whole step late without correction...
         r.down(100, 1.0, 5.07)
         assertEquals(10.25, r.up(100, 5.1)!!.startBeat)
-        // ...and on the beat once the lateness is taken off the touch times (the audio delay).
+        // ...and on the beat once the lateness is taken off the touch times (the tap delay).
         val delay = r.measuredLateness!!
         r.down(101, 1.0, 5.57 - delay)
         assertEquals(11.0, r.up(101, 5.6 - delay)!!.startBeat)

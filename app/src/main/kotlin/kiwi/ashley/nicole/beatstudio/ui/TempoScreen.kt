@@ -349,9 +349,9 @@ private fun StepTitle(text: String) {
     Text(text, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
 }
 
-/** A big tap button (tap tempo, audio delay calibration). Counts on touch down: a normal button clicks on release, which is late and uneven. */
+/** A big tap tempo button. Counts on touch down: a normal button clicks on release, which is late and uneven. */
 @Composable
-internal fun TapButton(taps: Int, onTap: () -> Unit) {
+private fun TapButton(taps: Int, onTap: () -> Unit) {
     Box(
         Modifier
             .fillMaxWidth()

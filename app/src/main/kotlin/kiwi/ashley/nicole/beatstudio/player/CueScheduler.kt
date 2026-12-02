@@ -10,8 +10,8 @@ data class CueOptions(
     val noteVibration: Boolean,
     /** The beat (0 to 3) the bars start on: it gets the accented click and vibration. */
     val barStart: Int,
-    /** A fine correction of the clicks, in ms earlier (see PlayerViewModel.clickLeadMs). */
-    val clickLeadMs: Int,
+    /** How much earlier clicks are played than the beat is heard, in ms (the audio delay and the click correction). */
+    val soundLeadMs: Int,
 )
 
 /**
@@ -40,6 +40,8 @@ class CueScheduler(private val clicks: ClickPlayer, private val buzzer: Buzzer?)
      */
     fun update(cues: Cues, playing: Boolean, now: Double, exactNow: () -> Double, rate: Double, options: CueOptions) {
         val key = listOf(playing, cues, rate, options)
+        // Song seconds scheduled ahead: clicks played early need that much more.
+        val ahead = (LOOKAHEAD + maxOf(0, options.soundLeadMs) / 1000.0) * rate
         if (!playing) {
             if (!scheduledUntil.isNaN()) reset()
             scheduledFor = key
@@ -47,16 +49,16 @@ class CueScheduler(private val clicks: ClickPlayer, private val buzzer: Buzzer?)
         }
         // A seek, or a change of what to play: start again from now.
         val until = scheduledUntil
-        if (key != scheduledFor || until.isNaN() || now > until + 0.1 || now < until - LOOKAHEAD * rate - 0.1) {
+        if (key != scheduledFor || until.isNaN() || now > until + 0.1 || now < until - ahead - 0.1) {
             reset()
             scheduledFor = key
         }
         val from = if (scheduledUntil.isNaN()) now else scheduledUntil
-        val horizon = now + LOOKAHEAD * rate
+        val horizon = now + ahead
         if (horizon <= from) return
         val monoNow = System.nanoTime()
         val exact = exactNow()
-        val lead = options.clickLeadMs * 1_000_000L
+        val lead = options.soundLeadMs * 1_000_000L
         fun heard(t: Double) = monoNow + ((t - exact) / rate * 1e9).toLong()
         fun at(t: Double) = heard(t) - lead
         if (options.beatSound || options.beatVibration) {

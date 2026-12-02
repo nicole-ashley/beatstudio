@@ -18,7 +18,7 @@ import kotlin.math.roundToInt
  *   centre of the new lane (both snapped). A quick flick sideways without lifting the
  *   finger is a step: an instant lane change.
  *
- * Times are song seconds (the same clock the player uses), with the audio delay already taken
+ * Times are song seconds (the same clock the player uses), with the tap delay already taken
  * off by the caller. Start and end beats are snapped to [snap].
  */
 class TapRecorder(
@@ -55,7 +55,7 @@ class TapRecorder(
     /**
      * How late recent touches were against the beat, in seconds: the median error of the last
      * touches that landed near a whole beat (within [CALIBRATION_WINDOW_BEATS]). Positive means
-     * late; add it to the audio delay to fix it. Null until [CALIBRATION_MIN_TAPS] touches.
+     * late; add it to the tap delay to fix it. Null until [CALIBRATION_MIN_TAPS] touches.
      * This assumes the player taps on the beat, so it is only a suggestion.
      */
     val measuredLateness: Double?
