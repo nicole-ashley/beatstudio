@@ -185,7 +185,7 @@ private fun ChooseStep(
         // After the editor's back button: the open chart is still here.
         vm.loaded?.let { loaded ->
             TextButton(onClick = onContinue, enabled = vm.canStart) {
-                Text("Back to ${loaded.title ?: loaded.sourceName}")
+                Text("Back to ${vm.song.title ?: loaded.sourceName}")
             }
         }
     }
@@ -373,8 +373,8 @@ private fun ChartSummary(vm: PlayerViewModel, loaded: LoadedChart) {
     if (c.notes.isEmpty() && loaded.issues.isEmpty()) return
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(loaded.title ?: loaded.sourceName, style = MaterialTheme.typography.titleMedium)
-            loaded.artist?.let { Text(it) }
+            Text(vm.song.title ?: loaded.sourceName, style = MaterialTheme.typography.titleMedium)
+            vm.song.artist?.let { Text(it) }
             Text(
                 "${c.notes.size} notes: ${c.notes.count { it is Note.Tap }} taps, " +
                     "${c.notes.count { it is Note.Hold }} holds, ${c.notes.count { it is Note.Rail }} rails, " +

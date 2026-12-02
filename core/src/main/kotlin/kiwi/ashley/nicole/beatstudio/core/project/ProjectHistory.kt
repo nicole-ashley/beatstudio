@@ -138,7 +138,7 @@ object ProjectHistory {
     fun restoredSettings(version: ProjectSettings, current: ProjectSettings): ProjectSettings = version.copy(
         music = current.music,
         artwork = current.artwork,
-        songId = current.songId ?: version.songId,
+        song = version.song.copy(songId = current.song.songId ?: version.song.songId),
         useDefaultTimelines = current.useDefaultTimelines,
         tempoConfirmed = current.tempoConfirmed || version.tempoConfirmed,
         editor = current.editor,

@@ -223,7 +223,7 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
                 ) {
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
                     Column(Modifier.weight(1f)) {
-                        Text(vm.loaded?.title ?: vm.loaded?.sourceName ?: "", style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                        Text(vm.song.title ?: vm.loaded?.sourceName ?: "", style = MaterialTheme.typography.titleSmall, maxLines = 1)
                         Scoped {
                             Text(
                                 "Stage ${playfield.stageAt(vm.songSeconds) + 1} of ${playfield.chart.sections.size.coerceAtLeast(1)}  ·  ${formatTime(vm.songSeconds)} / ${formatTime(vm.lengthSeconds)}",
@@ -966,9 +966,8 @@ private fun ProjectSection(vm: PlayerViewModel, onOpenColours: () -> Unit) {
         OutlinedButton(onClick = { pickProjectsFolder.launch(null) }) { Text("Choose a projects folder") }
         return
     }
-    val loaded = vm.loaded
-    var title by remember { mutableStateOf(loaded?.title?.takeUnless { it == "New chart" }.orEmpty()) }
-    var artist by remember { mutableStateOf(loaded?.artist.orEmpty()) }
+    var title by remember { mutableStateOf(vm.song.title?.takeUnless { it == "New chart" }.orEmpty()) }
+    var artist by remember { mutableStateOf(vm.song.artist.orEmpty()) }
     // The folder follows the title once the page closes (not on every key).
     DisposableEffect(Unit) { onDispose { vm.renameProjectFolder() } }
     OutlinedTextField(

@@ -3,6 +3,7 @@ package kiwi.ashley.nicole.beatstudio.core
 import kiwi.ashley.nicole.beatstudio.core.export.SongDetails
 import kiwi.ashley.nicole.beatstudio.core.export.SongExport
 import kiwi.ashley.nicole.beatstudio.core.export.SongInfo
+import kiwi.ashley.nicole.beatstudio.core.export.SongSettings
 import kiwi.ashley.nicole.beatstudio.core.model.BeatstarChart
 import kiwi.ashley.nicole.beatstudio.core.model.Difficulty
 import kiwi.ashley.nicole.beatstudio.core.model.Note
@@ -56,6 +57,14 @@ class InfoJsonTest {
     fun `info json from other tools`() {
         val info = SongInfo.parse("""{"title": "", "artist": 42, "bpm": "99.5", "difficulty": 1, "maxScore": 0}""")
         assertEquals(SongInfo(null, "42", 99.5, 1, null, null, null), info)
+    }
+
+    @Test
+    fun `info json gives the song settings, and known ones win over a fallback`() {
+        val info = SongInfo.parse("""{"title": "Song", "difficulty": 3, "type": "Promode"}""")
+        assertEquals(SongSettings(title = "Song", difficulty = Difficulty.Hard, deluxe = true), info.settings)
+        val fallback = SongSettings(title = "Old", artist = "Artist", difficulty = Difficulty.Normal, deluxe = false, songId = 7)
+        assertEquals(SongSettings("Song", "Artist", Difficulty.Hard, true, 7), info.settings.or(fallback))
     }
 
     @Test
