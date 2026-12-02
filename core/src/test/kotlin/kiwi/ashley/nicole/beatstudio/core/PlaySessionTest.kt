@@ -135,6 +135,16 @@ class PlaySessionTest {
     private fun plainScore() = GameScore(Difficulty.Normal, stageCount = 1, rawMax = 48_000.0)
 
     @Test
+    fun `a beat still scores fully while the glow is red but on the note`() {
+        val score = plainScore()
+        val s = PlaySession(chart(Note.Hold(NotePoint(1.0, 1), NotePoint(3.0, 1))), timing, score = score)
+        s.pointerDown(1, 1.0, 1.0)
+        s.pointerMove(1, 1.5, 1.1) // off the tile (red), not far enough to let go
+        s.update(2.0)
+        assertEquals(250L + 50, score.shown)
+    }
+
+    @Test
     fun `holds score beat lines for the time the finger was on them`() {
         val score = plainScore()
         val s = PlaySession(chart(Note.Hold(NotePoint(1.0, 1), NotePoint(4.0, 1))), timing, score = score)
@@ -178,8 +188,8 @@ class PlaySessionTest {
             if (t in 2.01..2.04) assertEquals(250.0 + 50, score.total, 1e-9)
         }
         s.update(4.0)
-        // Beat line 3: on until the rail is more than half a tile away (0.37 of the beat), off for the rest.
-        assertEquals(50 + 50 * (0.37 + 0.63 * 0.4) + 250, score.total, 3.0)
+        // Beat line 3: full until the glow lets go (the rail 0.87 of a lane away), 0.4 for the rest.
+        assertEquals(50 + 50 * (0.87 + 0.13 * 0.4) + 250, score.total, 3.0)
         assertEquals(Judgement.PerfectPlus, last(s))
     }
 
@@ -191,10 +201,10 @@ class PlaySessionTest {
         assertEquals(HeldTouch(2.0, onNote = true, detached = false), s.heldTouch(0, 1.1))
         s.pointerMove(1, 2.5, 1.2) // just off the tile: red, still on the note
         assertEquals(HeldTouch(2.0, onNote = false, detached = false), s.heldTouch(0, 1.2))
-        s.pointerMove(1, 2.8, 1.3) // a third of a lane further: the glow follows the finger
-        assertEquals(HeldTouch(2.8, onNote = false, detached = true), s.heldTouch(0, 1.3))
-        s.pointerMove(1, 2.6, 1.4) // coming back, not close enough yet
-        assertEquals(HeldTouch(2.6, onNote = false, detached = true), s.heldTouch(0, 1.4))
+        s.pointerMove(1, 2.9, 1.3) // half a lane further: the glow follows the finger
+        assertEquals(HeldTouch(2.9, onNote = false, detached = true), s.heldTouch(0, 1.3))
+        s.pointerMove(1, 2.7, 1.4) // coming back, not close enough yet
+        assertEquals(HeldTouch(2.7, onNote = false, detached = true), s.heldTouch(0, 1.4))
         s.pointerMove(1, 2.5, 1.5) // snaps back to the note, still red
         assertEquals(HeldTouch(2.0, onNote = false, detached = false), s.heldTouch(0, 1.5))
         s.pointerMove(1, 2.3, 1.6)

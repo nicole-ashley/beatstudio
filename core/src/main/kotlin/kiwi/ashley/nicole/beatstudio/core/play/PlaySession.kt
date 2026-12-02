@@ -24,17 +24,17 @@ data class HitWindows(
     /** How early a hold may be released and still count as complete. */
     val releaseTolerance: Double = 0.120,
     /**
-     * How far (in lanes) a finger may be from a hold or rail's centre and still be on it (earning its
-     * full beat points, the glow not red): half the tile's width on the track (0.74 of a lane).
+     * How far (in lanes) a finger may be from a hold or rail's centre and still be on it (the glow
+     * not red): half the tile's width on the track (0.74 of a lane).
      */
     val railTolerance: Double = 0.37,
     /**
      * How far (in lanes) a finger strays from a held note before its glow leaves the note to follow
-     * it: a third of a lane past the edge of the note, where the glow turns red ([railTolerance]).
+     * it: half a lane past the edge of the note, where the glow turns red ([railTolerance]).
      */
-    val glowLetGo: Double = 0.7,
+    val glowLetGo: Double = 0.87,
     /** How close (in lanes) the finger must come back for the glow to return to the note (still red). */
-    val glowSnapBack: Double = 0.55,
+    val glowSnapBack: Double = 0.65,
 ) {
     fun judge(errorSeconds: Double, perfectSize: Double): Judgement {
         val e = abs(errorSeconds)
@@ -101,7 +101,8 @@ fun classifySwipe(dx: Float, dy: Float, minDistance: Float, allowDiagonals: Bool
  * stops it scoring (it leaves the track), and misses its end swipe if it has one; drifting off
  * it does not break it. While it is held, each beat line it crosses scores its points (see
  * [GameScore.heldBeat]) for the time since the last line: the press's share of them (see
- * [GameScore.share]) while the finger was on it, at most [GameScore.OFF_NOTE_SHARE] while it was off.
+ * [GameScore.share]) while its glow stayed on it, at most [GameScore.OFF_NOTE_SHARE] once the glow
+ * let go to follow a finger that strayed (see [heldTouch]).
  *
  * Input uses song time in seconds and a horizontal lane position `x` where lane `n`
  * spans `n - 0.5 .. n + 0.5` (so lane 1 is centred on 1.0). Call [update] every frame.
@@ -275,12 +276,6 @@ class PlaySession(
         else -> note.lane.toDouble()
     }
 
-    /** True if the finger is on the hold or rail [i] at song time [t]. */
-    private fun onNote(i: Int, pointer: Long, t: Double): Boolean {
-        val x = pointerX[pointer] ?: return false
-        return abs(x - laneAt(i, t)) <= windows.railTolerance
-    }
-
     /**
      * Where the glow of hold or rail [index] is at song time [t] while it is held, else null. Call it
      * every frame: the glow lets go of the note when the finger strays past [HitWindows.glowLetGo],
@@ -290,11 +285,21 @@ class PlaySession(
         val s = states.getOrNull(index) as? State.Holding ?: return null
         val x = pointerX[s.pointer] ?: return null
         val lane = laneAt(index, t)
-        val distance = abs(x - lane)
-        if (glowDetached[index] && distance <= windows.glowSnapBack) glowDetached[index] = false
-        else if (!glowDetached[index] && distance > windows.glowLetGo) glowDetached[index] = true
-        val detached = glowDetached[index]
-        return HeldTouch(if (detached) x else lane, distance <= windows.railTolerance, detached)
+        val detached = !attached(index, s.pointer, t)
+        return HeldTouch(if (detached) x else lane, abs(x - lane) <= windows.railTolerance, detached)
+    }
+
+    /**
+     * True while the glow of hold or rail [i] stays on it: it lets go once the finger strays past
+     * [HitWindows.glowLetGo], and comes back within [HitWindows.glowSnapBack]. Beats score fully
+     * while it is on, even if red (seen in play: the first beat after going red still scored fully).
+     */
+    private fun attached(i: Int, pointer: Long, t: Double): Boolean {
+        val x = pointerX[pointer] ?: return false
+        val distance = abs(x - laneAt(i, t))
+        if (glowDetached[i] && distance <= windows.glowSnapBack) glowDetached[i] = false
+        else if (!glowDetached[i] && distance > windows.glowLetGo) glowDetached[i] = true
+        return !glowDetached[i]
     }
 
     /**
@@ -309,9 +314,9 @@ class PlaySession(
         val to = minOf(timing.beatAt(minOf(t, ends[i])), notes[i].endBeat)
         var from = followedTo[i].takeUnless { it.isNaN() } ?: start
         if (to <= from) return
-        // On the note, the press's share (as for a note: Perfect+ all, Great 0.4); off it, no more than 0.4.
+        // With the glow on the note, the press's share (as for a note); once it lets go, no more than 0.4.
         val press = GameScore.share(pressScoring((states[i] as? State.Holding)?.startJudgement ?: Judgement.PerfectPlus))
-        val share = if (onNote(i, pointer, t)) press else minOf(press, GameScore.OFF_NOTE_SHARE)
+        val share = if (attached(i, pointer, t)) press else minOf(press, GameScore.OFF_NOTE_SHARE)
         while (beatsPassed[i] < holdBeats[i]) {
             val line = floor(start + BEAT_EPS) + beatsPassed[i] + 1
             if (line > to + BEAT_EPS) break
