@@ -7,24 +7,48 @@ import kotlin.math.roundToLong
 import kotlin.math.sign
 import kotlin.math.sqrt
 
-/** How likely a passage's notes are to be off the music, judged from the taps on them. */
+/** How likely notes are to be off the music, judged from the taps on them. */
 enum class TimingLevel { Ok, Attention, Worst }
 
 /**
- * A stretch of the chart, from [startBeat] to [endBeat], and how its taps landed.
- * [offset] is how late the taps here were in seconds (negative: early), after taking out the
- * player's offset over the whole song ([TimingReport.overall]): taps late on a note mean the
- * note is placed too early. [focusBeat] is where to look: the start of the passage, or the note
- * that stands out in it.
+ * Something [TapTimings] judged: a passage or a single note. [offset] is how late its taps were
+ * in seconds (negative: early): taps late on a note mean the note is placed too early.
+ * [focusBeat] is where to look.
+ */
+sealed interface TimingFinding {
+    val level: TimingLevel
+    val offset: Double
+    val taps: Int
+    val focusBeat: Double
+}
+
+/**
+ * A stretch of the chart, from [startBeat] to [endBeat], and how its taps landed, after taking
+ * out the player's offset over the whole song ([TimingReport.overall]).
  */
 data class TimingPassage(
     val startBeat: Double,
     val endBeat: Double,
-    val level: TimingLevel,
-    val offset: Double,
-    val taps: Int,
-    val focusBeat: Double,
-)
+    override val level: TimingLevel,
+    override val offset: Double,
+    override val taps: Int,
+) : TimingFinding {
+    override val focusBeat: Double get() = startBeat
+}
+
+/**
+ * A single note at [beat] in [lane] whose taps stand out from the notes around it: [offset] is
+ * against them, so a note alone off the music shows even in a passage that is fine.
+ */
+data class TimingNote(
+    val beat: Double,
+    val lane: Int,
+    override val level: TimingLevel,
+    override val offset: Double,
+    override val taps: Int,
+) : TimingFinding {
+    override val focusBeat: Double get() = beat
+}
 
 /**
  * The taps' timing over the chart. [overall] is the median lateness of every tap in seconds:
@@ -33,14 +57,21 @@ data class TimingPassage(
  */
 data class TimingReport(
     val passages: List<TimingPassage>,
+    /** The notes that stand out (never OK ones). */
+    val notes: List<TimingNote>,
     val overall: Double,
     val spread: Double,
     val taps: Int,
 ) {
+    /** Passages at [level]. */
     fun count(level: TimingLevel): Int = passages.count { it.level == level }
 
-    /** The passages that need a look, in song order. */
-    val flagged: List<TimingPassage> get() = passages.filter { it.level != TimingLevel.Ok }
+    /** Single notes at [level]. */
+    fun noteCount(level: TimingLevel): Int = notes.count { it.level == level }
+
+    /** The passages and notes that need a look, in song order. */
+    val flagged: List<TimingFinding>
+        get() = (passages.filter { it.level != TimingLevel.Ok } + notes).sortedBy { it.focusBeat }
 }
 
 /**
@@ -57,10 +88,15 @@ data class TimingReport(
  *    removes the player's offset over the whole song ([TimingReport.overall]): audio and touch
  *    delays are already calibrated, and what is left of them is the same everywhere;
  * 2. measures the player's own scatter ([TimingReport.spread]) from all taps;
- * 3. groups taps by bar ([WINDOW_BEATS]) and by note, and flags a group when its median is both
- *    large ([ATTENTION_SECONDS], [WORST_SECONDS]) and well above what the scatter explains for
- *    that many taps ([BAR_CONFIDENCE], [NOTE_CONFIDENCE]);
- * 4. joins neighbouring bars with the same result into passages.
+ * 3. groups taps by bar ([WINDOW_BEATS]) and flags a bar when its median is both large
+ *    ([ATTENTION_SECONDS], [WORST_SECONDS]) and well above what the scatter explains for that
+ *    many taps ([BAR_CONFIDENCE]);
+ * 4. joins neighbouring bars with the same result into passages;
+ * 5. judges each note against the notes around it in its passage ([CONTEXT_BEATS]), the same
+ *    way but stricter ([NOTE_CONFIDENCE], [NOTE_ATTENTION_SECONDS]): one misplaced note stands
+ *    out from its neighbours even when its passage is fine, and a note in a passage that is off
+ *    as a whole only when it is off from the rest of it. One tap can only make a note need
+ *    attention ([MIN_WORST_NOTE_TAPS]): a single slip looks the same, so play it again.
  *
  * Taps are kept by note lane and song time, so a note that is moved or retimed (tempo, offset)
  * drops its old taps, and fixing a passage clears its warning.
@@ -153,8 +189,23 @@ class TapTimings {
         /** Taps a bar needs to be judged on its own. */
         const val MIN_WINDOW_TAPS = 3
 
-        /** Taps (over several runs) a single note needs to be judged on its own. */
-        const val MIN_NOTE_TAPS = 3
+        /** Taps a single note needs to be the worst: one tap can only make it need attention. */
+        const val MIN_WORST_NOTE_TAPS = 2
+
+        /** Taps on the notes around a note needed to judge it against them (else against the whole song). */
+        const val MIN_CONTEXT_TAPS = 3
+
+        /** A note is judged against the notes up to this many beats either side (two bars). */
+        const val CONTEXT_BEATS = 8.0
+
+        /**
+         * A single note needs attention from this far off its neighbours: less is too close to a
+         * player's slip to tell apart from one tap. A misplaced note is usually a grid step off.
+         */
+        const val NOTE_ATTENTION_SECONDS = 0.040
+
+        /** A single note is the worst from this far off its neighbours. */
+        const val NOTE_WORST_SECONDS = 0.060
 
         /**
          * How many times what chance explains a bar's offset must be to need attention (one more
@@ -162,7 +213,10 @@ class TapTimings {
          */
         const val BAR_CONFIDENCE = 3.0
 
-        /** As [BAR_CONFIDENCE], for a single note: stricter, as a chart has many more notes than bars. */
+        /**
+         * As [BAR_CONFIDENCE], for a single note: stricter, as a chart has many more notes than
+         * bars. With one tap and a typical 25 ms scatter, a note needs attention from 100 ms off.
+         */
         const val NOTE_CONFIDENCE = 4.0
 
         /** Offsets from this much need attention: players feel a note this far off. */
@@ -186,38 +240,73 @@ class TapTimings {
             val spread = maxOf(1.4826 * median(residuals.map { abs(it) }), MIN_SPREAD_SECONDS)
 
             val windows = taps.groupBy { floor(it.beat / WINDOW_BEATS).toInt() }.toSortedMap()
-            val judged = windows.mapNotNull { (index, inWindow) ->
+            val bars = windows.mapNotNull { (index, inWindow) ->
                 val start = index * WINDOW_BEATS
-                val bar = judge(inWindow.map { it.error - overall }, spread, MIN_WINDOW_TAPS, BAR_CONFIDENCE)
-                    ?.let { Candidate(it.first, it.second, inWindow.size, start) }
-                // A single note can stand out over several runs even when its bar looks fine.
-                val notes = inWindow.groupBy { it.beat to it.lane }.mapNotNull { (key, onNote) ->
-                    judge(onNote.map { it.error - overall }, spread, MIN_NOTE_TAPS, NOTE_CONFIDENCE)
-                        ?.takeIf { it.first != TimingLevel.Ok }
-                        ?.let { Candidate(it.first, it.second, onNote.size, key.first) }
-                }
-                val worst = (listOfNotNull(bar) + notes)
-                    .maxWithOrNull(compareBy<Candidate> { it.level }.thenBy { abs(it.offset) }) ?: return@mapNotNull null
-                index to TimingPassage(start, start + WINDOW_BEATS, worst.level, worst.offset, inWindow.size, worst.focusBeat)
+                val (level, offset) = judge(inWindow.map { it.error - overall }, spread, MIN_WINDOW_TAPS, BAR_CONFIDENCE)
+                    ?: return@mapNotNull null
+                index to TimingPassage(start, start + WINDOW_BEATS, level, offset, inWindow.size)
             }
-            return TimingReport(join(judged), overall, spread, taps.size)
+            val passages = join(bars)
+            return TimingReport(passages, judgeNotes(taps, passages, overall, spread), overall, spread, taps.size)
         }
 
-        private class Candidate(val level: TimingLevel, val offset: Double, val taps: Int, val focusBeat: Double)
+        /**
+         * Each note against the taps on the notes around it, within its own passage (so the edge
+         * of a passage that is off as a whole does not make its neighbours stand out); the ones
+         * that stand out, in song order.
+         */
+        private fun judgeNotes(taps: List<Tap>, passages: List<TimingPassage>, overall: Double, spread: Double): List<TimingNote> {
+            val sorted = taps.sortedBy { it.beat }
+            val beats = DoubleArray(sorted.size) { sorted[it].beat }
+            return sorted.groupBy { it.beat to it.lane }.mapNotNull { (key, onNote) ->
+                val (beat, lane) = key
+                val passage = passages.firstOrNull { beat >= it.startBeat && beat < it.endBeat }
+                val lo = maxOf(beat - CONTEXT_BEATS, passage?.startBeat ?: Double.NEGATIVE_INFINITY)
+                val hi = minOf(beat + CONTEXT_BEATS, passage?.endBeat ?: Double.POSITIVE_INFINITY)
+                val around = (lowerBound(beats, lo) until lowerBound(beats, hi)).map { sorted[it] }
+                    .filter { it.beat != beat || it.lane != lane }
+                val context = if (around.size >= MIN_CONTEXT_TAPS) median(around.map { it.error }) else overall
+                val (level, offset) = judge(
+                    onNote.map { it.error - context }, spread, 1, NOTE_CONFIDENCE, NOTE_ATTENTION_SECONDS, NOTE_WORST_SECONDS,
+                ) ?: return@mapNotNull null
+                val capped = if (level == TimingLevel.Worst && onNote.size < MIN_WORST_NOTE_TAPS) TimingLevel.Attention else level
+                if (capped == TimingLevel.Ok) null else TimingNote(beat, lane, capped, offset, onNote.size)
+            }.sortedBy { it.beat }
+        }
+
+        /** The first index of [sorted] at or after [value]. */
+        private fun lowerBound(sorted: DoubleArray, value: Double): Int {
+            var lo = 0
+            var hi = sorted.size
+            while (lo < hi) {
+                val mid = (lo + hi) / 2
+                if (sorted[mid] < value) lo = mid + 1 else hi = mid
+            }
+            return lo
+        }
 
         /**
          * The level and median offset of a group of offsets, or null with fewer than [minTaps].
          * The offset must be [confidence] times what chance explains to need attention, one more
          * for the worst.
          */
-        private fun judge(offsets: List<Double>, spread: Double, minTaps: Int, confidence: Double): Pair<TimingLevel, Double>? {
+        private fun judge(
+            offsets: List<Double>,
+            spread: Double,
+            minTaps: Int,
+            confidence: Double,
+            attention: Double = ATTENTION_SECONDS,
+            worst: Double = WORST_SECONDS,
+        ): Pair<TimingLevel, Double>? {
             if (offsets.size < minTaps) return null
             val m = median(offsets)
-            // The median of n taps scatters about 1.25 spread / sqrt(n) by chance alone.
-            val chance = 1.25 * spread / sqrt(offsets.size.toDouble())
+            // The median of n taps scatters about 1.25 spread / sqrt(n) by chance alone (from 3
+            // taps; the median of one or two is their mean, spread / sqrt(n)).
+            val n = offsets.size
+            val chance = (if (n >= 3) 1.25 else 1.0) * spread / sqrt(n.toDouble())
             val level = when {
-                abs(m) >= WORST_SECONDS && abs(m) >= (confidence + 1) * chance -> TimingLevel.Worst
-                abs(m) >= ATTENTION_SECONDS && abs(m) >= confidence * chance -> TimingLevel.Attention
+                abs(m) >= worst && abs(m) >= (confidence + 1) * chance -> TimingLevel.Worst
+                abs(m) >= attention && abs(m) >= confidence * chance -> TimingLevel.Attention
                 else -> TimingLevel.Ok
             }
             return level to m
@@ -240,7 +329,6 @@ class TapTimings {
                         endBeat = p.endBeat,
                         offset = (prev.offset * prev.taps + p.offset * p.taps) / taps,
                         taps = taps,
-                        focusBeat = if (abs(p.offset) > abs(prev.offset)) p.focusBeat else prev.focusBeat,
                     )
                 } else {
                     out += p

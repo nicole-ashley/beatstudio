@@ -274,12 +274,20 @@ song is opened or a delay setting changes. A missed note counts too when you tou
 350 ms away in its lane, or a swipe made the wrong way or not at all): a note far off the music is
 missed more than hit, and those touches show by how much. Only notes judged while playing count. Your offset over the whole song (left over from the
 audio and tap delays) is taken out, then each bar is judged by the median of its taps against how
-much your taps scatter: one bad tap does not count, a shared lean across several notes does. A
-single note can stand out too after a few runs. Each passage is **worst** (red, 40 ms or more),
-**needs attention** (orange, 20 ms or more) or **OK** (blue), shown under the scrub bar in Test
-and along the left edge of the track in Test and Edit. Paused in Test, the panel shows the counts
-and your overall offset, and **Next** jumps to the next passage to check, saying how early or late
-its notes are. Moving or retiming a note drops its old taps, so a fixed passage clears.
+much your taps scatter: one bad tap does not count, a shared lean across several notes does. Each
+passage is **worst** (red, 40 ms or more), **needs attention** (orange, 20 ms or more) or **OK**
+(blue), shown under the scrub bar in Test and along the left edge of the track in Test and Edit.
+
+Each note is also judged against the notes around it in its passage, so one misplaced note shows
+even in a passage that is fine. A note needs attention from 40 ms off its neighbours (and well
+beyond your scatter), and is the worst from 60 ms. One tap cannot tell a slip from a misplaced
+note, so after one run a note is at most orange: play the passage again, and slips fade while
+real problems turn red. These notes get an outline in their colour on the track, and a tick over
+the scrub bar.
+
+Paused in Test, the panel shows the counts and your overall offset, and **Next** jumps to the next
+passage or note to check, saying how early or late it is. Moving or retiming a note drops its old
+taps, so a fixed passage or note clears.
 
 The score follows the game, as worked out from play-throughs (`GameScore` in `core`):
 

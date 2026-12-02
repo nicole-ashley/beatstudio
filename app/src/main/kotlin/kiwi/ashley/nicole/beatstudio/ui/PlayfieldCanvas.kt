@@ -65,6 +65,7 @@ import kiwi.ashley.nicole.beatstudio.core.play.Judgement
 import kiwi.ashley.nicole.beatstudio.core.play.PlaySession
 import kiwi.ashley.nicole.beatstudio.core.play.Playfield
 import kiwi.ashley.nicole.beatstudio.core.play.TimingLevel
+import kiwi.ashley.nicole.beatstudio.core.play.TimingNote
 import kiwi.ashley.nicole.beatstudio.core.play.TimingPassage
 import kiwi.ashley.nicole.beatstudio.core.play.classifySwipe
 import kiwi.ashley.nicole.beatstudio.core.audio.Waveform
@@ -128,7 +129,8 @@ interface EditInput {
  * With [editor], the paused field shows the manual editor: every note (also below the hit
  * line), the selection, the note being drawn or moved, and the rail tool's points.
  * [editInput] gets its touches. [issues] are marked in red.
- * [timing] marks each passage along the left edge in its tap timing colour (see [timingColour]).
+ * [timing] marks each passage along the left edge in its tap timing colour (see [timingColour]),
+ * and [timingNotes] outlines each note that stands out in its colour.
  */
 @Composable
 fun PlayfieldCanvas(
@@ -164,6 +166,8 @@ fun PlayfieldCanvas(
     showMarkers: Boolean = false,
     /** How the taps in Test landed on each passage. */
     timing: List<TimingPassage> = emptyList(),
+    /** Single notes whose taps in Test stand out from the notes around them. */
+    timingNotes: List<TimingNote> = emptyList(),
 ) {
     val textMeasurer = rememberTextMeasurer()
     // The touch handlers outlive a recomposition, so they read the latest layout through these.
@@ -608,6 +612,13 @@ fun PlayfieldCanvas(
             val alpha = if (p.level == TimingLevel.Ok) 0.4f else 0.9f
             drawLine(timingColour(p.level).copy(alpha = alpha), Offset(5f, y0), Offset(5f, y1), 10f)
         }
+        // Single notes that stand out: an outline in their colour (only while the note is on the track).
+        for (n in timingNotes) {
+            if (!keepPassed && n.beat < beatNow - 1e-6) continue
+            val y = yOf(n.beat)
+            if (y < -tileH || y > size.height + tileH) continue
+            drawIssue(laneX(n.lane.toDouble()), y, tileW, tileH, timingColour(n.level))
+        }
 
         // Editor: the selection, the hold tool's start and the rail tool's points.
         if (editor != null) {
@@ -711,10 +722,10 @@ private fun markerLabel(chart: BeatstarChart, m: Marker): String = when (m.kind)
 }
 
 /** Red outline around a tile with a problem. */
-private fun DrawScope.drawIssue(cx: Float, cy: Float, w: Float, h: Float) {
+private fun DrawScope.drawIssue(cx: Float, cy: Float, w: Float, h: Float, colour: Color = Palette.miss) {
     val pad = h * 0.08f
     drawRoundRect(
-        Palette.miss, Offset(cx - w / 2 - pad, cy - h / 2 - pad), Size(w + pad * 2, h + pad * 2),
+        colour, Offset(cx - w / 2 - pad, cy - h / 2 - pad), Size(w + pad * 2, h + pad * 2),
         CornerRadius(h * 0.22f), style = Stroke(width = 6f),
     )
 }

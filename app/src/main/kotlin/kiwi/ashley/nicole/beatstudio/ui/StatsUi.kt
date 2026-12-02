@@ -88,7 +88,7 @@ internal fun timingColour(level: TimingLevel): Color = when (level) {
 
 /**
  * The tap timing of each passage (see [TimingReport]) over the scrub bar: a coloured band under
- * the stretch of song it covers. [lengthSeconds] is the slider's full range, as for [DensityBackdrop].
+ * the stretch of song it covers, and a tick at each single note that stands out. [lengthSeconds] is the slider's full range, as for [DensityBackdrop].
  */
 @Composable
 internal fun TimingBackdrop(report: TimingReport, timing: SongTiming, lengthSeconds: Double, modifier: Modifier = Modifier) {
@@ -101,6 +101,12 @@ internal fun TimingBackdrop(report: TimingReport, timing: SongTiming, lengthSeco
             val x1 = (timing.secondsAt(p.endBeat) / lengthSeconds * size.width).toFloat().coerceIn(0f, size.width)
             val alpha = if (p.level == TimingLevel.Ok) 0.45f else 0.95f
             drawRect(timingColour(p.level).copy(alpha = alpha), Offset(x0, top), Size(maxOf(x1 - x0, 2.dp.toPx()), height))
+        }
+        // Single notes that stand out: a tick rising from the band.
+        val tick = 2.dp.toPx()
+        for (n in report.notes) {
+            val x = (timing.secondsAt(n.beat) / lengthSeconds * size.width).toFloat().coerceIn(0f, size.width)
+            drawRect(timingColour(n.level), Offset(x - tick / 2, top - height * 2), Size(tick, height * 3))
         }
     }
 }

@@ -68,6 +68,8 @@ import kiwi.ashley.nicole.beatstudio.core.play.SongTiming
 import kiwi.ashley.nicole.beatstudio.core.play.TempoChange
 import kiwi.ashley.nicole.beatstudio.core.play.TapTimings
 import kiwi.ashley.nicole.beatstudio.core.play.TimingLevel
+import kiwi.ashley.nicole.beatstudio.core.play.TimingFinding
+import kiwi.ashley.nicole.beatstudio.core.play.TimingNote
 import kiwi.ashley.nicole.beatstudio.core.play.TimingPassage
 import kiwi.ashley.nicole.beatstudio.core.play.TimingReport
 import kotlin.math.roundToInt
@@ -1000,14 +1002,19 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** Moves to the next issue after the hit line (or the first one) and shows what it is. */
     fun nextIssue() = seekToNext(issues, { it.beat }, { it.message })
 
-    /** Moves to the next passage with off timing after the hit line (or the first one) and says how far off it is. */
+    /** Moves to the next passage or note with off timing after the hit line (or the first one) and says how far off it is. */
     fun nextTimingPassage() = seekToNext(timingReport?.flagged.orEmpty(), { it.focusBeat }, ::timingMessage)
 
-    private fun timingMessage(p: TimingPassage): String {
-        val ms = kotlin.math.abs(p.offset * 1000).roundToInt()
-        val level = if (p.level == TimingLevel.Worst) "Worst" else "Needs attention"
+    private fun timingMessage(f: TimingFinding): String {
+        val ms = kotlin.math.abs(f.offset * 1000).roundToInt()
+        val level = if (f.level == TimingLevel.Worst) "Worst" else "Needs attention"
         // Taps late on a note: the note comes too early.
-        return "$level: notes about $ms ms " + (if (p.offset > 0) "early" else "late") + " (${p.taps} taps)"
+        val what = when (f) {
+            is TimingPassage -> "notes about"
+            is TimingNote -> "note about"
+        }
+        val taps = if (f.taps == 1) "1 tap" else "${f.taps} taps"
+        return "$level: $what $ms ms " + (if (f.offset > 0) "early" else "late") + " ($taps)"
     }
 
     /** Seeks to the first of [items] after the hit line (or the first one) and shows its message. */

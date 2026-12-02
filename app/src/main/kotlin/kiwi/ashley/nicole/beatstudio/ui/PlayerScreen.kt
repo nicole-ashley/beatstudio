@@ -217,6 +217,7 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
             hitLine = if (editMode) HIT_LINE else PLAY_HIT_LINE,
             // Where the taps in Test show notes off the music: there, and in Edit to fix them.
             timing = if (recording) emptyList() else vm.timingReport?.passages.orEmpty(),
+            timingNotes = if (recording) emptyList() else vm.timingReport?.notes.orEmpty(),
         ) }
         Column(Modifier.fillMaxSize()) {
             // Header (and settings when open). Only the header row's height counts for the track,
@@ -494,11 +495,13 @@ private fun TestResults(vm: PlayerViewModel) {
     }
 }
 
-/** Two lines: how many passages are at each timing level, and the player's offset over the whole song. */
+/** Two lines: passages and single notes at each timing level, and the player's offset over the whole song. */
 private fun timingSummary(r: TimingReport): String {
     val ms = kotlin.math.abs(r.overall * 1000).roundToInt()
-    return "Timing: ${r.count(TimingLevel.Worst)} worst, ${r.count(TimingLevel.Attention)} need attention, ${r.count(TimingLevel.Ok)} OK\n" +
-        "Taps $ms ms " + (if (r.overall >= 0) "late" else "early") + " overall (${r.taps} taps)"
+    // Short, to fit two lines beside Next on a phone.
+    return "Passages: ${r.count(TimingLevel.Worst)} worst, ${r.count(TimingLevel.Attention)} to check, ${r.count(TimingLevel.Ok)} OK\n" +
+        "Notes: ${r.noteCount(TimingLevel.Worst)} worst, ${r.noteCount(TimingLevel.Attention)} to check · taps $ms ms " +
+        (if (r.overall >= 0) "late" else "early")
 }
 
 private fun editHint(tool: EditTool): String = when (tool) {
