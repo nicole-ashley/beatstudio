@@ -50,33 +50,42 @@ class UnityBundle private constructor(
             }
             if (flags and FLAG_BLOCK_INFO_PADDING != 0) dataStart = (dataStart + 15) / 16 * 16
 
-            val rawInfo = bytes.copyOfRange(infoStart, infoStart + compressedInfoSize)
+            val rawInfo = slice(bytes, infoStart.toLong(), compressedInfoSize.toLong())
             val info = decompress(rawInfo, uncompressedInfoSize, flags and COMPRESSION_MASK)
 
             val ir = BinaryReader(info, bigEndian = true)
             ir.bytes(16) // hash of uncompressed data
-            val blockCount = ir.i32()
             data class Block(val uncompressed: Int, val compressed: Int, val flags: Int)
-            val blocks = List(blockCount) { Block(ir.i32(), ir.i32(), ir.u16()) }
-            val nodeCount = ir.i32()
+            val blocks = List(ir.count(10)) { Block(ir.i32(), ir.i32(), ir.u16()) }
             data class Node(val offset: Long, val size: Long, val flags: Int, val name: String)
-            val nodes = List(nodeCount) { Node(ir.i64(), ir.i64(), ir.i32(), ir.cString()) }
+            val nodes = List(ir.count(21)) { Node(ir.i64(), ir.i64(), ir.i32(), ir.cString()) }
 
-            val total = blocks.sumOf { it.uncompressed }
-            val stream = ByteArray(total)
-            var src = dataStart
+            // Sizes come from the file: checked before anything is allocated from them.
+            var total = 0L
+            var compressedTotal = 0L
+            for (b in blocks) {
+                if (b.uncompressed < 0 || b.compressed < 0) throw BundleFormatException("Bad block size")
+                total += b.uncompressed
+                compressedTotal += b.compressed
+            }
+            if (compressedTotal > bytes.size - dataStart.toLong() || total > Int.MAX_VALUE - 8 ||
+                total > compressedTotal * Lz4.MAX_RATIO + 16L * blocks.size
+            ) {
+                throw BundleFormatException("Block sizes do not fit the bundle")
+            }
+            val stream = ByteArray(total.toInt())
+            var src = dataStart.toLong()
             var dst = 0
             for (block in blocks) {
-                val raw = bytes.copyOfRange(src, src + block.compressed)
+                val raw = slice(bytes, src, block.compressed.toLong())
                 val out = decompress(raw, block.uncompressed, block.flags and COMPRESSION_MASK)
+                if (out.size != block.uncompressed) throw BundleFormatException("Block size mismatch")
                 out.copyInto(stream, dst)
                 src += block.compressed
                 dst += block.uncompressed
             }
 
-            val entries = nodes.map { n ->
-                BundleEntry(n.name, n.flags, stream.copyOfRange(n.offset.toInt(), (n.offset + n.size).toInt()))
-            }
+            val entries = nodes.map { n -> BundleEntry(n.name, n.flags, slice(stream, n.offset, n.size)) }
             return UnityBundle(version, unityVersion, unityRevision, flags, entries).also {
                 it.blockCompression = blocks.firstOrNull()?.flags?.and(COMPRESSION_MASK) ?: 0
             }
@@ -128,6 +137,12 @@ class UnityBundle private constructor(
             out.bytes(infoBytes)
             for (e in entries) out.bytes(e.data)
             return out.toByteArray()
+        }
+
+        /** Bytes [start] to [start] + [size] of [data], or a format error when they are not all inside it. */
+        private fun slice(data: ByteArray, start: Long, size: Long): ByteArray {
+            if (start < 0 || size < 0 || start + size > data.size) throw BundleFormatException("Range $start+$size is outside the data")
+            return data.copyOfRange(start.toInt(), (start + size).toInt())
         }
 
         private fun decompress(data: ByteArray, size: Int, compression: Int): ByteArray = when (compression) {

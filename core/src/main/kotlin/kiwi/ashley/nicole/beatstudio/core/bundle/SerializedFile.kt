@@ -28,30 +28,28 @@ class SerializedFile private constructor(
 ) {
     fun textAssets(): List<TextAsset> = objects.filter { it.classId == CLASS_TEXT_ASSET }.map { obj ->
         val r = BinaryReader(data, obj.dataOffset, bigEndian = !littleEndian)
-        val nameLength = r.i32()
-        val name = r.bytes(nameLength).decodeToString()
+        val name = r.bytes(r.count(1)).decodeToString()
         r.align(4)
-        val scriptLength = r.i32()
+        val scriptLength = r.count(1)
         val offset = r.pos
         TextAsset(name, obj.pathId, r.bytes(scriptLength), offset)
     }
 
     /** The raw bytes of [obj]. */
-    fun objectData(obj: SerializedObject): ByteArray = data.copyOfRange(obj.dataOffset, obj.dataOffset + obj.size)
+    fun objectData(obj: SerializedObject): ByteArray {
+        if (obj.dataOffset < 0 || obj.size < 0 || obj.size > data.size - obj.dataOffset) throw BundleFormatException("Object ${obj.pathId} is outside the file")
+        return data.copyOfRange(obj.dataOffset, obj.dataOffset + obj.size)
+    }
 
     /** Reads the AssetBundle object's name and container paths, or null if there is none. */
     fun assetBundle(): AssetBundleInfo? {
         val obj = objects.firstOrNull { it.classId == CLASS_ASSET_BUNDLE } ?: return null
         val r = BinaryReader(data, obj.dataOffset, bigEndian = !littleEndian)
-        fun string(): String {
-            val n = r.i32()
-            return r.bytes(n).decodeToString().also { r.align(4) }
-        }
+        fun string(): String = r.bytes(r.count(1)).decodeToString().also { r.align(4) }
         val name = string()
-        val preloads = r.i32()
-        r.pos += preloads * 12
-        val paths = List(r.i32()) {
-            string().also { r.pos += 20 }
+        r.skip(r.i32(), 12) // preloads
+        val paths = List(r.count(24)) {
+            string().also { r.skip(20) }
         }
         return AssetBundleInfo(name, paths)
     }
@@ -82,7 +80,7 @@ class SerializedFile private constructor(
             val unityVersion = r.cString()
             r.i32() // target platform
             val hasTypeTree = r.u8() != 0
-            val typeCount = r.i32()
+            val typeCount = r.count(23)
             val classIds = IntArray(typeCount)
             for (i in 0 until typeCount) {
                 val classId = r.i32()
@@ -93,24 +91,24 @@ class SerializedFile private constructor(
                 if (hasTypeTree) {
                     val nodeCount = r.i32()
                     val stringBufferSize = r.i32()
-                    r.pos += nodeCount * (if (version >= 19) 32 else 24) + stringBufferSize
-                    if (version >= 21) {
-                        val dependencies = r.i32()
-                        r.pos += dependencies * 4
-                    }
+                    r.skip(nodeCount, if (version >= 19) 32 else 24)
+                    r.skip(stringBufferSize)
+                    if (version >= 21) r.skip(r.i32(), 4) // dependencies
                 }
                 classIds[i] = classId
             }
 
-            val objectCount = r.i32()
+            val objectCount = r.count(20)
             val objects = List(objectCount) {
                 r.align(4)
                 val pathId = r.i64()
                 val byteStart = if (version >= 22) r.i64() else r.u32()
-                val size = r.u32().toInt()
+                val size = r.u32()
                 val typeIndex = r.i32()
                 val classId = classIds.getOrElse(typeIndex) { -1 }
-                SerializedObject(pathId, classId, (dataOffset + byteStart).toInt(), size)
+                val start = dataOffset + byteStart
+                if (start < 0 || size > data.size || start > data.size - size) throw BundleFormatException("Object $pathId is outside the file")
+                SerializedObject(pathId, classId, start.toInt(), size.toInt())
             }
             return SerializedFile(version, unityVersion, endianness == 0, objects, data)
         }

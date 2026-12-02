@@ -87,8 +87,12 @@ object Json {
         out.append('"')
     }
 
+    /** Deeper nesting than any project file needs is refused, so a damaged file cannot overflow the stack. */
+    private const val MAX_DEPTH = 64
+
     private class Parser(val s: String) {
         var i = 0
+        private var depth = 0
         val atEnd get() = i >= s.length
 
         fun fail(message: String): Nothing = throw IllegalArgumentException("$message at character $i")
@@ -100,14 +104,19 @@ object Json {
         fun value(): Any? {
             if (atEnd) fail("Unexpected end")
             return when (val c = s[i]) {
-                '{' -> obj()
-                '[' -> list()
+                '{' -> nested { obj() }
+                '[' -> nested { list() }
                 '"' -> string()
                 't' -> literal("true", true)
                 'f' -> literal("false", false)
                 'n' -> literal("null", null)
                 else -> if (c == '-' || c.isDigit()) number() else fail("Unexpected '$c'")
             }
+        }
+
+        private inline fun <T> nested(read: () -> T): T {
+            if (++depth > MAX_DEPTH) fail("Nested too deeply")
+            return read().also { depth-- }
         }
 
         private fun literal(word: String, v: Any?): Any? {
@@ -174,8 +183,9 @@ object Json {
                             'r' -> out.append('\r')
                             't' -> out.append('\t')
                             'u' -> {
-                                if (i + 4 > s.length) fail("Bad \\u escape")
-                                out.append(s.substring(i, i + 4).toInt(16).toChar())
+                                val hex = if (i + 4 <= s.length) s.substring(i, i + 4) else ""
+                                if (hex.length != 4 || !hex.all { it in '0'..'9' || it.lowercaseChar() in 'a'..'f' }) fail("Bad \\u escape")
+                                out.append(hex.toInt(16).toChar())
                                 i += 4
                             }
                             else -> fail("Bad escape \\$e")
