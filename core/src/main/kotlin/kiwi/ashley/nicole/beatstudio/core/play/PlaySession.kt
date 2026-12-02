@@ -71,7 +71,8 @@ fun classifySwipe(dx: Float, dy: Float, minDistance: Float, allowDiagonals: Bool
  *
  * As in the game, a hold or rail is only lost by lifting the finger too early; drifting off it
  * does not break it. While it is held, each beat line it crosses scores its points (see
- * [GameScore.heldBeat]) if the finger is on it at that moment.
+ * [GameScore.heldBeat]): all of them for the time the finger was on it since the last line,
+ * [GameScore.OFF_NOTE_SHARE] of them for the time it was off.
  *
  * Input uses song time in seconds and a horizontal lane position `x` where lane `n`
  * spans `n - 0.5 .. n + 0.5` (so lane 1 is centred on 1.0). Call [update] every frame.
@@ -102,8 +103,12 @@ class PlaySession(
     private val pointerNotes = HashMap<Long, Int>()
     /** Where each finger is, in lanes (see the class comment). */
     private val pointerX = HashMap<Long, Double>()
-    /** Beat lines of each hold or rail already passed (scored or not); see [holdBeats]. */
+    /** Beat lines of each hold or rail already passed and scored; see [holdBeats]. */
     private val beatsPassed = IntArray(notes.size)
+    /** Up to which beat each hold or rail has been followed (NaN: not yet). */
+    private val followedTo = DoubleArray(notes.size) { Double.NaN }
+    /** Share of the next beat line's points earned so far (see [scoreBeats]). */
+    private val earned = DoubleArray(notes.size)
     private val holdBeats = IntArray(notes.size) { SongExport.holdBeats(notes[it]) }
     private var firstOpen = 0
 
@@ -172,9 +177,9 @@ class PlaySession(
     }
 
     fun pointerMove(pointer: Long, x: Double, t: Double) {
+        // Up to now, the finger was where it last was.
+        pointerNotes[pointer]?.let { i -> if (states[i] is State.Holding) scoreBeats(i, pointer, t) }
         pointerX[pointer] = x
-        val i = pointerNotes[pointer] ?: return
-        if (states[i] is State.Holding) scoreBeats(i, pointer, t)
     }
 
     fun pointerUp(pointer: Long, t: Double) {
@@ -211,15 +216,35 @@ class PlaySession(
         return abs(x - lane) <= windows.railTolerance
     }
 
-    /** Scores the beat lines of hold or rail [i] reached by [t], if the finger is on it. */
+    /**
+     * Follows hold or rail [i] up to song time [t], with the finger where it is now, and scores
+     * each beat line reached for the share of the time since the previous line that the finger
+     * was on the note (seen in play: 12 points a beat on a rail, 4.8 off it, and a mix for a
+     * beat partly on it).
+     */
     private fun scoreBeats(i: Int, pointer: Long, t: Double) {
-        val startBeat = notes[i].startBeat
-        val reached = (floor(timing.beatAt(minOf(t, ends[i])) + BEAT_EPS) - floor(startBeat + BEAT_EPS)).toInt()
-            .coerceIn(0, holdBeats[i])
-        if (reached <= beatsPassed[i]) return
-        val on = onNote(i, pointer, t)
-        repeat(reached - beatsPassed[i]) { if (on) score?.heldBeat() }
-        beatsPassed[i] = reached
+        if (beatsPassed[i] >= holdBeats[i]) return
+        val start = notes[i].startBeat
+        val to = minOf(timing.beatAt(minOf(t, ends[i])), notes[i].endBeat)
+        var from = followedTo[i].takeUnless { it.isNaN() } ?: start
+        if (to <= from) return
+        val share = if (onNote(i, pointer, t)) 1.0 else GameScore.OFF_NOTE_SHARE
+        while (beatsPassed[i] < holdBeats[i]) {
+            val line = floor(start + BEAT_EPS) + beatsPassed[i] + 1
+            if (line > to + BEAT_EPS) break
+            // The beat before this line (or the part of it the note covers).
+            val span = line - maxOf(start, line - 1)
+            earned[i] += (line - from) * share / span
+            score?.heldBeat(earned[i].coerceIn(0.0, 1.0))
+            earned[i] = 0.0
+            beatsPassed[i]++
+            from = line
+        }
+        if (to > from) {
+            val line = floor(start + BEAT_EPS) + beatsPassed[i] + 1
+            earned[i] += (to - from) * share / (line - maxOf(start, line - 1))
+        }
+        followedTo[i] = to
     }
 
     fun swipe(pointer: Long, direction: Swipe, t: Double) {

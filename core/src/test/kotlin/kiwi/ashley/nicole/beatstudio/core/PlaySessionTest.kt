@@ -109,21 +109,20 @@ class PlaySessionTest {
     private fun plainScore() = GameScore(Difficulty.Normal, stageCount = 1, rawMax = 48_000.0)
 
     @Test
-    fun `holds score each beat line passed with the finger on them`() {
+    fun `holds score beat lines for the time the finger was on them`() {
         val score = plainScore()
         val s = PlaySession(chart(Note.Hold(NotePoint(1.0, 1), NotePoint(4.0, 1))), timing, score = score)
         s.pointerDown(1, 1.0, 1.0)
         s.update(1.9)
         assertEquals(0L, score.shown)
-        s.update(2.0) // beat line 2, on the hold
+        s.update(2.0) // beat line 2: on the hold all along
         assertEquals(50L, score.shown)
-        s.pointerMove(1, 3.0, 2.5)
-        s.update(3.0) // beat line 3, off it
-        assertEquals(50L, score.shown)
-        s.pointerMove(1, 1.2, 3.5)
-        s.update(4.0) // beat line 4, on it again, and the hold completes
+        s.pointerMove(1, 3.0, 2.5) // on until now, then off
+        s.update(3.0) // beat line 3: half on, half off (0.5 + 0.5 × 0.4 of 50)
+        assertEquals(85L, score.shown)
+        s.update(4.0) // beat line 4: off all along, then the hold completes
         assertEquals(Judgement.PerfectPlus, last(s))
-        assertEquals(50L + 50 + 250, score.shown)
+        assertEquals(85L + 20 + 250, score.shown)
     }
 
     @Test
@@ -140,18 +139,22 @@ class PlaySessionTest {
     @Test
     fun `rails score beat lines where the finger follows them`() {
         val score = plainScore()
-        // Beat lines 2 and 3 count (a rail loses its last one): lanes 2 and 3 there.
+        // Beat lines 2 and 3 count (a rail loses its last one); the rail moves one lane a beat to lane 3.
         val rail = Note.Rail(listOf(NotePoint(1.0, 1), NotePoint(3.0, 3), NotePoint(4.0, 3)))
         val s = PlaySession(chart(rail), timing, score = score)
         s.pointerDown(1, 1.0, 1.0)
-        s.pointerMove(1, 2.0, 1.95)
-        s.update(2.0)
-        assertEquals(50L, score.shown)
-        s.pointerMove(1, 1.0, 2.9) // stays behind
-        s.update(3.0)
-        assertEquals(50L, score.shown)
+        // Frame by frame: follow the rail to beat 2, then stay in lane 2 while it moves on.
+        var t = 1.0
+        while (t < 4.0 - 1e-9) {
+            t += 0.05
+            s.pointerMove(1, minOf(t, 2.0), t)
+            s.update(t)
+            if (t in 2.01..2.04) assertEquals(50.0, score.total, 1e-9)
+        }
         s.update(4.0)
-        assertEquals(50L + 250, score.shown)
+        // Beat line 3: on for about three quarters of the beat, off for the rest.
+        assertEquals(50 + 50 * (0.75 + 0.25 * 0.4) + 250, score.total, 3.0)
+        assertEquals(Judgement.PerfectPlus, last(s))
     }
 
     @Test

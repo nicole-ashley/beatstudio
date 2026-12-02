@@ -14,8 +14,8 @@ import kotlin.math.roundToLong
  *   (info.json `maxScore`, or [SongExport.maxScore]).
  * - A note is worth 250 raw points × the multiplier × the judgement's share (Perfect+ 1,
  *   Perfect 0.8, Great 0.4, Miss 0). Each beat line a hold or rail crosses adds 50 raw points
- *   (not multiplied) as it is passed while the finger is on it ([heldBeat]), even if the
- *   hold is then let go too early. A hold or rail with an end swipe counts as two notes.
+ *   (not multiplied) as it is passed while held, even if the hold is then let go too early;
+ *   with the finger off the note, only [OFF_NOTE_SHARE] of that ([heldBeat]). A hold or rail with an end swipe counts as two notes.
  *   info.json `maxScore` does not always match that count (one community chart says 227,400
  *   where the count gives 244,200), so a full run can land above or below the total.
  * - The multiplier goes up with the streak of Perfect+ and Perfect notes: x2 after
@@ -67,9 +67,12 @@ class GameScore(
         repeat(notes) { addNote(judgement) }
     }
 
-    /** A beat line of a hold or rail passed with the finger on it (not multiplied). */
-    fun heldBeat() {
-        total += HOLD_BEAT * scale
+    /**
+     * A beat line of a hold or rail passed while it is held (not multiplied): [share] is 1 if
+     * the finger stayed on it since the previous line, down to [OFF_NOTE_SHARE] if it was off.
+     */
+    fun heldBeat(share: Double = 1.0) {
+        total += HOLD_BEAT * share * scale
     }
 
     private fun addNote(judgement: Judgement) {
@@ -93,6 +96,8 @@ class GameScore(
     companion object {
         const val NOTE = 250.0
         const val HOLD_BEAT = 50.0
+        /** Share of a hold beat's points earned with the finger off the note (4.8 of 12 seen in play). */
+        const val OFF_NOTE_SHARE = 0.4
         const val STAGE_BONUS = 2000.0
         /** Streak at which each multiplier starts: x1 at 0, x2 at 10, x3 at 25, x4 at 50, x5 at 100. */
         val STEPS = intArrayOf(0, 10, 25, 50, 100)
