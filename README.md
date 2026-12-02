@@ -28,7 +28,51 @@ Requirements: JDK 17 or newer. The app also needs the Android SDK (Android Studi
 Most phones use `arm64-v8a`; `adb shell getprop ro.product.cpu.abi` shows a device's ABI.
 
 On a machine without the Android SDK, set `BEAT_COMPOSER_CORE_ONLY=1` to build and test only `core`.
-CI builds both and attaches the debug APKs to each run.
+
+### Release signing
+
+`assembleRelease` signs with the key given by these Gradle properties (for example in
+`~/.gradle/gradle.properties`); without them the release APKs are unsigned:
+
+```properties
+beatstudioStoreFile=/path/to/beatstudio-release.jks
+beatstudioStorePassword=...
+beatstudioKeyAlias=beatstudio
+beatstudioKeyPassword=...   # defaults to the store password
+```
+
+`beatstudioVersionCode`, `beatstudioVersionName`, `beatstudioAppIdSuffix` and `beatstudioAppName`
+override the version, app ID and app name (CI sets them).
+
+### CI
+
+`.github/workflows/build.yml` runs the core tests and `assembleRelease` on every build:
+
+| Event | Output | Version | App ID |
+| --- | --- | --- | --- |
+| Pull request | APK artifacts, linked from one PR comment | `<next>-pr<N>.<run>` | `kiwi.ashley.nicole.beatstudio.pr<N>` |
+| Push to `main` | Beta pre-release `v<next>-beta.<commits>` (newest 5 kept) | `<next>-beta.<commits>` | `kiwi.ashley.nicole.beatstudio` |
+| Tag `vX.Y.Z` | Release named after the tag | `X.Y.Z` | `kiwi.ashley.nicole.beatstudio` |
+
+`<next>` is the minor version after the latest `vX.Y.Z` tag (`0.1.0` before the first one), and
+`<commits>` counts the commits since that tag. The versionCode is the workflow run number for every
+build, so it always goes up.
+
+Builds reuse the previous build's state (Gradle task history, Kotlin incremental data, the native build)
+through the Actions cache; each PR starts from `main`'s and its entries are deleted when it closes. Tagged
+releases are built without it.
+
+Repository secrets:
+
+| Secret | Use |
+| --- | --- |
+| `RELEASE_KEYSTORE_BASE64` | Release keystore, base64 (`base64 -w0 beatstudio-release.jks`) |
+| `RELEASE_KEYSTORE_PASSWORD` | Keystore password |
+| `RELEASE_KEY_ALIAS` | Key alias |
+| `RELEASE_KEY_PASSWORD` | Key password, if different from the keystore password |
+| `PR_KEY_SEED` | Random secret (`openssl rand -base64 32`). Each PR's signing key is derived from it and the PR number (`tools/ci/pr_keystore.py`), so all builds of a PR share a key and no two PRs do. |
+
+Without `PR_KEY_SEED`, PR APKs are unsigned. Beta and release builds fail without the release key.
 
 ### Test data
 
