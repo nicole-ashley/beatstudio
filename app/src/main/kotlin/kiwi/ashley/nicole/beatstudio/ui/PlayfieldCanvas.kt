@@ -514,13 +514,18 @@ fun PlayfieldCanvas(
             }
             return (room - laneW * 0.08f).coerceIn(tileH, tallH)
         }
-        // Under the hit line, a column of light where a note is held (in the colour of its press), or
-        // where a tap was just hit (fading).
+        // A straight column of light where a note is held (in the colour of its press), or where a tap
+        // was just hit (fading): solid below the hit line, fading out from the line to the top. It stays
+        // straight for rails too, moving sideways with them.
         val glowW = tileW + maxOf(2f, tileH * 0.05f) * 6
-        fun touchGlow(x: Float, c: Color, alpha: Float = 1f) = drawRect(
-            Brush.verticalGradient(listOf(c.copy(alpha = alpha), c.copy(alpha = 0.6f * alpha)), startY = hitY, endY = size.height),
-            Offset(x - glowW / 2, hitY), Size(glowW, size.height - hitY),
-        )
+        fun touchGlow(x: Float, c: Color, alpha: Float = 1f) {
+            val left = x - glowW / 2
+            drawRect(c.copy(alpha = alpha), Offset(left, hitY), Size(glowW, size.height - hitY))
+            drawRect(
+                Brush.verticalGradient(listOf(Color.Transparent, c.copy(alpha = alpha)), startY = 0f, endY = hitY),
+                Offset(left, 0f), Size(glowW, hitY),
+            )
+        }
         session?.events?.let { events ->
             val tapGlow = 0.25
             for (k in events.indices.reversed()) {
@@ -964,7 +969,7 @@ private fun DrawScope.drawRail(
     tileH: Float,
     beatNow: Double,
     hitY: Float,
-    // While playing: the colour of the held glow (the press's accuracy, red off the rail), else null.
+    // While playing: the colour of the held glow, non-null while the rail is held (the glow itself is drawn first).
     heldColour: Color? = null,
     // A hold (a rail that stays in its lane) starts with a line across instead of a dot.
     holdHead: Boolean = false,
@@ -1035,10 +1040,6 @@ private fun DrawScope.drawRail(
                 drawPath(outlinePath, color, style = Stroke(width, cap = StrokeCap.Butt, join = StrokeJoin.Round))
             }
         }
-    }
-    // Held: a halo around the rail in the glow's colour (the column under the hit line is drawn first).
-    heldColour?.let { c ->
-        tilePart(tileW + inset * 6, tileH * 0.45f + inset * 3, tailRoom + inset * 3, c)
     }
     tilePart(tileW, tileH * 0.45f, tailRoom, Color.Black.copy(alpha = 0.35f), dy = tileH * 0.05f)
     tilePart(tileW, tileH * 0.45f, tailRoom, if (pressed) Color(0xFFC9CED6) else Color(0xFF6A7680))
