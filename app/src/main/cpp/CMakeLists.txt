@@ -13,7 +13,7 @@ FetchContent_Declare(ogg
     SOURCE_SUBDIR none)
 FetchContent_Declare(vorbis
     URL https://github.com/xiph/vorbis/archive/refs/tags/v1.3.7.tar.gz
-    URL_HASH SHA256=0000000000000000000000000000000000000000000000000000000000000000
+    URL_HASH SHA256=270c76933d0934e42c5ee0a54a36280e2d87af1de3cc3e584806357e237afd13
     SOURCE_SUBDIR none)
 FetchContent_MakeAvailable(ogg vorbis)
 
