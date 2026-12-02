@@ -129,7 +129,7 @@ interface EditInput {
  * With [editor], the paused field shows the manual editor: every note (also below the hit
  * line), the selection, the note being drawn or moved, and the rail tool's points.
  * [editInput] gets its touches. [issues] are marked in red.
- * [timing] marks each passage along the left edge in its tap timing colour (see [timingColour]),
+ * [timing] marks each passage to check along the left edge in its tap timing colour (see [timingColour]),
  * and [timingNotes] outlines each note that stands out in its colour.
  */
 @Composable
@@ -604,13 +604,14 @@ fun PlayfieldCanvas(
             drawIssue(x, yOf(note.startBeat), tileW, tileH)
         }
 
-        // Tap timing: a bar along the left edge, in the passage's colour.
+        // Tap timing: a bar along the left edge, in the colour of each passage to check (OK ones
+        // only show under the scrub bar: a blue line here looks like part of the track).
         for (p in timing) {
+            if (p.level == TimingLevel.Ok) continue
             val y0 = yOf(p.startBeat)
             val y1 = yOf(p.endBeat)
             if (maxOf(y0, y1) < 0f || minOf(y0, y1) > size.height) continue
-            val alpha = if (p.level == TimingLevel.Ok) 0.4f else 0.9f
-            drawLine(timingColour(p.level).copy(alpha = alpha), Offset(5f, y0), Offset(5f, y1), 10f)
+            drawLine(timingColour(p.level).copy(alpha = 0.9f), Offset(5f, y0), Offset(5f, y1), 10f)
         }
         // Single notes that stand out: an outline in their colour (only while the note is on the track).
         for (n in timingNotes) {

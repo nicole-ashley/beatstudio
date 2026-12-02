@@ -12,6 +12,7 @@ import kiwi.ashley.nicole.beatstudio.core.play.TapTimings.Tap
 import kiwi.ashley.nicole.beatstudio.core.play.TimingLevel
 import kiwi.ashley.nicole.beatstudio.core.play.TimingNote
 import kiwi.ashley.nicole.beatstudio.core.play.TimingPassage
+import kiwi.ashley.nicole.beatstudio.core.play.TimingReport
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -36,10 +37,13 @@ class TapTimingTest {
 
     private fun analyse(taps: List<Tap>) = TapTimings.analyseTaps(taps)!!
 
+    private fun flaggedPassages(report: TimingReport) = report.passages.filter { it.level != TimingLevel.Ok }
+
     @Test
     fun `player scatter and a constant delay flag nothing`() {
         val report = analyse(play(Player(spread = 0.025, bias = 0.030), bars = 16))
-        assertTrue(report.flagged.isEmpty(), "flagged ${report.flagged}")
+        // One run: a stray tap can ask to check its note, but nothing more.
+        assertTrue(report.flagged.all { it is TimingNote && it.level == TimingLevel.Attention }, "flagged ${report.flagged}")
         assertEquals(0.030, report.overall, 0.012)
         assertEquals(0.025, report.spread, 0.010)
         // OK bars join into one passage.
@@ -53,9 +57,8 @@ class TapTimingTest {
         // Bar 5 (beats 20 to 24) is 50 ms early in the chart: taps land 50 ms late on it.
         val report = analyse(play(Player(spread = 0.020, bias = 0.015), bars = 12) { if (it in 20.0..23.9) 0.050 else 0.0 })
         // Only the passage: its notes, even at its edges, are not flagged one by one.
-        val flagged = report.flagged
-        assertEquals(1, flagged.size, "flagged $flagged")
-        val p = flagged[0] as TimingPassage
+        val p = flaggedPassages(report).single()
+        assertTrue(report.notes.none { it.beat in 16.0..28.0 }, "notes ${report.notes}")
         assertEquals(TimingLevel.Worst, p.level)
         assertEquals(20.0, p.startBeat)
         assertEquals(24.0, p.endBeat)
@@ -64,8 +67,8 @@ class TapTimingTest {
 
     @Test
     fun `a smaller offset needs attention`() {
-        val report = analyse(play(Player(spread = 0.010, seed = 3), bars = 12) { if (it in 8.0..11.9) -0.028 else 0.0 })
-        val p = report.flagged.single() as TimingPassage
+        val report = analyse(play(Player(spread = 0.010, seed = 3), bars = 12) { if (it in 8.0..11.9) -0.020 else 0.0 })
+        val p = flaggedPassages(report).single()
         assertEquals(TimingLevel.Attention, p.level)
         assertTrue(p.offset < 0)
     }
@@ -77,10 +80,12 @@ class TapTimingTest {
         val report = analyse(taps)
         assertTrue(report.passages.all { it.level == TimingLevel.Ok })
         // One tap cannot tell a slip from a misplaced note: the note needs attention, not more.
-        assertEquals(TimingLevel.Attention, report.notes.single().level)
+        assertEquals(TimingLevel.Attention, report.notes.single { it.beat == taps[13].beat }.level)
+        assertTrue(report.notes.none { it.level == TimingLevel.Worst })
         // Played again on time, the note is fine.
         val again = analyse(taps + play(Player(spread = 0.015, seed = 2), bars = 8) + play(Player(spread = 0.015, seed = 3), bars = 8))
-        assertTrue(again.flagged.isEmpty(), "flagged ${again.flagged}")
+        assertTrue(again.notes.none { it.beat == taps[13].beat }, "notes ${again.notes}")
+        assertTrue(again.flagged.none { it.level == TimingLevel.Worst }, "flagged ${again.flagged}")
     }
 
     @Test

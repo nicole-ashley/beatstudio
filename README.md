@@ -275,12 +275,13 @@ song is opened or a delay setting changes. A missed note counts too when you tou
 missed more than hit, and those touches show by how much. Only notes judged while playing count. Your offset over the whole song (left over from the
 audio and tap delays) is taken out, then each bar is judged by the median of its taps against how
 much your taps scatter: one bad tap does not count, a shared lean across several notes does. Each
-passage is **worst** (red, 40 ms or more), **needs attention** (orange, 20 ms or more) or **OK**
-(blue), shown under the scrub bar in Test and along the left edge of the track in Test and Edit.
+passage is **worst** (red, 30 ms or more), **needs attention** (orange, 15 ms or more) or **OK**
+(blue), shown under the scrub bar in Test; passages to check also show along the left edge of the
+track in Test and Edit.
 
 Each note is also judged against the notes around it in its passage, so one misplaced note shows
-even in a passage that is fine. A note needs attention from 40 ms off its neighbours (and well
-beyond your scatter), and is the worst from 60 ms. One tap cannot tell a slip from a misplaced
+even in a passage that is fine. A note needs attention from 30 ms off its neighbours (and well
+beyond your scatter), and is the worst from 50 ms. One tap cannot tell a slip from a misplaced
 note, so after one run a note is at most orange: play the passage again, and slips fade while
 real problems turn red. These notes get an outline in their colour on the track, and a tick over
 the scrub bar.

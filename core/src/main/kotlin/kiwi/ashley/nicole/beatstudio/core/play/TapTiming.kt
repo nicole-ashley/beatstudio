@@ -202,28 +202,28 @@ class TapTimings {
          * A single note needs attention from this far off its neighbours: less is too close to a
          * player's slip to tell apart from one tap. A misplaced note is usually a grid step off.
          */
-        const val NOTE_ATTENTION_SECONDS = 0.040
+        const val NOTE_ATTENTION_SECONDS = 0.030
 
         /** A single note is the worst from this far off its neighbours. */
-        const val NOTE_WORST_SECONDS = 0.060
+        const val NOTE_WORST_SECONDS = 0.050
 
         /**
          * How many times what chance explains a bar's offset must be to need attention (one more
-         * for the worst). About one bar in 400 of a well-timed chart passes 3 by chance.
+         * for the worst). About one bar in 80 of a well-timed chart passes 2.5 by chance.
          */
-        const val BAR_CONFIDENCE = 3.0
+        const val BAR_CONFIDENCE = 2.5
 
         /**
          * As [BAR_CONFIDENCE], for a single note: stricter, as a chart has many more notes than
-         * bars. With one tap and a typical 25 ms scatter, a note needs attention from 100 ms off.
+         * bars. With one tap and a typical 25 ms scatter, a note needs attention from 75 ms off.
          */
-        const val NOTE_CONFIDENCE = 4.0
+        const val NOTE_CONFIDENCE = 3.0
 
         /** Offsets from this much need attention: players feel a note this far off. */
-        const val ATTENTION_SECONDS = 0.020
+        const val ATTENTION_SECONDS = 0.015
 
         /** Offsets from this much are the worst: they turn Perfect+ hits into Perfects. */
-        const val WORST_SECONDS = 0.040
+        const val WORST_SECONDS = 0.030
 
         /** The scatter is never taken as less than this, so a few lucky taps do not flag everything. */
         const val MIN_SPREAD_SECONDS = 0.010
