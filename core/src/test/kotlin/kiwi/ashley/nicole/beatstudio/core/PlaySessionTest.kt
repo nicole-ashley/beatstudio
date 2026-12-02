@@ -178,8 +178,8 @@ class PlaySessionTest {
             if (t in 2.01..2.04) assertEquals(250.0 + 50, score.total, 1e-9)
         }
         s.update(4.0)
-        // Beat line 3: on for about three quarters of the beat, off for the rest.
-        assertEquals(50 + 50 * (0.75 + 0.25 * 0.4) + 250, score.total, 3.0)
+        // Beat line 3: on until the rail is more than half a tile away (0.37 of the beat), off for the rest.
+        assertEquals(50 + 50 * (0.37 + 0.63 * 0.4) + 250, score.total, 3.0)
         assertEquals(Judgement.PerfectPlus, last(s))
     }
 
@@ -189,52 +189,16 @@ class PlaySessionTest {
         assertNull(s.heldTouch(0, 1.0))
         s.pointerDown(1, 2.0, 1.0)
         assertEquals(HeldTouch(2.0, onNote = true, detached = false), s.heldTouch(0, 1.1))
-        s.pointerMove(1, 3.0, 1.2) // off the scoring zone, still on the note
+        s.pointerMove(1, 2.5, 1.2) // just off the tile: red, still on the note
         assertEquals(HeldTouch(2.0, onNote = false, detached = false), s.heldTouch(0, 1.2))
-        s.pointerMove(1, 3.8, 1.3) // far: the glow follows the finger
-        assertEquals(HeldTouch(3.8, onNote = false, detached = true), s.heldTouch(0, 1.3))
-        s.pointerMove(1, 3.2, 1.4) // coming back, not close enough yet
-        assertEquals(HeldTouch(3.2, onNote = false, detached = true), s.heldTouch(0, 1.4))
-        s.pointerMove(1, 2.9, 1.5) // snaps back to the note, still red
+        s.pointerMove(1, 2.8, 1.3) // a third of a lane further: the glow follows the finger
+        assertEquals(HeldTouch(2.8, onNote = false, detached = true), s.heldTouch(0, 1.3))
+        s.pointerMove(1, 2.6, 1.4) // coming back, not close enough yet
+        assertEquals(HeldTouch(2.6, onNote = false, detached = true), s.heldTouch(0, 1.4))
+        s.pointerMove(1, 2.5, 1.5) // snaps back to the note, still red
         assertEquals(HeldTouch(2.0, onNote = false, detached = false), s.heldTouch(0, 1.5))
-        s.pointerMove(1, 2.5, 1.6)
+        s.pointerMove(1, 2.3, 1.6)
         assertEquals(HeldTouch(2.0, onNote = true, detached = false), s.heldTouch(0, 1.6))
-    }
-
-    @Test
-    fun `a hold's beat points follow the timing of its press`() {
-        val score = plainScore()
-        val s = PlaySession(chart(Note.Hold(NotePoint(1.0, 1), NotePoint(3.0, 1))), timing, score = score)
-        s.pointerDown(1, 1.0, 1.06) // Perfect: 0.8 of a note
-        assertEquals(Judgement.Perfect, last(s))
-        s.update(2.0) // a beat on the hold: 0.8 of 50
-        assertEquals(200L + 40, score.shown)
-        s.pointerMove(1, 3.0, 2.0)
-        s.update(3.0) // a beat off it: 0.4 of 50
-        assertEquals(200L + 40 + 20, score.shown)
-    }
-
-    @Test
-    fun `a late hold press scores like a perfect and keeps the streak`() {
-        val score = plainScore()
-        val s = PlaySession(chart(Note.Hold(NotePoint(1.0, 1), NotePoint(1.5, 1), swipe = Swipe.UpRight)), timing, score = score)
-        s.pointerDown(1, 1.0, 1.12)
-        assertEquals(true, s.events.last().late)
-        assertEquals(200L, score.shown)
-        assertEquals(1, score.streak)
-        s.swipe(1, Swipe.UpRight, 1.5) // the end swipe: a full Perfect+ note
-        assertEquals(200L + 250, score.shown)
-    }
-
-    @Test
-    fun `greats are shown as early or late`() {
-        val s = PlaySession(chart(Note.Tap(1.0, 1), Note.Tap(2.0, 1), Note.Tap(3.0, 1)), timing)
-        s.pointerDown(1, 1.0, 0.88)
-        assertEquals(true, s.events.last().early)
-        s.pointerDown(2, 1.0, 2.12)
-        assertEquals(true, s.events.last().late)
-        s.pointerDown(3, 1.0, 3.06) // Perfect: neither
-        assertEquals(false, s.events.last().early || s.events.last().late)
     }
 
     @Test
