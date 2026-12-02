@@ -451,7 +451,7 @@ private fun TestResults(vm: PlayerViewModel) {
     val c = s.counts
     // One row as tall as Record's info row, so Test and Record panels match.
     Row(Modifier.fillMaxWidth().height(INFO_ROW_HEIGHT).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        for ((label, j) in listOf("P+" to Judgement.PerfectPlus, "Perfect" to Judgement.Perfect, "Great" to Judgement.Great, "Miss" to Judgement.Miss)) {
+        for ((label, j) in listOf("P+" to Judgement.PerfectPlus, "Perfect" to Judgement.Perfect, "Early/Late" to Judgement.Great, "Miss" to Judgement.Miss)) {
             Box(
                 Modifier.weight(1f).height(38.dp).padding(2.dp).background(Palette.surface, RoundedCornerShape(8.dp)),
                 contentAlignment = Alignment.Center,

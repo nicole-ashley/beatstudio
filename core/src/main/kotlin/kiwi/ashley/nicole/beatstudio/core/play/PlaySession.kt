@@ -49,7 +49,18 @@ data class HitWindows(
 data class HeldTouch(val x: Double, val onNote: Boolean, val detached: Boolean)
 
 /** A judgement event for UI feedback. */
-data class HitEvent(val noteIndex: Int, val judgement: Judgement, val songSeconds: Double, val lane: Int)
+data class HitEvent(
+    val noteIndex: Int,
+    val judgement: Judgement,
+    val songSeconds: Double,
+    val lane: Int,
+    /** Seconds late (negative: early) of a hit; 0 for a miss. */
+    val error: Double = 0.0,
+) {
+    /** The game shows a Great as EARLY or LATE. */
+    val early: Boolean get() = judgement == Judgement.Great && error < 0
+    val late: Boolean get() = judgement == Judgement.Great && error >= 0
+}
 
 /** Classifies a drag into a swipe direction, or null if it is too short. */
 fun classifySwipe(dx: Float, dy: Float, minDistance: Float, allowDiagonals: Boolean = true): Swipe? {
@@ -83,8 +94,8 @@ fun classifySwipe(dx: Float, dy: Float, minDistance: Float, allowDiagonals: Bool
  * As in the game, a hold or rail is judged when it is pressed. Lifting the finger early only
  * stops it scoring (it leaves the track), and misses its end swipe if it has one; drifting off
  * it does not break it. While it is held, each beat line it crosses scores its points (see
- * [GameScore.heldBeat]): all of them for the time the finger was on it since the last line,
- * [GameScore.OFF_NOTE_SHARE] of them for the time it was off.
+ * [GameScore.heldBeat]) for the time since the last line: the press's share of them (see
+ * [GameScore.share]) while the finger was on it, at most [GameScore.OFF_NOTE_SHARE] while it was off.
  *
  * Input uses song time in seconds and a horizontal lane position `x` where lane `n`
  * spans `n - 0.5 .. n + 0.5` (so lane 1 is centred on 1.0). Call [update] every frame.
@@ -159,8 +170,8 @@ class PlaySession(
     private fun perfectSizeAt(seconds: Double) = perfectSizes.at(timing.beatAt(seconds))
 
     /** Judges a tap, or a whole hold or rail missed at its start (with its end swipe, if any), and closes it. */
-    private fun finish(index: Int, judgement: Judgement, at: Double) {
-        report(index, judgement, at)
+    private fun finish(index: Int, judgement: Judgement, at: Double, error: Double = 0.0) {
+        report(index, judgement, at, error)
         score?.judged(notes[index], judgement)
         close(index, judgement)
     }
@@ -169,15 +180,15 @@ class PlaySession(
      * Judges one part of a hold or rail: its press, or its end swipe. The press is shown as the
      * note starts; letting go early afterwards only stops its beat points.
      */
-    private fun judgePart(index: Int, judgement: Judgement, at: Double) {
-        report(index, judgement, at)
+    private fun judgePart(index: Int, judgement: Judgement, at: Double, error: Double = 0.0) {
+        report(index, judgement, at, error)
         score?.judgedPart(judgement)
     }
 
-    private fun report(index: Int, judgement: Judgement, at: Double) {
+    private fun report(index: Int, judgement: Judgement, at: Double, error: Double) {
         if (judgement == Judgement.Miss) combo = 0 else combo++
         maxCombo = maxOf(maxCombo, combo)
-        _events += HitEvent(index, judgement, at, notes[index].lane)
+        _events += HitEvent(index, judgement, at, notes[index].lane, if (judgement == Judgement.Miss) 0.0 else error)
     }
 
     /** The note is over and leaves the track. */
@@ -205,13 +216,13 @@ class PlaySession(
         pointerNotes[pointer] = best
         when {
             note is Note.Tap && note.swipe != null -> states[best] = State.AwaitingSwipe(pointer, bestError)
-            note is Note.Tap -> finish(best, windows.judge(bestError, perfectSizeAt(t)), t)
+            note is Note.Tap -> finish(best, windows.judge(bestError, perfectSizeAt(t)), t, bestError)
             else -> {
                 val j = windows.judge(bestError, perfectSizeAt(t))
                 if (j == Judgement.Miss) {
                     finish(best, j, t)
                 } else {
-                    judgePart(best, j, t)
+                    judgePart(best, j, t, bestError)
                     states[best] = State.Holding(pointer, j)
                 }
             }
@@ -284,7 +295,9 @@ class PlaySession(
         val to = minOf(timing.beatAt(minOf(t, ends[i])), notes[i].endBeat)
         var from = followedTo[i].takeUnless { it.isNaN() } ?: start
         if (to <= from) return
-        val share = if (onNote(i, pointer, t)) 1.0 else GameScore.OFF_NOTE_SHARE
+        // On the note, the press's share (as for a note: Perfect+ all, Great 0.4); off it, no more than 0.4.
+        val press = GameScore.share((states[i] as? State.Holding)?.startJudgement ?: Judgement.PerfectPlus)
+        val share = if (onNote(i, pointer, t)) press else minOf(press, GameScore.OFF_NOTE_SHARE)
         while (beatsPassed[i] < holdBeats[i]) {
             val line = floor(start + BEAT_EPS) + beatsPassed[i] + 1
             if (line > to + BEAT_EPS) break
@@ -309,12 +322,12 @@ class PlaySession(
         when (val s = states[i]) {
             is State.AwaitingSwipe -> {
                 val j = if (direction == note.swipe) windows.judge(s.downError, perfectSizeAt(t)) else Judgement.Miss
-                finish(i, j, t)
+                finish(i, j, t, s.downError)
             }
             is State.Holding -> if (note.swipe != null && t >= ends[i] - windows.great) {
                 scoreBeats(i, s.pointer, t)
                 val j = if (direction == note.swipe) windows.judge(t - ends[i], perfectSizeAt(t)) else Judgement.Miss
-                judgePart(i, j, t)
+                judgePart(i, j, t, t - ends[i])
                 close(i, s.startJudgement)
             }
             else -> Unit

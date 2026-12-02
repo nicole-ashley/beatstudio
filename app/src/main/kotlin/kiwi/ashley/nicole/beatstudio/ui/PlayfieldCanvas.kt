@@ -649,7 +649,8 @@ fun PlayfieldCanvas(
             val (text, color) = when (ev.judgement) {
                 Judgement.PerfectPlus -> "PERFECT+" to Palette.perfectPlus
                 Judgement.Perfect -> "PERFECT" to Palette.perfect
-                Judgement.Great -> "GREAT" to Palette.great
+                // The game shows a Great as early or late.
+                Judgement.Great -> (if (ev.early) "EARLY" else "LATE") to Palette.great
                 Judgement.Miss -> "MISS" to Palette.miss
             }
             // Heavy italic letters with a coloured glow, popping in slightly larger and settling.

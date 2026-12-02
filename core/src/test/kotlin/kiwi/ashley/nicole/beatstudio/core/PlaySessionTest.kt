@@ -202,6 +202,30 @@ class PlaySessionTest {
     }
 
     @Test
+    fun `a hold's beat points follow the timing of its press`() {
+        val score = plainScore()
+        val s = PlaySession(chart(Note.Hold(NotePoint(1.0, 1), NotePoint(3.0, 1))), timing, score = score)
+        s.pointerDown(1, 1.0, 1.06) // Perfect: 0.8 of a note
+        assertEquals(Judgement.Perfect, last(s))
+        s.update(2.0) // a beat on the hold: 0.8 of 50
+        assertEquals(200L + 40, score.shown)
+        s.pointerMove(1, 3.0, 2.0)
+        s.update(3.0) // a beat off it: 0.4 of 50
+        assertEquals(200L + 40 + 20, score.shown)
+    }
+
+    @Test
+    fun `greats are shown as early or late`() {
+        val s = PlaySession(chart(Note.Tap(1.0, 1), Note.Tap(2.0, 1), Note.Tap(3.0, 1)), timing)
+        s.pointerDown(1, 1.0, 0.88)
+        assertEquals(true, s.events.last().early)
+        s.pointerDown(2, 1.0, 2.12)
+        assertEquals(true, s.events.last().late)
+        s.pointerDown(3, 1.0, 3.06) // Perfect: neither
+        assertEquals(false, s.events.last().early || s.events.last().late)
+    }
+
+    @Test
     fun `classifies swipe directions`() {
         assertEquals(Swipe.Up, classifySwipe(0f, -100f, 10f))
         assertEquals(Swipe.DownRight, classifySwipe(70f, 70f, 10f))
