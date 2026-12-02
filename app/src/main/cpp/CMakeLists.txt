@@ -4,13 +4,16 @@ cmake_minimum_required(VERSION 3.22.1)
 project(beatvorbis C)
 
 include(FetchContent)
+# URL_HASH: the build stops if a download is not exactly the archive checked here.
 # SOURCE_SUBDIR points at a folder that does not exist, so FetchContent only downloads the sources
 # and their own CMake files are not used: the few files we need are compiled below.
 FetchContent_Declare(ogg
     URL https://github.com/xiph/ogg/archive/refs/tags/v1.3.5.tar.gz
+    URL_HASH SHA256=f6f1b04cfa4e98b70ffe775d5e302d9c6b98541f05159af6de2d6617817ed7d6
     SOURCE_SUBDIR none)
 FetchContent_Declare(vorbis
     URL https://github.com/xiph/vorbis/archive/refs/tags/v1.3.7.tar.gz
+    URL_HASH SHA256=270c76933d0934e42c5ee0a54a36280e2d87af1de3cc3e584806357e237afd13
     SOURCE_SUBDIR none)
 FetchContent_MakeAvailable(ogg vorbis)
 

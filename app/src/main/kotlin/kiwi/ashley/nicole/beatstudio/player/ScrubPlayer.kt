@@ -1,7 +1,6 @@
 package kiwi.ashley.nicole.beatstudio.player
 
 import android.media.AudioAttributes
-import android.media.AudioFormat
 import android.media.AudioTrack
 import android.os.Process
 import kiwi.ashley.nicole.beatstudio.core.audio.ScrubAudio
@@ -19,29 +18,7 @@ class ScrubPlayer(audio: ScrubAudio) {
     private val head = ScrubHead(audio, sampleRate)
     private val wake = java.lang.Object()
 
-    private val track: AudioTrack = AudioTrack.Builder()
-        .setAudioAttributes(
-            AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_MEDIA)
-                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                .build(),
-        )
-        .setAudioFormat(
-            AudioFormat.Builder()
-                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                .setSampleRate(sampleRate)
-                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                .build(),
-        )
-        .setTransferMode(AudioTrack.MODE_STREAM)
-        .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
-        .setBufferSizeInBytes(
-            maxOf(
-                AudioTrack.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT),
-                CHUNK_FRAMES * 2 * 4,
-            ),
-        )
-        .build()
+    private val track: AudioTrack = lowLatencyMonoTrack(sampleRate, CHUNK_FRAMES, AudioAttributes.USAGE_MEDIA, AudioAttributes.CONTENT_TYPE_MUSIC)
         .apply {
             // Only a few chunks queued ahead: the sound follows the finger closely. The track
             // keeps the larger allocation in case this is too little for the phone.

@@ -1,10 +1,13 @@
 package kiwi.ashley.nicole.beatstudio.ui
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
@@ -330,7 +333,10 @@ fun PlayfieldCanvas(
     } else Modifier
 
     // The song's waveform as pictures, made once per waveform.
-    val waveImage = remember(waveform) { WaveformImage(waveform) }
+    // Drawn in the background the first time (the track shows without it meanwhile), then kept.
+    val waveImage by produceState(WaveformImage.cached(waveform), waveform) {
+        if (value == null && waveform != null) value = withContext(Dispatchers.Default) { WaveformImage.of(waveform) }
+    }
 
     // What each tap must make room for, from the whole chart (not only the notes on screen, so a tap
     // keeps its height as notes scroll in and out). Worked out once per chart change, not every frame.
@@ -338,8 +344,12 @@ fun PlayfieldCanvas(
     val editedNotes = editor?.previews
     val hiddenNotes = editor?.hidden
     val tapRoom = remember(chartNotes, previewNotes, editedNotes, hiddenNotes, playfield.laneCount) {
-        tapObstacles((chartNotes + previewNotes + editedNotes.orEmpty()).filter { hiddenNotes == null || it !in hiddenNotes }, playfield.laneCount)
+        val hidden = hiddenNotes?.toHashSet()
+        tapObstacles((chartNotes + previewNotes + editedNotes.orEmpty()).filter { hidden == null || it !in hidden }, playfield.laneCount)
     }
+
+    val edge = Palette.trackEdge
+    val edgeBrush = remember(edge) { Brush.verticalGradient(0f to edge.copy(alpha = 0f), 0.4f to edge, 1f to edge.copy(alpha = 0.6f)) }
 
     // Clipped: holds and rails reaching past the track must not draw over the header and controls.
     Canvas(modifier.clipToBounds().then(input)) {
@@ -364,11 +374,7 @@ fun PlayfieldCanvas(
         // Backdrop, then glassy lanes that fade out towards the top, where the notes come from.
         drawRect(Palette.backdrop)
         for (i in 0 until laneCount) {
-            val fill = if (i % 2 == 0) Palette.laneA else Palette.laneB
-            drawRect(
-                Brush.verticalGradient(0f to fill.copy(alpha = 0f), 0.35f to fill, 1f to fill, startY = 0f, endY = size.height),
-                Offset(i * laneW, 0f), Size(laneW, size.height),
-            )
+            drawRect(LANE_BRUSHES[i % 2], Offset(i * laneW, 0f), Size(laneW, size.height))
             if (i > 0) {
                 val x = i * laneW
                 // A soft glow around a thin divider.
@@ -379,10 +385,7 @@ fun PlayfieldCanvas(
         // Neon edges along both sides of the track.
         for (x in listOf(1.5f, size.width - 1.5f)) {
             drawLine(Palette.trackEdge.copy(alpha = 0.18f), Offset(x, 0f), Offset(x, size.height), 14f)
-            drawLine(
-                Brush.verticalGradient(0f to Palette.trackEdge.copy(alpha = 0f), 0.4f to Palette.trackEdge, 1f to Palette.trackEdge.copy(alpha = 0.6f)),
-                Offset(x, 0f), Offset(x, size.height), 3f,
-            )
+            drawLine(edgeBrush, Offset(x, 0f), Offset(x, size.height), 3f)
         }
 
         // The music's waveform along the track, centred, behind the grid and notes.
@@ -397,7 +400,7 @@ fun PlayfieldCanvas(
                 val tint = ColorFilter.tint(Palette.accentAlt)
                 for (i in 1 until cuts.size) {
                     val a = cuts[i - 1]; val b = cuts[i]
-                    waveImage.draw(this, a, b, yBottom = (hitY - playfield.positionOf(a, songSeconds) * unit).toFloat(),
+                    waveImage?.draw(this, a, b, yBottom = (hitY - playfield.positionOf(a, songSeconds) * unit).toFloat(),
                         yTop = (hitY - playfield.positionOf(b, songSeconds) * unit).toFloat(),
                         left = size.width / 2 - maxHalf, width = maxHalf * 2, tint = tint, alpha = 0.14f)
                 }
@@ -790,11 +793,11 @@ private fun DrawScope.drawArrow(center: Offset, half: Float, swipe: Swipe, color
  * A song's waveform drawn once into pictures (time runs up, one row per waveform bucket, split in
  * chunks a phone can hold as textures), so the track only stretches parts of them each frame.
  */
-private class WaveformImage(private val waveform: Waveform?) {
-    private val chunks: List<ImageBitmap> by lazy { build() }
+private class WaveformImage private constructor(private val waveform: Waveform) {
+    private val chunks: List<ImageBitmap> = build()
 
     private fun build(): List<ImageBitmap> {
-        val w = waveform ?: return emptyList()
+        val w = waveform
         val peaks = w.peaks
         val list = ArrayList<ImageBitmap>()
         var start = 0
@@ -818,7 +821,7 @@ private class WaveformImage(private val waveform: Waveform?) {
 
     /** Draws song time [from]..[to] between [yBottom] (at [from]) and [yTop] (at [to]). */
     fun draw(scope: DrawScope, from: Double, to: Double, yBottom: Float, yTop: Float, left: Float, width: Float, tint: ColorFilter, alpha: Float) {
-        val w = waveform ?: return
+        val w = waveform
         val bps = w.bucketsPerSecond
         val r0 = (from * bps).coerceAtLeast(0.0)
         val r1 = minOf(to * bps, w.peaks.size.toDouble())
@@ -853,9 +856,19 @@ private class WaveformImage(private val waveform: Waveform?) {
         }
     }
 
-    private companion object {
-        const val WIDTH = 256
-        const val CHUNK_ROWS = 2048
+    companion object {
+        private const val WIDTH = 256
+        private const val CHUNK_ROWS = 2048
+
+        /** The song's pictures, kept while it is open, so coming back to the editor does not draw them again. */
+        @Volatile
+        private var last: WaveformImage? = null
+
+        /** The pictures of [waveform] when they are made already, else null. */
+        fun cached(waveform: Waveform?): WaveformImage? = last?.takeIf { waveform != null && it.waveform === waveform }
+
+        /** Makes the pictures of [waveform] (slow: call off the main thread) and keeps them. */
+        fun of(waveform: Waveform): WaveformImage = cached(waveform) ?: WaveformImage(waveform).also { last = it }
     }
 }
 
@@ -863,6 +876,11 @@ private class WaveformImage(private val waveform: Waveform?) {
 private const val TILE_WIDTH = 0.74f
 
 /** Something a tap must keep clear of: another tap ([tap], one beat) or a stretch of a hold or rail in its lane. */
+/** The glassy lanes, alternating, fading out towards the top (they span the full height drawn). */
+private val LANE_BRUSHES = listOf(Palette.laneA, Palette.laneB).map { fill ->
+    Brush.verticalGradient(0f to fill.copy(alpha = 0f), 0.35f to fill, 1f to fill)
+}
+
 private class Obstacle(val start: Double, val end: Double, val tap: Boolean)
 
 /**
@@ -896,19 +914,38 @@ private fun tapObstacles(notes: List<Note>, laneCount: Int): Map<Note.Tap, List<
     val result = HashMap<Note.Tap, List<Obstacle>>()
     for ((lane, taps) in notes.filterIsInstance<Note.Tap>().groupBy { it.lane }) {
         val sorted = taps.sortedBy { it.beat }
+        // Sorted once per lane, so each tap finds its stretches by bisection (this runs every frame
+        // while a hold is recorded or a note dragged).
         val laneSpans = spans.getOrNull(lane).orEmpty()
+        val byStart = laneSpans.sortedBy { it.start }
+        val byEnd = laneSpans.sortedBy { it.end }
+        val longest = laneSpans.maxOfOrNull { it.end - it.start } ?: 0.0
         for ((i, tap) in sorted.withIndex()) {
             val list = ArrayList<Obstacle>(4)
             sorted.getOrNull(i - 1)?.let { list += Obstacle(it.beat, it.beat, tap = true) }
             sorted.getOrNull(i + 1)?.let { list += Obstacle(it.beat, it.beat, tap = true) }
             // The nearest stretch below, above, and any the tap sits in.
-            laneSpans.filter { it.end < tap.beat }.maxByOrNull { it.end }?.let { list += it }
-            laneSpans.filter { it.start > tap.beat }.minByOrNull { it.start }?.let { list += it }
-            laneSpans.filter { tap.beat in it.start..it.end }.forEach { list += it }
+            byEnd.getOrNull(firstIndex(byEnd) { it.end >= tap.beat } - 1)?.let { list += it }
+            val above = firstIndex(byStart) { it.start > tap.beat }
+            byStart.getOrNull(above)?.let { list += it }
+            for (j in firstIndex(byStart) { it.start >= tap.beat - longest } until above) {
+                if (byStart[j].end >= tap.beat) list += byStart[j]
+            }
             result[tap] = list
         }
     }
     return result
+}
+
+/** The first index of the sorted [list] where [atOrAfter] holds (it must be false, then true), or its size. */
+private inline fun <T> firstIndex(list: List<T>, atOrAfter: (T) -> Boolean): Int {
+    var lo = 0
+    var hi = list.size
+    while (lo < hi) {
+        val mid = (lo + hi) ushr 1
+        if (atOrAfter(list[mid])) hi = mid else lo = mid + 1
+    }
+    return lo
 }
 
 /** The shortest distance from [p] to the polyline [points]. */

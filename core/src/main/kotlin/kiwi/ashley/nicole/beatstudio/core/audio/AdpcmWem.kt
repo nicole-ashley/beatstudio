@@ -45,12 +45,12 @@ object AdpcmWem {
             }
         }
         val blockAlign = codec.blockSize * channels
-        val fmt = WemRiff.Writer()
+        val fmt = leWriter()
             .u16(codec.formatTag).u16(channels).u32(sampleRate)
             .u32((sampleRate.toLong() * blockAlign / codec.samplesPerBlock).toInt())
             .u16(blockAlign).u16(4)
             .u16(6).u16(codec.samplesPerBlock).u32(WemRiff.channelConfig(channels))
-            .bytes()
+            .toByteArray()
         return WemRiff.write(listOf("fmt " to fmt, "data" to data))
     }
 

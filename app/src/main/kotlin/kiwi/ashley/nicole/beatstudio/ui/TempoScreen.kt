@@ -1,5 +1,6 @@
 package kiwi.ashley.nicole.beatstudio.ui
 
+import kiwi.ashley.nicole.beatstudio.core.plainNumber
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -481,10 +482,7 @@ private fun beatLabel(timing: SongTiming, seconds: Double, barStart: Int): Strin
     return "Bar $bar, beat $beatInBar · $bpm BPM"
 }
 
-private fun formatBpm(v: Double): String {
-    val rounded = Math.round(v * 1000) / 1000.0
-    return if (rounded % 1.0 == 0.0) rounded.toLong().toString() else rounded.toString()
-}
+private fun formatBpm(v: Double): String = plainNumber(v, maxDecimals = 3)
 
 internal fun formatClock(seconds: Double): String {
     val tenths = Math.round(seconds.coerceAtLeast(0.0) * 10)

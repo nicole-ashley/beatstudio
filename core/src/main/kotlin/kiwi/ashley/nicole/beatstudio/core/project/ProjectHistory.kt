@@ -80,8 +80,8 @@ object ProjectHistory {
                 "savedAt" to savedAt,
                 "kind" to kind.id,
                 "label" to cleanLabel(label),
-                "settings" to Json.parse(SongProject.encodeSettings(settings)),
-                "chart" to Json.parse(SongProject.encodeChart(chart)),
+                "settings" to SongProject.settingsToMap(settings),
+                "chart" to SongProject.chartToMap(chart),
             ),
         )
 
@@ -98,8 +98,8 @@ object ProjectHistory {
         return ProjectVersion(
             info = VersionInfo(fileName, savedAt, kind),
             label = cleanLabel(o["label"] as? String),
-            settings = SongProject.decodeSettings(Json.write(settings)),
-            chart = SongProject.decodeChart(Json.write(chart)),
+            settings = SongProject.settingsFromMap(settings),
+            chart = SongProject.chartFromMap(chart),
         )
     }
 

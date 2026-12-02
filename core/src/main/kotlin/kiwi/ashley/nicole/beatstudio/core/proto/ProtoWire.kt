@@ -57,18 +57,32 @@ internal class ProtoReader(
         return Float.fromBits(bits)
     }
 
+    /**
+     * Reads the length of a length-delimited field and checks that it fits in what is left: a
+     * negative or too large length (from a damaged or crafted file) must never move the cursor back.
+     */
+    private fun readLength(): Int {
+        val length = readVarint()
+        if (length < 0 || length > end - pos) throw ProtoFormatException("Bad length $length at $pos")
+        return length.toInt()
+    }
+
+    /** Skips [n] bytes, which must be inside the message. */
+    private fun advance(n: Int) {
+        if (n > end - pos) throw ProtoFormatException("Field runs past the end of its message")
+        pos += n
+    }
+
     /** Reads a length-delimited field and returns a reader over its bytes. */
     fun readMessage(): ProtoReader {
-        val length = readInt()
-        if (length < 0 || pos + length > end) throw ProtoFormatException("Bad length $length at $pos")
+        val length = readLength()
         val sub = ProtoReader(data, pos, pos + length)
         pos += length
         return sub
     }
 
     fun readBytes(): ByteArray {
-        val length = readInt()
-        if (length < 0 || pos + length > end) throw ProtoFormatException("Bad length $length at $pos")
+        val length = readLength()
         val out = data.copyOfRange(pos, pos + length)
         pos += length
         return out
@@ -79,12 +93,11 @@ internal class ProtoReader(
     fun skip(wireType: Int) {
         when (wireType) {
             WireType.VARINT -> readVarint()
-            WireType.FIXED64 -> pos += 8
-            WireType.LENGTH_DELIMITED -> pos += readInt()
-            WireType.FIXED32 -> pos += 4
+            WireType.FIXED64 -> advance(8)
+            WireType.LENGTH_DELIMITED -> advance(readLength())
+            WireType.FIXED32 -> advance(4)
             else -> throw ProtoFormatException("Unsupported wire type $wireType at $pos")
         }
-        if (pos > end) throw ProtoFormatException("Field runs past the end of its message")
     }
 
     /**

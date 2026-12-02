@@ -4,13 +4,14 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.provider.OpenableColumns
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kiwi.ashley.nicole.beatstudio.core.audio.AudioFileKind
 import kiwi.ashley.nicole.beatstudio.core.audio.PcmWem
 import kiwi.ashley.nicole.beatstudio.core.audio.WwiseVorbisWriter
 import kiwi.ashley.nicole.beatstudio.core.audio.Resampler
@@ -23,6 +24,7 @@ import kiwi.ashley.nicole.beatstudio.core.export.SongColours
 import kiwi.ashley.nicole.beatstudio.core.export.SongExport
 import kiwi.ashley.nicole.beatstudio.core.model.BeatstarChart
 import kiwi.ashley.nicole.beatstudio.core.model.Difficulty
+import kiwi.ashley.nicole.beatstudio.storage.SafFiles
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -54,6 +56,8 @@ data class GameApp(val packageName: String, val label: String)
 
 class ExportViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("export", Context.MODE_PRIVATE)
+    private val files = SafFiles(app)
+    private val main = Handler(Looper.getMainLooper())
 
     var input by mutableStateOf<ExportInput?>(null); private set
     var title by mutableStateOf("")
@@ -94,7 +98,7 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
         val defaults = SongExport.defaultTimelinesOf(newInput.chart)
         useDefaultTimelines = newInput.useDefaultTimelines ?: (defaults != null)
         picture = newInput.artworkUri
-        pictureName = newInput.artworkUri?.let(::displayName)
+        pictureName = newInput.artworkUri?.let { files.displayName(it) }
         deluxe = newInput.deluxe ?: SongExport.needsDeluxe(newInput.chart)
         (newInput.difficulty ?: defaults)?.let { difficulty = it }
         if (game == null) game = defaultGame()
@@ -108,9 +112,9 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun pickSongsFolder(uri: Uri) {
-        keepAccess(uri, write = true)
+        files.keepAccess(uri)
         songsFolder = uri
-        songsFolderName = DocumentFile.fromTreeUri(getApplication(), uri)?.name ?: uri.lastPathSegment
+        songsFolderName = files.folderName(uri) ?: uri.lastPathSegment
         prefs.edit().putString(KEY_SONGS, uri.toString()).putString(KEY_SONGS_NAME, songsFolderName).apply()
     }
 
@@ -119,16 +123,10 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
      * chosen one first. The mod builds have no fixed package name, so the user picks one once.
      */
     fun gameCandidates(): List<GameApp> {
-        val pm = getApplication<Application>().packageManager
-        val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val own = getApplication<Application>().packageName
-        val all = pm.queryIntentActivities(launcher, 0)
-            .map { GameApp(it.activityInfo.packageName, it.loadLabel(pm).toString()) }
-            .filter { it.packageName != own }
-            .distinctBy { it.packageName }
+        val all = allApps()
         val beat = all.filter { "beat" in it.label.lowercase() || "beat" in it.packageName.lowercase() }
         val chosen = game?.let { g -> all.firstOrNull { it.packageName == g.packageName } }
-        return (listOfNotNull(chosen) + beat.sortedBy { it.label.lowercase() }).distinctBy { it.packageName }
+        return (listOfNotNull(chosen) + beat).distinctBy { it.packageName }
     }
 
     /** Before the user picks one: the Beatstar replacement mod, when it is installed under the official package. */
@@ -190,6 +188,7 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Builds the song folder and writes it into the songs folder, then calls [onDone] if it worked. */
     fun export(onDone: (() -> Unit)? = null) {
+        if (busy) return
         val inp = input ?: return
         val tree = songsFolder ?: return
         val songId = id ?: return
@@ -199,24 +198,26 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
         status = "Preparing the audio..."
         progress = 0f
         val details = SongDetails(title.trim(), artist.trim(), songId, difficulty, if (deluxe) SongDetails.TYPE_DELUXE else SongDetails.TYPE_REGULAR)
+        val pic = picture
+        val defaultTimelines = useDefaultTimelines
         viewModelScope.launch {
             try {
-                val result = withContext(Dispatchers.IO) {
-                    val notes = mutableListOf<String>()
-                    val audio = audioBundle(inp, notes)
-                    status = "Writing the song..."
-                    progress = maxOf(progress, 0.95f)
-                    val artwork = artworkBundle(details)
-                    val chart = if (useDefaultTimelines) SongExport.withDefaultTimelines(inp.chart, difficulty) else inp.chart
-                    val folder = SongExport.build(chart, inp.bpm, inp.offsetSeconds, details, audio, artwork, audioAligned = audioAligned, colours = inp.colours)
-                    val name = SongExport.folderName(details)
-                    writeFolder(tree, name, folder.files)
-                    progress = 1f
-                    name to (notes + folder.warnings)
+                val folder = withContext(Dispatchers.Default) {
+                    val audio = gameAudio(inp)
+                    report("Making the cover...", 0.95f)
+                    val artwork = ArtworkBundle.write(
+                        if (pic != null) ArtworkEncoder.fromPicture(getApplication(), pic) else ArtworkEncoder.placeholder(details.title, details.artist),
+                    )
+                    val chart = if (defaultTimelines) SongExport.withDefaultTimelines(inp.chart, details.difficulty) else inp.chart
+                    SongExport.build(chart, inp.bpm, inp.offsetSeconds, details, WwiseBank.writeBundle(audio.wem), artwork, audioAligned = audio.aligned, colours = inp.colours)
                 }
+                status = "Writing the song..."
+                val name = SongExport.folderName(details)
+                withContext(Dispatchers.IO) { writeFolder(tree, name, folder.files) }
+                progress = 1f
                 prefs.edit().putInt(idKey(details.title, details.artist), songId).apply()
-                warnings = result.second
-                status = "Exported to ${songsFolderName ?: "the songs folder"}/${result.first}"
+                warnings = folder.warnings
+                status = "Exported to ${songsFolderName ?: "the songs folder"}/$name"
                 onDone?.invoke()
             } catch (e: Exception) {
                 status = null
@@ -227,118 +228,67 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    // --- work, off the main thread ---
-
-    /** The last [wem] padded the audio with the offset (see [SongExport.wholeBeatAlignment]). */
-    @Volatile
-    private var audioAligned = false
-
-    private fun wem(inp: ExportInput, notes: MutableList<String>): ByteArray {
-        audioAligned = false
-        val uri = requireNotNull(inp.musicUri) { "Load the music in the player first" }
-        val beatstar = beatstarWem(uri)
-        return if (beatstar != null) {
-            beatstar
-        } else {
-            val decoded = AudioDecoder.decode(getApplication(), uri) { p -> status = "Decoding the music..."; progress = 0.5f * p }
-            // Audio we write ourselves takes the offset (a little silence in front), so the notes
-            // only move by whole beats and stay on the grid when the song is opened again.
-            val silence = SongExport.wholeBeatAlignment(inp.bpm, inp.offsetSeconds).second
-            if (VorbisEncoder.available) {
-                // Wwise Vorbis like the community converter makes: 44.1 kHz stereo, libvorbis quality 0.4.
-                status = "Converting to 44.1 kHz..."
-                val rate = VORBIS_RATE
-                val resampled = Resampler.resample(decoded.pcm, decoded.channels, decoded.sampleRate, rate) { p ->
-                    progress = 0.5f + 0.1f * p
-                }
-                val stereo = if (decoded.channels == 2) resampled else toStereo(resampled)
-                audioAligned = true
-                val pcm = SongExport.padPcm(stereo, 2, rate, silence)
-                status = "Encoding the music..."
-                val ogg = VorbisEncoder.encode(pcm, 2, rate, VORBIS_QUALITY) { p -> progress = 0.6f + 0.35f * p }
-                WwiseVorbisWriter.fromOgg(ogg)
-            } else {
-                status = "Converting to 48 kHz..."
-                val rate = Resampler.GAME_RATE
-                val resampled = Resampler.resample(decoded.pcm, decoded.channels, decoded.sampleRate, rate) { p ->
-                    progress = 0.5f + 0.4f * p
-                }
-                audioAligned = true
-                val pcm = SongExport.padPcm(resampled, decoded.channels, rate, silence)
-                PcmWem.build(pcm, decoded.channels, rate)
+    /** Sets [status] and [progress] (never backwards) from a worker thread. */
+    private fun report(text: String?, value: Float) {
+        main.post {
+            if (busy) {
+                if (text != null) status = text
+                progress = maxOf(progress, value)
             }
         }
     }
 
-    /** Mono 16-bit PCM to stereo: each sample twice. */
-    private fun toStereo(pcm: ByteArray): ByteArray {
-        val out = ByteArray(pcm.size * 2)
-        var i = 0
-        while (i + 1 < pcm.size) {
-            out[2 * i] = pcm[i]; out[2 * i + 1] = pcm[i + 1]
-            out[2 * i + 2] = pcm[i]; out[2 * i + 3] = pcm[i + 1]
-            i += 2
-        }
-        return out
-    }
+    // --- work, off the main thread ---
 
-    private fun audioBundle(inp: ExportInput, notes: MutableList<String>): ByteArray = WwiseBank.writeBundle(wem(inp, notes))
+    /** The song's `.wem`, and whether it already holds the offset as silence (see [SongExport.wholeBeatAlignment]). */
+    private class GameAudio(val wem: ByteArray, val aligned: Boolean)
+
+    private fun gameAudio(inp: ExportInput): GameAudio {
+        val uri = requireNotNull(inp.musicUri) { "Load the music in the player first" }
+        beatstarWem(uri)?.let { return GameAudio(it, aligned = false) }
+        report("Decoding the music...", 0f)
+        var decoded: DecodedAudio? = AudioDecoder.decode(getApplication(), uri) { p -> report(null, 0.5f * p) }
+        val channels = decoded!!.channels
+        val inRate = decoded.sampleRate
+        // Audio we write ourselves takes the offset (a little silence in front), so the notes
+        // only move by whole beats and stay on the grid when the song is opened again.
+        val silence = SongExport.wholeBeatAlignment(inp.bpm, inp.offsetSeconds).second
+        // Each step drops the copy before it, so at most two copies of the song are in memory.
+        return if (VorbisEncoder.available) {
+            // Wwise Vorbis like the community converter makes: 44.1 kHz stereo, libvorbis quality 0.4.
+            report("Converting to 44.1 kHz...", 0.5f)
+            var pcm: ByteArray? = Resampler.resample(decoded.pcm, channels, inRate, VORBIS_RATE) { p -> report(null, 0.5f + 0.1f * p) }
+            decoded = null
+            report("Encoding the music...", 0.6f)
+            val ogg = VorbisEncoder.encode(
+                pcm!!, channels, VORBIS_RATE, VORBIS_QUALITY, outChannels = 2,
+                silenceFrames = SongExport.padFrames(silence, VORBIS_RATE),
+            ) { p -> report(null, 0.6f + 0.35f * p) }
+            pcm = null
+            GameAudio(WwiseVorbisWriter.fromOgg(ogg), aligned = true)
+        } else {
+            report("Converting to 48 kHz...", 0.5f)
+            val rate = Resampler.GAME_RATE
+            var pcm: ByteArray? = Resampler.resample(decoded.pcm, channels, inRate, rate) { p -> report(null, 0.5f + 0.4f * p) }
+            decoded = null
+            pcm = SongExport.padPcm(pcm!!, channels, rate, silence)
+            GameAudio(PcmWem.build(pcm, channels, rate), aligned = true)
+        }
+    }
 
     /** The .wem inside Wwise audio (an audio bundle or any .wem), or null for other files. */
-    private fun beatstarWem(uri: Uri): ByteArray? {
-        val head = getApplication<Application>().contentResolver.openInputStream(uri)?.use { s ->
-            ByteArray(24).also { b -> var n = 0; while (n < b.size) { val r = s.read(b, n, b.size - n); if (r < 0) break; n += r } }
-        } ?: return null
-        val tag = String(head, 0, 4, Charsets.US_ASCII)
-        if (tag == "Unit") return SoundBank.extractWem(read(uri))
-        if (tag == "RIFF") return WemAudio.forGame(read(uri))
-        return null
-    }
-
-    /** The cover: the chosen picture, or a plain one with the title. */
-    private fun artworkBundle(details: SongDetails): ByteArray {
-        status = "Making the cover..."
-        val pic = picture
-        val etc1 = if (pic != null) ArtworkEncoder.fromPicture(getApplication(), pic) else ArtworkEncoder.placeholder(details.title, details.artist)
-        return ArtworkBundle.write(etc1)
-    }
-
-    private fun writeFolder(tree: Uri, name: String, files: Map<String, ByteArray>) {
-        val context = getApplication<Application>()
-        val root = DocumentFile.fromTreeUri(context, tree) ?: throw IllegalStateException("Cannot open the songs folder")
-        val dir = root.findFile(name)?.takeIf { it.isDirectory } ?: root.createDirectory(name)
-            ?: throw IllegalStateException("Cannot create the folder $name")
-        for ((fileName, bytes) in files) {
-            val file = dir.findFile(fileName) ?: dir.createFile("application/octet-stream", fileName)
-                ?: throw IllegalStateException("Cannot create $fileName")
-            if (file.name != fileName) file.renameTo(fileName)
-            write(file.uri, bytes)
+    private fun beatstarWem(uri: Uri): ByteArray? =
+        when (files.head(uri, AudioFileKind.HEAD_BYTES)?.let(AudioFileKind::of)) {
+            AudioFileKind.UnityBundle -> SoundBank.extractWem(files.readBytes(uri))
+            AudioFileKind.Riff -> WemAudio.forGame(files.readBytes(uri))
+            else -> null
         }
-    }
 
-    private fun read(uri: Uri): ByteArray =
-        requireNotNull(getApplication<Application>().contentResolver.openInputStream(uri)) { "Cannot open $uri" }.use { it.readBytes() }
-
-    private fun write(uri: Uri, bytes: ByteArray) {
-        requireNotNull(getApplication<Application>().contentResolver.openOutputStream(uri, "wt")) { "Cannot write $uri" }.use { it.write(bytes) }
-    }
-
-    // --- helpers ---
-
-    private fun keepAccess(uri: Uri, write: Boolean) {
-        val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or (if (write) Intent.FLAG_GRANT_WRITE_URI_PERMISSION else 0)
-        try {
-            getApplication<Application>().contentResolver.takePersistableUriPermission(uri, flags)
-        } catch (e: SecurityException) {
-            // Not persistable: it still works until the app restarts.
-        }
-    }
-
-    private fun displayName(uri: Uri): String {
-        getApplication<Application>().contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-            if (c.moveToFirst()) c.getString(0)?.let { return it }
-        }
-        return uri.lastPathSegment ?: "file"
+    /** Writes the song folder file by file through `.part` copies, `info.json` last, so the game never sees a half-written song. */
+    private fun writeFolder(tree: Uri, name: String, songFiles: Map<String, ByteArray>) {
+        val dir = files.makeFolder(tree, name)
+        val existing = files.list(dir)
+        for ((fileName, bytes) in songFiles.entries.sortedBy { it.key == SongExport.INFO_FILE }) files.write(dir, fileName, bytes, existing)
     }
 
     private fun idKey(title: String, artist: String) = "id:" + artist.trim().lowercase() + "|" + title.trim().lowercase()

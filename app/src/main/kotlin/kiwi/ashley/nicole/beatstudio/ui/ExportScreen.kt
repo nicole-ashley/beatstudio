@@ -1,5 +1,6 @@
 package kiwi.ashley.nicole.beatstudio.ui
 
+import kiwi.ashley.nicole.beatstudio.core.plainNumber
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -17,7 +18,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
@@ -31,7 +31,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogProperties
 import kiwi.ashley.nicole.beatstudio.export.ExportViewModel
 import kiwi.ashley.nicole.beatstudio.export.GameApp
 
@@ -98,27 +97,11 @@ fun ExportScreen(vm: ExportViewModel, onBack: () -> Unit, onEditProject: () -> U
                 style = MaterialTheme.typography.bodySmall,
             )
             if (choosingGame) GameDialog(vm, onDismiss = { choosingGame = false })
-            if (vm.busy) ExportProgressDialog(vm)
+            if (vm.busy) BusyDialog("Exporting") { vm.progress }
         }
 
         }
     }
-}
-
-/** While the export runs: how far it is. It cannot be dismissed. */
-@Composable
-private fun ExportProgressDialog(vm: ExportViewModel) {
-    AlertDialog(
-        onDismissRequest = {},
-        properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
-        title = { Text("Exporting") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                LinearProgressIndicator(progress = { vm.progress }, modifier = Modifier.fillMaxWidth())
-            }
-        },
-        confirmButton = {},
-    )
 }
 
 /** Picks the game app: apps named like Beatstar first, or any app when it is not found. */
@@ -150,4 +133,4 @@ private fun GameDialog(vm: ExportViewModel, onDismiss: () -> Unit) {
     )
 }
 
-private fun formatNumber(v: Double) = if (v % 1.0 == 0.0) v.toLong().toString() else "%.2f".format(v)
+private fun formatNumber(v: Double) = plainNumber(v, maxDecimals = 2)

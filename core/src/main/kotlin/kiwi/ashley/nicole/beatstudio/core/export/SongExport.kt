@@ -7,8 +7,48 @@ import kiwi.ashley.nicole.beatstudio.core.model.Difficulty
 import kiwi.ashley.nicole.beatstudio.core.model.Note
 import kiwi.ashley.nicole.beatstudio.core.model.NotePoint
 import kiwi.ashley.nicole.beatstudio.core.model.TimedMultiplier
+import kiwi.ashley.nicole.beatstudio.core.project.Json
+import kiwi.ashley.nicole.beatstudio.core.plainNumber
 import kotlin.math.floor
 import kotlin.random.Random
+
+/** Song details read from a mod song folder's info.json (written by [SongExport.infoJson] or other tools). */
+data class SongInfo(
+    val title: String?,
+    val artist: String?,
+    val bpm: Double?,
+    val difficulty: Int?,
+    /** The offset our export moved the notes by (not written by other tools), in seconds. */
+    val offset: Double? = null,
+    val maxScore: Int? = null,
+    val type: String? = null,
+) {
+    companion object {
+        /** Reads info.json. Missing or odd fields are null; numbers written as text are accepted. */
+        fun parse(text: String): SongInfo {
+            val o = Json.parse(text) as? Map<*, *> ?: throw IllegalArgumentException("info.json is not a JSON object")
+            fun string(key: String): String? = when (val v = o[key]) {
+                is String -> v.ifBlank { null }
+                null -> null
+                else -> plainNumber((v as? Double) ?: return null)
+            }
+            fun number(key: String): Double? = when (val v = o[key]) {
+                is Double -> v
+                is String -> v.trim().toDoubleOrNull()
+                else -> null
+            }?.takeUnless { it.isNaN() || it.isInfinite() }
+            return SongInfo(
+                title = string("title"),
+                artist = string("artist"),
+                bpm = number("bpm"),
+                difficulty = number("difficulty")?.toInt(),
+                offset = number("offset"),
+                maxScore = number("maxScore")?.toInt()?.takeIf { it > 0 },
+                type = string("type"),
+            )
+        }
+    }
+}
 
 /** Song details written to info.json. */
 data class SongDetails(
@@ -75,10 +115,13 @@ object SongExport {
         return beats to maxOf(0.0, beats * beat - offsetSeconds)
     }
 
+    /** [seconds] of silence as a whole number of frames at [sampleRate]. */
+    fun padFrames(seconds: Double, sampleRate: Int): Int = Math.round(seconds * sampleRate).toInt().coerceAtLeast(0)
+
     /** [pcm] (16-bit, [channels]) with [seconds] of silence in front. */
     fun padPcm(pcm: ByteArray, channels: Int, sampleRate: Int, seconds: Double): ByteArray {
-        val frames = Math.round(seconds * sampleRate).toInt()
-        if (frames <= 0) return pcm
+        val frames = padFrames(seconds, sampleRate)
+        if (frames == 0) return pcm
         return ByteArray(frames * channels * 2) + pcm
     }
 
@@ -182,21 +225,21 @@ object SongExport {
      * info.json. [offsetSeconds], when not 0, is the offset the notes were moved by (see
      * [alignToAudio]), written as `offset` so an editor can move them back; the game ignores it.
      */
-    fun infoJson(details: SongDetails, chart: BeatstarChart, bpm: Double, offsetSeconds: Double = 0.0): String {
-        val fields = listOf(
-            "title" to json(details.title),
-            "artist" to json(details.artist),
-            "id" to details.id.toString(),
-            "difficulty" to details.difficulty.id.toString(),
-            "bpm" to number(bpm),
-            "sections" to chart.sections.size.toString(),
-            "maxScore" to maxScore(chart, details.difficulty).toString(),
-            "numLanes" to laneCount(chart).toString(),
-            "type" to json(details.type),
-            "version" to "2",
-        ) + if (offsetSeconds != 0.0) listOf("offset" to number(Math.round(offsetSeconds * 1e6) / 1e6)) else emptyList()
-        return fields.joinToString(",\n", "{\n", "\n}\n") { (k, v) -> "  \"$k\": $v" }
-    }
+    fun infoJson(details: SongDetails, chart: BeatstarChart, bpm: Double, offsetSeconds: Double = 0.0): String = Json.write(
+        linkedMapOf(
+            "title" to details.title,
+            "artist" to details.artist,
+            "id" to details.id,
+            "difficulty" to details.difficulty.id,
+            "bpm" to bpm,
+            "sections" to chart.sections.size,
+            "maxScore" to maxScore(chart, details.difficulty),
+            "numLanes" to laneCount(chart),
+            "type" to details.type,
+            "version" to 2,
+            "offset" to if (offsetSeconds != 0.0) Math.round(offsetSeconds * 1e6) / 1e6 else null,
+        ),
+    )
 
     /**
      * Builds the song folder.
@@ -240,7 +283,7 @@ object SongExport {
             if (artworkBundle == null) add("No artwork.bundle: the song has no cover and may not load.")
         }
         val files = linkedMapOf(
-            "info.json" to infoJson(details, aligned, bpm, if (audioAligned) 0.0 else offsetSeconds).encodeToByteArray(),
+            INFO_FILE to infoJson(details, aligned, bpm, if (audioAligned) 0.0 else offsetSeconds).encodeToByteArray(),
             "chart.bundle" to ChartBundle.write(aligned, chartCabName),
             "audio.bundle" to audioBundle,
         )
@@ -262,18 +305,6 @@ object SongExport {
 
     private const val EPS = 1e-6
 
-    private fun number(v: Double): String = if (v % 1.0 == 0.0) v.toLong().toString() else v.toString()
-
-    private fun json(s: String): String = buildString {
-        append('"')
-        for (c in s) when (c) {
-            '"' -> append("\\\"")
-            '\\' -> append("\\\\")
-            '\n' -> append("\\n")
-            '\r' -> append("\\r")
-            '\t' -> append("\\t")
-            else -> if (c < ' ') append("\\u%04x".format(c.code)) else append(c)
-        }
-        append('"')
-    }
+    /** The file the mod reads first; written last so a song is only seen once it is complete. */
+    const val INFO_FILE = "info.json"
 }
