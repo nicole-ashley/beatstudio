@@ -51,7 +51,9 @@ data class TimingReport(
  * shared bias: several taps in a row (or the same note over several runs) landing late or early
  * by about the same amount. The analysis:
  *
- * 1. takes the presses of taps, holds and rails (not end swipes, whose timing is loose), and
+ * 1. takes the presses of taps, holds and rails (not end swipes, whose timing is loose), also
+ *    of missed notes when the player touched near them too early or too late ([StrayTouch]): a
+ *    note far off the music is missed more than hit, and those touches show by how much. It
  *    removes the player's offset over the whole song ([TimingReport.overall]): audio and touch
  *    delays are already calibrated, and what is left of them is the same everywhere;
  * 2. measures the player's own scatter ([TimingReport.spread]) from all taps;
@@ -69,34 +71,64 @@ class TapTimings {
     private val samples = ArrayList<Sample>()
     private var source: PlaySession? = null
     private var read = 0
+    private var strayRead = 0
+    /** Stray touches of [source] waiting for their note to be over, by note: the closest one. */
+    private val pendingStrays = HashMap<Int, Double>()
+    /** Notes of [source] already counted from their own miss (a swipe never made or the wrong way). */
+    private val touchedMisses = HashSet<Int>()
 
     /** Taps collected so far. */
     val size: Int get() = samples.size
 
     /**
-     * Takes the presses judged by [session] since the last call. A new session (after a seek or
-     * a restart) is read from its start. True if any tap was added.
+     * Takes the presses judged by [session] since the last call, and the stray touches of notes it
+     * has judged missed since. A new session (after a seek or a restart) is read from its start;
+     * stray touches of the old one whose note was never judged are dropped. True if any tap was added.
      */
     fun collect(session: PlaySession): Boolean {
         if (session !== source) {
             source = session
             read = 0
+            strayRead = 0
+            pendingStrays.clear()
+            touchedMisses.clear()
         }
-        val events = session.events
         val before = samples.size
+        val events = session.events
         while (read < events.size) {
             val ev = events[read++]
-            if (ev.judgement == Judgement.Miss || ev.end) continue
-            val note = session.note(ev.noteIndex)
-            samples += Sample(note.lane, keyOf(session.timing.secondsAt(note.startBeat)), ev.error)
+            if (ev.end) continue
+            val error = if (ev.judgement == Judgement.Miss) ev.missedTouch ?: continue else ev.error
+            if (ev.judgement == Judgement.Miss) touchedMisses += ev.noteIndex
+            add(session, ev.noteIndex, error)
+        }
+        val strays = session.strays
+        while (strayRead < strays.size) {
+            val st = strays[strayRead++]
+            val closest = pendingStrays[st.noteIndex]
+            if (closest == null || abs(st.error) < abs(closest)) pendingStrays[st.noteIndex] = st.error
+        }
+        // A stray touch counts once its note is over and was missed; a note hit after all drops it.
+        val over = pendingStrays.keys.filter { session.judgementOf(it) != null }
+        for (i in over) {
+            val error = pendingStrays.remove(i)!!
+            if (session.judgementOf(i) == Judgement.Miss && i !in touchedMisses) add(session, i, error)
         }
         return samples.size > before
+    }
+
+    private fun add(session: PlaySession, noteIndex: Int, error: Double) {
+        val note = session.note(noteIndex)
+        samples += Sample(note.lane, keyOf(session.timing.secondsAt(note.startBeat)), error)
     }
 
     fun clear() {
         samples.clear()
         source = null
         read = 0
+        strayRead = 0
+        pendingStrays.clear()
+        touchedMisses.clear()
     }
 
     /** The report for [chart] as it is now, or null with fewer than [MIN_TAPS] taps on its notes. */

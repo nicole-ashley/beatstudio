@@ -270,7 +270,9 @@ was off: early when the tap came first, late when the note did. A late tap still
 
 **Tap timing** finds passages where the notes are likely off the music, assuming your taps are
 mostly on time (`TapTimings` in `core`). Every press in Test is kept, over all runs until another
-song is opened or a delay setting changes. Your offset over the whole song (left over from the
+song is opened or a delay setting changes. A missed note counts too when you touched near it (up to
+350 ms away in its lane, or a swipe made the wrong way or not at all): a note far off the music is
+missed more than hit, and those touches show by how much. Only notes judged while playing count. Your offset over the whole song (left over from the
 audio and tap delays) is taken out, then each bar is judged by the median of its taps against how
 much your taps scatter: one bad tap does not count, a shared lean across several notes does. A
 single note can stand out too after a few runs. Each passage is **worst** (red, 40 ms or more),

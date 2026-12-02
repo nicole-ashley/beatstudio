@@ -147,4 +147,41 @@ class TapTimingTest {
         timings.clear()
         assertEquals(0, timings.size)
     }
+
+    @Test
+    fun `misses count by their touch, too early or too late to hit`() {
+        val notes = (1..8).map { Note.Tap(it * 2.0, 1) } + Note.Tap(20.0, 2, swipe = Swipe.Up)
+        val c = chart(notes)
+        val timings = TapTimings()
+        val s = PlaySession(c, timing)
+        // Notes 1 and 2: touched 200 ms early, then missed.
+        s.pointerDown(1, 1.0, 1.8)
+        s.pointerDown(2, 1.0, 3.8)
+        s.update(4.5)
+        // Note 3: 250 ms late, after it was marked missed.
+        s.update(6.2)
+        s.pointerDown(3, 1.0, 6.25)
+        // Note 4: an early stray touch, then a hit: only the hit counts.
+        s.pointerDown(4, 1.0, 7.75)
+        s.pointerDown(5, 1.0, 8.01)
+        // Note 5: missed with no touch near it: nothing to count.
+        s.update(11.0)
+        // The swipe: touched 50 ms late, swiped the wrong way.
+        s.pointerDown(6, 2.0, 20.05)
+        s.swipe(6, Swipe.Down, 20.1)
+        s.update(30.0)
+        timings.collect(s)
+        assertEquals(5, timings.size)
+    }
+
+    @Test
+    fun `a stray touch is dropped when judging starts again before its note is over`() {
+        val c = chart((1..4).map { Note.Tap(it * 2.0, 1) })
+        val timings = TapTimings()
+        val s = PlaySession(c, timing)
+        s.pointerDown(1, 1.0, 1.8)
+        timings.collect(s)
+        timings.collect(PlaySession(c, timing)) // a seek: a new session
+        assertEquals(0, timings.size)
+    }
 }
