@@ -54,6 +54,8 @@ data class HitEvent(
     val lane: Int,
     /** Seconds late (negative: early) of a hit; 0 for a miss. */
     val error: Double = 0.0,
+    /** The end swipe of a hold or rail (judged against the note's end, not its start). */
+    val end: Boolean = false,
 ) {
     /** The game shows a Great as EARLY or LATE. */
     val early: Boolean get() = judgement == Judgement.Great && error < 0
@@ -101,7 +103,8 @@ fun classifySwipe(dx: Float, dy: Float, minDistance: Float, allowDiagonals: Bool
  */
 class PlaySession(
     chart: BeatstarChart,
-    private val timing: SongTiming,
+    /** The tempo map the notes are timed by. */
+    val timing: SongTiming,
     private val windows: HitWindows = HitWindows(),
     /** The game's score, kept as notes are judged and stages end. */
     val score: GameScore? = null,
@@ -178,7 +181,7 @@ class PlaySession(
      * note starts; letting go early afterwards only stops its beat points.
      */
     private fun judgePart(index: Int, judgement: Judgement, at: Double, error: Double = 0.0) {
-        report(index, judgement, at, error)
+        report(index, judgement, at, error, end = true)
         score?.judgedPart(judgement)
     }
 
@@ -189,10 +192,10 @@ class PlaySession(
      */
     private fun pressScoring(j: Judgement) = if (j == Judgement.Great) Judgement.Perfect else j
 
-    private fun report(index: Int, judgement: Judgement, at: Double, error: Double) {
+    private fun report(index: Int, judgement: Judgement, at: Double, error: Double, end: Boolean = false) {
         if (judgement == Judgement.Miss) combo = 0 else combo++
         maxCombo = maxOf(maxCombo, combo)
-        _events += HitEvent(index, judgement, at, notes[index].lane, if (judgement == Judgement.Miss) 0.0 else error)
+        _events += HitEvent(index, judgement, at, notes[index].lane, if (judgement == Judgement.Miss) 0.0 else error, end)
     }
 
     /** The note is over and leaves the track. */

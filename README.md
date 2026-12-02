@@ -263,6 +263,17 @@ Choose **Test** to try the chart as in the game: touches are judged (Perfect+, P
 and the combo, accuracy and counts show at the top right. Judging starts again when you seek or
 restart, and when you come back to Test after editing.
 
+**Tap timing** finds passages where the notes are likely off the music, assuming your taps are
+mostly on time (`TapTimings` in `core`). Every press in Test is kept, over all runs until another
+song is opened or a delay setting changes. Your offset over the whole song (left over from the
+audio and tap delays) is taken out, then each bar is judged by the median of its taps against how
+much your taps scatter: one bad tap does not count, a shared lean across several notes does. A
+single note can stand out too after a few runs. Each passage is **worst** (red, 40 ms or more),
+**needs attention** (orange, 20 ms or more) or **OK** (blue), shown under the scrub bar in Test
+and along the left edge of the track in Test and Edit. Paused in Test, the panel shows the counts
+and your overall offset, and **Next** jumps to the next passage to check, saying how early or late
+its notes are. Moving or retiming a note drops its old taps, so a fixed passage clears.
+
 The score follows the game, as worked out from play-throughs (`GameScore` in `core`):
 
 - A song is worth 50,000 (Normal), 75,000 (Hard) or 100,000 (Extreme). Each stage end adds 2,000; the

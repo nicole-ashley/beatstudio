@@ -13,6 +13,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -94,6 +95,8 @@ import kiwi.ashley.nicole.beatstudio.core.model.NoteSize
 import kiwi.ashley.nicole.beatstudio.core.model.Swipe
 import kotlinx.coroutines.delay
 import kiwi.ashley.nicole.beatstudio.core.play.Judgement
+import kiwi.ashley.nicole.beatstudio.core.play.TimingLevel
+import kiwi.ashley.nicole.beatstudio.core.play.TimingReport
 import kiwi.ashley.nicole.beatstudio.player.PlayMode
 import kiwi.ashley.nicole.beatstudio.player.PlayerViewModel
 import kiwi.ashley.nicole.beatstudio.storage.decodeSampled
@@ -212,6 +215,8 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
             bottomInset = bottomInset,
             // Test and Record: the hit line sits low, just above the controls, as in the game.
             hitLine = if (editMode) HIT_LINE else PLAY_HIT_LINE,
+            // Where the taps in Test show notes off the music: there, and in Edit to fix them.
+            timing = if (recording) emptyList() else vm.timingReport?.passages.orEmpty(),
         ) }
         Column(Modifier.fillMaxSize()) {
             // Header (and settings when open). Only the header row's height counts for the track,
@@ -319,8 +324,26 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
                 val loading = vm.waveformLoading || vm.audioConverting
                 // The selected note's problem, if it has one, replaces the tool's hint.
                 val selectedIssue = vm.editor?.selected?.takeIf { editing && vm.editVersion >= 0 }?.let { vm.issuesOf(it).firstOrNull()?.message }
+                // Paused in Test with enough taps: how the chart's timing looks, and a jump to the next passage to check.
+                val timingReport = vm.timingReport?.takeIf { vm.mode == PlayMode.Test && !vm.isPlaying && !loading }
                 Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
-                    Text(
+                    if (timingReport != null) Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            timingSummary(timingReport),
+                            Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodySmall,
+                            minLines = 2,
+                            maxLines = 2,
+                        )
+                        // No taller than the two lines of text, so the panel (and the hit line) does not move.
+                        if (timingReport.flagged.isNotEmpty()) {
+                            TextButton(
+                                onClick = vm::nextTimingPassage,
+                                modifier = Modifier.height(32.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp),
+                            ) { Text("Next") }
+                        }
+                    } else Text(
                         when {
                             loading -> ""
                             live -> "Tap, hold, slide or swipe along the music"
@@ -399,8 +422,12 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
                 Box(Modifier.padding(horizontal = 12.dp)) {
                     val range = vm.lengthSeconds.toFloat().coerceAtLeast(1f)
                     vm.waveform?.let { WaveformBackdrop(it, range.toDouble(), Modifier.matchParentSize().graphicsLayer()) }
-                    // The chart's density over the waveform, coloured against the difficulty's limit.
-                    vm.stats?.takeIf { vm.editVersion >= 0 }?.let {
+                    // In Test with enough taps, the tap timing of each passage; otherwise the chart's
+                    // density over the waveform, coloured against the difficulty's limit.
+                    val timingReport = vm.timingReport?.takeIf { vm.mode == PlayMode.Test }
+                    if (timingReport != null) {
+                        TimingBackdrop(timingReport, playfield.timing, range.toDouble(), Modifier.matchParentSize().graphicsLayer())
+                    } else vm.stats?.takeIf { vm.editVersion >= 0 }?.let {
                         DensityBackdrop(it, range.toDouble(), CheckLimits.of(vm.songDifficulty).maxNotesPerSecond, Modifier.matchParentSize().graphicsLayer())
                     }
                     Scoped {
@@ -465,6 +492,13 @@ private fun TestResults(vm: PlayerViewModel) {
             }
         }
     }
+}
+
+/** Two lines: how many passages are at each timing level, and the player's offset over the whole song. */
+private fun timingSummary(r: TimingReport): String {
+    val ms = kotlin.math.abs(r.overall * 1000).roundToInt()
+    return "Timing: ${r.count(TimingLevel.Worst)} worst, ${r.count(TimingLevel.Attention)} need attention, ${r.count(TimingLevel.Ok)} OK\n" +
+        "Taps $ms ms " + (if (r.overall >= 0) "late" else "early") + " overall (${r.taps} taps)"
 }
 
 private fun editHint(tool: EditTool): String = when (tool) {

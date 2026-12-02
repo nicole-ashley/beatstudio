@@ -66,6 +66,11 @@ import kiwi.ashley.nicole.beatstudio.core.play.PlaySession
 import kiwi.ashley.nicole.beatstudio.core.play.Playfield
 import kiwi.ashley.nicole.beatstudio.core.play.SongTiming
 import kiwi.ashley.nicole.beatstudio.core.play.TempoChange
+import kiwi.ashley.nicole.beatstudio.core.play.TapTimings
+import kiwi.ashley.nicole.beatstudio.core.play.TimingLevel
+import kiwi.ashley.nicole.beatstudio.core.play.TimingPassage
+import kiwi.ashley.nicole.beatstudio.core.play.TimingReport
+import kotlin.math.roundToInt
 import kiwi.ashley.nicole.beatstudio.core.project.EditorState
 import kiwi.ashley.nicole.beatstudio.core.project.ProjectFile
 import kiwi.ashley.nicole.beatstudio.core.project.ProjectHistory
@@ -175,6 +180,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     var issues by mutableStateOf<List<ChartIssue>>(emptyList()); private set
     /** Notes per stage and density (see [ChartStats]), counted again with [issues]. */
     var stats by mutableStateOf<ChartStats?>(null); private set
+    /** How late each tap was in Test, over every run since the chart was opened (see [TapTimings]). */
+    private val tapTimings = TapTimings()
+    /** Passages where the notes look off the music, from the taps in Test; null until there are enough. */
+    var timingReport by mutableStateOf<TimingReport?>(null); private set
     /** Seconds on screen at speed 1.0 in the editor; pinch to change it. Separate from [scrollScale]. */
     var editScale by mutableDoubleStateOf(2.4); private set
     /**
@@ -525,6 +534,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun applyLoaded(chart: LoadedChart) {
         loaded = chart
+        clearTimings()
         // A song id stays with the song when the same chart is read again (another rail reading).
         song = chart.song.copy(
             difficulty = chart.song.difficulty ?: SongExport.defaultTimelinesOf(chart.chart) ?: Difficulty.Normal,
@@ -564,11 +574,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         editScale = scrollScale
         listenStart = null
         pendingSeek = false
-        session = newSession(chart, timing)
+        startJudging(chart, timing)
         cues = Cues(chart, timing)
         ensureCuePlayers()
         metronome = audioUri == null
-        lastEventCount = 0
         val uri = audioUri
         player = uri?.let {
             buildPlayer().apply {
@@ -642,8 +651,32 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun restartJudging() {
         val pf = playfield ?: return
-        session = newSession(pf.chart, pf.timing)
+        startJudging(pf.chart, pf.timing)
+    }
+
+    /** A new judging session. Every new session goes through here, so the last one's taps are kept first. */
+    private fun startJudging(chart: BeatstarChart, timing: SongTiming) {
+        collectTimings()
+        session = newSession(chart, timing)
         lastEventCount = 0
+    }
+
+    /** Takes the newly judged taps of [session] into [tapTimings]. */
+    private fun collectTimings() {
+        val s = session ?: return
+        if (tapTimings.collect(s)) refreshTiming()
+    }
+
+    /** Analyses the taps again against the chart as it is now (edits drop the taps of moved notes). */
+    private fun refreshTiming() {
+        val pf = playfield
+        timingReport = if (pf == null || tapTimings.size == 0) null else tapTimings.analyse(pf.chart, pf.timing)
+    }
+
+    /** Forgets the taps: another song, or new delay settings (taps before and after would not match). */
+    private fun clearTimings() {
+        tapTimings.clear()
+        timingReport = null
     }
 
     fun stopPlayer() {
@@ -787,9 +820,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         songSeconds = s
         lastFrameSeconds = s
         // Judging restarts from the new position.
-        val pf = playfield ?: return
-        session = newSession(pf.chart, pf.timing)
-        lastEventCount = 0
+        restartJudging()
     }
 
     fun restart() {
@@ -838,9 +869,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         playfield = Playfield(pf.chart, new, viewScale)
         rebuildChart() // the chart from the draft, with stages from the song length at the new tempo
         val chart = playfield!!.chart
-        session = newSession(chart, new)
+        startJudging(chart, new)
         cues = Cues(chart, new)
-        lastEventCount = 0
     }
 
     /** Called once per frame while the player screen is shown. */
@@ -853,7 +883,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
         // Judge only while the music plays: scrolling a paused track must not count misses.
         // On the touches' clock, so a late touch is not judged a miss before it can arrive.
-        if (isPlaying) session?.update(tapNow())
+        if (isPlaying) {
+            session?.update(tapNow())
+            collectTimings()
+        }
         if (isPlaying) playCues(lastFrameSeconds, t)
         scheduleCues(t)
         lastFrameSeconds = t
@@ -929,6 +962,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** Checks the chart again (see [issues]) and counts its [stats]. */
     private fun refreshChecks() {
         checksJob?.cancel()
+        refreshTiming()
         val pf = playfield
         if (pf == null) {
             issues = emptyList()
@@ -951,13 +985,25 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private var checksJob: Job? = null
 
     /** Moves to the next issue after the hit line (or the first one) and shows what it is. */
-    fun nextIssue() {
+    fun nextIssue() = seekToNext(issues, { it.beat }, { it.message })
+
+    /** Moves to the next passage with off timing after the hit line (or the first one) and says how far off it is. */
+    fun nextTimingPassage() = seekToNext(timingReport?.flagged.orEmpty(), { it.focusBeat }, ::timingMessage)
+
+    private fun timingMessage(p: TimingPassage): String {
+        val ms = kotlin.math.abs(p.offset * 1000).roundToInt()
+        val level = if (p.level == TimingLevel.Worst) "Worst" else "Needs attention"
+        // Taps late on a note: the note comes too early.
+        return "$level: notes about $ms ms " + (if (p.offset > 0) "early" else "late") + " (${p.taps} taps)"
+    }
+
+    /** Seeks to the first of [items] after the hit line (or the first one) and shows its message. */
+    private fun <T> seekToNext(items: List<T>, beatOf: (T) -> Double, messageOf: (T) -> String) {
         val pf = playfield ?: return
-        val list = issues
-        if (list.isEmpty()) return
-        val next = list.firstOrNull { pf.timing.secondsAt(it.beat) > songSeconds + 0.01 } ?: list.first()
-        seekTo(pf.timing.secondsAt(next.beat))
-        message = next.message
+        if (items.isEmpty()) return
+        val next = items.firstOrNull { pf.timing.secondsAt(beatOf(it)) > songSeconds + 0.01 } ?: items.first()
+        seekTo(pf.timing.secondsAt(beatOf(next)))
+        message = messageOf(next)
     }
 
     /** The issues of [note], for the hint when it is selected. */
@@ -1189,6 +1235,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The song clock reads it from the music player's position, so it follows at once. */
     private fun setAudioDelay(ms: Int) {
+        if (ms != audioDelayMs) clearTimings()
         audioDelayMs = ms
     }
 
@@ -1200,7 +1247,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun changeTapDelay(ms: Int) {
-        tapDelayMs = ms.coerceIn(TAP_DELAY_RANGE)
+        val new = ms.coerceIn(TAP_DELAY_RANGE)
+        if (new != tapDelayMs) clearTimings()
+        tapDelayMs = new
         prefs.edit().putInt(PREF_TAP_DELAY, tapDelayMs).apply()
         recorder?.resetCalibration()
         measuredLatenessMs = null

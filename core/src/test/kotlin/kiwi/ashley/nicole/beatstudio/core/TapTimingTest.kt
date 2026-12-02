@@ -1,0 +1,150 @@
+package kiwi.ashley.nicole.beatstudio.core
+
+import kiwi.ashley.nicole.beatstudio.core.model.BeatstarChart
+import kiwi.ashley.nicole.beatstudio.core.model.Note
+import kiwi.ashley.nicole.beatstudio.core.model.NotePoint
+import kiwi.ashley.nicole.beatstudio.core.model.Swipe
+import kiwi.ashley.nicole.beatstudio.core.model.TimedMultiplier
+import kiwi.ashley.nicole.beatstudio.core.play.PlaySession
+import kiwi.ashley.nicole.beatstudio.core.play.SongTiming
+import kiwi.ashley.nicole.beatstudio.core.play.TapTimings
+import kiwi.ashley.nicole.beatstudio.core.play.TapTimings.Tap
+import kiwi.ashley.nicole.beatstudio.core.play.TimingLevel
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import java.util.Random
+
+class TapTimingTest {
+    /** A player with [spread] seconds of scatter and [bias] seconds of constant lateness. */
+    private class Player(val spread: Double, val bias: Double = 0.0, seed: Long = 1) {
+        private val random = Random(seed)
+        fun tap(chartError: Double = 0.0) = bias + chartError + random.nextGaussian() * spread
+    }
+
+    /** Two notes a beat (lane 1 and 2 in turn) over [bars] bars; [chartError] gives each beat's misplacement. */
+    private fun play(player: Player, bars: Int, runs: Int = 1, chartError: (Double) -> Double = { 0.0 }): List<Tap> =
+        (0 until runs).flatMap {
+            (0 until bars * 8).map { i ->
+                val beat = i * 0.5
+                Tap(beat, 1 + i % 2, player.tap(chartError(beat)))
+            }
+        }
+
+    private fun analyse(taps: List<Tap>) = TapTimings.analyseTaps(taps)!!
+
+    @Test
+    fun `player scatter and a constant delay flag nothing`() {
+        val report = analyse(play(Player(spread = 0.025, bias = 0.030), bars = 16))
+        assertTrue(report.flagged.isEmpty(), "flagged ${report.flagged}")
+        assertEquals(0.030, report.overall, 0.012)
+        assertEquals(0.025, report.spread, 0.010)
+        // OK bars join into one passage.
+        assertEquals(1, report.passages.size)
+        assertEquals(0.0, report.passages[0].startBeat)
+        assertEquals(64.0, report.passages[0].endBeat)
+    }
+
+    @Test
+    fun `a bar placed early is the worst, with its direction`() {
+        // Bar 5 (beats 20 to 24) is 50 ms early in the chart: taps land 50 ms late on it.
+        val report = analyse(play(Player(spread = 0.020, bias = 0.015), bars = 12) { if (it in 20.0..23.9) 0.050 else 0.0 })
+        val flagged = report.flagged
+        assertEquals(1, flagged.size, "flagged $flagged")
+        val p = flagged[0]
+        assertEquals(TimingLevel.Worst, p.level)
+        assertEquals(20.0, p.startBeat)
+        assertEquals(24.0, p.endBeat)
+        assertEquals(0.050, p.offset, 0.015)
+    }
+
+    @Test
+    fun `a smaller offset needs attention`() {
+        val report = analyse(play(Player(spread = 0.010, seed = 3), bars = 12) { if (it in 8.0..11.9) -0.028 else 0.0 })
+        val p = report.flagged.single()
+        assertEquals(TimingLevel.Attention, p.level)
+        assertTrue(p.offset < 0)
+    }
+
+    @Test
+    fun `one wild tap is the player, not the chart`() {
+        val taps = play(Player(spread = 0.015), bars = 8).toMutableList()
+        taps[13] = taps[13].copy(error = 0.130)
+        assertTrue(analyse(taps).flagged.isEmpty())
+    }
+
+    @Test
+    fun `the same offset is not flagged when the player scatters too much to tell`() {
+        // 25 ms off, but taps scatter by 60 ms: four taps cannot tell that from chance.
+        val report = analyse(play(Player(spread = 0.060, seed = 7), bars = 8) { if (it in 12.0..13.9) 0.025 else 0.0 })
+        assertTrue(report.flagged.none { it.level == TimingLevel.Worst })
+    }
+
+    @Test
+    fun `a single note off over several runs stands out in its bar`() {
+        val report = analyse(play(Player(spread = 0.012, seed = 5), bars = 8, runs = 3) { if (it == 17.5) 0.070 else 0.0 })
+        val p = report.flagged.single()
+        assertEquals(TimingLevel.Worst, p.level)
+        assertEquals(17.5, p.focusBeat)
+        assertEquals(0.070, p.offset, 0.02)
+    }
+
+    @Test
+    fun `neighbouring bars off the same way join into one passage`() {
+        // A tempo that drifts in the last quarter: from beat 48 the notes get earlier and earlier.
+        val report = analyse(play(Player(spread = 0.012, seed = 11), bars = 16) { if (it >= 48) 0.045 + (it - 48) * 0.002 else 0.0 })
+        val p = report.flagged.single()
+        assertEquals(48.0, p.startBeat)
+        assertEquals(64.0, p.endBeat)
+        assertEquals(TimingLevel.Worst, p.level)
+    }
+
+    @Test
+    fun `too few taps say nothing`() {
+        assertNull(TapTimings.analyseTaps(play(Player(spread = 0.01), bars = 1).take(TapTimings.MIN_TAPS - 1)))
+    }
+
+    // --- collecting from Test ---
+
+    // 60 BPM: one beat per second.
+    private val timing = SongTiming(60.0)
+
+    private fun chart(notes: List<Note>) = BeatstarChart(
+        id = 1, interactionsId = "t", notes = notes, sections = listOf(100.0),
+        perfectSizes = listOf(TimedMultiplier(null, 1.0)), speeds = listOf(TimedMultiplier(null, 0.5)), effects = emptyList(),
+    )
+
+    @Test
+    fun `collects presses from each session, not misses or end swipes`() {
+        val hold = Note.Hold(NotePoint(10.0, 2), NotePoint(11.0, 2), swipe = Swipe.Up)
+        val notes = (1..8).map { Note.Tap(it.toDouble(), 1) } + hold
+        val c = chart(notes)
+        val timings = TapTimings()
+        val first = PlaySession(c, timing)
+        for (i in 1..4) first.pointerDown(i.toLong(), 1.0, i + 0.030)
+        assertTrue(timings.collect(first))
+        assertEquals(4, timings.size)
+        assertTrue(!timings.collect(first)) // nothing new
+        // After a seek, a new session: read from its start.
+        val second = PlaySession(c, timing)
+        for (i in 5..8) second.pointerDown(i.toLong(), 1.0, i + 0.030)
+        second.pointerDown(20, 2.0, 10.0)
+        second.swipe(20, Swipe.Up, 11.05) // the end swipe: not counted
+        second.update(30.0)
+        timings.collect(second)
+        assertEquals(9, timings.size)
+
+        val report = timings.analyse(c, timing)!!
+        assertEquals(9, report.taps)
+        assertEquals(0.030, report.overall, 1e-9)
+
+        // A moved note drops its taps; a retimed chart drops them all.
+        val moved = chart(notes.map { if (it.startBeat == 1.0) Note.Tap(1.5, 1) else it })
+        assertEquals(8, timings.analyse(moved, timing)!!.taps)
+        assertNull(timings.analyse(c, SongTiming(61.0)))
+
+        timings.clear()
+        assertEquals(0, timings.size)
+    }
+}

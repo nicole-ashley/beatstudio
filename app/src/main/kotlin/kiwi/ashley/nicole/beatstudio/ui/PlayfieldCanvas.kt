@@ -64,6 +64,8 @@ import kiwi.ashley.nicole.beatstudio.core.play.Cues
 import kiwi.ashley.nicole.beatstudio.core.play.Judgement
 import kiwi.ashley.nicole.beatstudio.core.play.PlaySession
 import kiwi.ashley.nicole.beatstudio.core.play.Playfield
+import kiwi.ashley.nicole.beatstudio.core.play.TimingLevel
+import kiwi.ashley.nicole.beatstudio.core.play.TimingPassage
 import kiwi.ashley.nicole.beatstudio.core.play.classifySwipe
 import kiwi.ashley.nicole.beatstudio.core.audio.Waveform
 import kotlin.math.abs
@@ -126,6 +128,7 @@ interface EditInput {
  * With [editor], the paused field shows the manual editor: every note (also below the hit
  * line), the selection, the note being drawn or moved, and the rail tool's points.
  * [editInput] gets its touches. [issues] are marked in red.
+ * [timing] marks each passage along the left edge in its tap timing colour (see [timingColour]).
  */
 @Composable
 fun PlayfieldCanvas(
@@ -159,6 +162,8 @@ fun PlayfieldCanvas(
     hitLine: Float = HIT_LINE,
     /** Draw the stage and other marker lines even without the editor (Edit mode while playing). */
     showMarkers: Boolean = false,
+    /** How the taps in Test landed on each passage. */
+    timing: List<TimingPassage> = emptyList(),
 ) {
     val textMeasurer = rememberTextMeasurer()
     // The touch handlers outlive a recomposition, so they read the latest layout through these.
@@ -593,6 +598,15 @@ fun PlayfieldCanvas(
             val x = laneX(note.lane.toDouble())
             if (y1 != y0) drawLine(Palette.miss.copy(alpha = 0.8f), Offset(x, y0), Offset(x, y1), 6f, StrokeCap.Round)
             drawIssue(x, yOf(note.startBeat), tileW, tileH)
+        }
+
+        // Tap timing: a bar along the left edge, in the passage's colour.
+        for (p in timing) {
+            val y0 = yOf(p.startBeat)
+            val y1 = yOf(p.endBeat)
+            if (maxOf(y0, y1) < 0f || minOf(y0, y1) > size.height) continue
+            val alpha = if (p.level == TimingLevel.Ok) 0.4f else 0.9f
+            drawLine(timingColour(p.level).copy(alpha = alpha), Offset(5f, y0), Offset(5f, y1), 10f)
         }
 
         // Editor: the selection, the hold tool's start and the rail tool's points.

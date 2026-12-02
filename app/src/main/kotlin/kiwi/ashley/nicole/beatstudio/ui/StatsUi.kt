@@ -17,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.text.style.TextAlign
@@ -24,6 +25,9 @@ import androidx.compose.ui.unit.dp
 import kiwi.ashley.nicole.beatstudio.core.compose.ChartStats
 import kiwi.ashley.nicole.beatstudio.core.compose.NoteCounts
 import kiwi.ashley.nicole.beatstudio.core.model.Difficulty
+import kiwi.ashley.nicole.beatstudio.core.play.SongTiming
+import kiwi.ashley.nicole.beatstudio.core.play.TimingLevel
+import kiwi.ashley.nicole.beatstudio.core.play.TimingReport
 
 /**
  * The colour of a density: blue when it is comfortable for the difficulty, orange from three
@@ -71,6 +75,32 @@ internal fun DensityBackdrop(stats: ChartStats, lengthSeconds: Double, limit: Do
             if (x in 0f..size.width) {
                 drawLine(Palette.rail.copy(alpha = 0.5f), Offset(x, 0f), Offset(x, size.height * 0.25f), strokeWidth = 1.dp.toPx())
             }
+        }
+    }
+}
+
+/** The colour of a tap timing level: red for the worst passages, orange for those that need attention. */
+internal fun timingColour(level: TimingLevel): Color = when (level) {
+    TimingLevel.Worst -> Palette.miss
+    TimingLevel.Attention -> Palette.great
+    TimingLevel.Ok -> Palette.perfect
+}
+
+/**
+ * The tap timing of each passage (see [TimingReport]) over the scrub bar: a coloured band under
+ * the stretch of song it covers. [lengthSeconds] is the slider's full range, as for [DensityBackdrop].
+ */
+@Composable
+internal fun TimingBackdrop(report: TimingReport, timing: SongTiming, lengthSeconds: Double, modifier: Modifier = Modifier) {
+    if (lengthSeconds <= 0.0) return
+    Canvas(modifier.padding(horizontal = 10.dp)) { // the slider's track starts half a thumb in
+        val height = 4.dp.toPx()
+        val top = size.height * 0.92f - height
+        for (p in report.passages) {
+            val x0 = (timing.secondsAt(p.startBeat) / lengthSeconds * size.width).toFloat().coerceIn(0f, size.width)
+            val x1 = (timing.secondsAt(p.endBeat) / lengthSeconds * size.width).toFloat().coerceIn(0f, size.width)
+            val alpha = if (p.level == TimingLevel.Ok) 0.45f else 0.95f
+            drawRect(timingColour(p.level).copy(alpha = alpha), Offset(x0, top), Size(maxOf(x1 - x0, 2.dp.toPx()), height))
         }
     }
 }
