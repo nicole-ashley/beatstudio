@@ -24,6 +24,7 @@ import kiwi.ashley.nicole.beatstudio.export.ExportViewModel
 import kiwi.ashley.nicole.beatstudio.online.YouTubeViewModel
 import kiwi.ashley.nicole.beatstudio.player.PlayerViewModel
 import kiwi.ashley.nicole.beatstudio.ui.BeatstudioTheme
+import kiwi.ashley.nicole.beatstudio.ui.AudioDelayScreen
 import kiwi.ashley.nicole.beatstudio.ui.BusyDialog
 import kiwi.ashley.nicole.beatstudio.ui.ColourEditorScreen
 import kiwi.ashley.nicole.beatstudio.ui.EditorSettingsScreen
@@ -38,7 +39,7 @@ import kiwi.ashley.nicole.beatstudio.ui.TempoScreen
 import kiwi.ashley.nicole.beatstudio.ui.YouTubeScreen
 
 /** The app's pages, in the order of the guided flow. */
-private enum class Page { Choose, YouTube, Music, Preparing, Tempo, Editor, Project, History, Colours, EditorSettings, Export }
+private enum class Page { Choose, YouTube, Music, Preparing, Tempo, Editor, Project, History, Colours, EditorSettings, AudioDelay, Export }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -57,6 +58,12 @@ class MainActivity : ComponentActivity() {
                         var tempoFromSettings by rememberSaveable { mutableStateOf(false) }
                         // Where Back on the tempo page goes in the load flow.
                         var tempoBackTo by rememberSaveable { mutableStateOf(Page.Choose) }
+                        // Where the audio delay calibration returns to.
+                        var calibrationBackTo by rememberSaveable { mutableStateOf(Page.EditorSettings) }
+                        val openCalibration = { from: Page ->
+                            calibrationBackTo = from
+                            page = Page.AudioDelay
+                        }
 
                         /** After the load questions: the tempo page if the tempo is missing, else the editor. */
                         fun openChart(backTo: Page) {
@@ -156,6 +163,7 @@ class MainActivity : ComponentActivity() {
                                         page = tempoBackTo
                                     }
                                 },
+                                onCalibrate = { openCalibration(Page.Tempo) },
                             )
                             Page.Editor -> PlayerScreen(
                                 vm,
@@ -185,7 +193,12 @@ class MainActivity : ComponentActivity() {
                                 onOpenColours = { page = Page.Colours },
                             )
                             Page.Colours -> ColourEditorScreen(vm, onBack = { page = Page.Project })
-                            Page.EditorSettings -> EditorSettingsScreen(vm, onBack = { page = Page.Editor })
+                            Page.EditorSettings -> EditorSettingsScreen(
+                                vm,
+                                onBack = { page = Page.Editor },
+                                onCalibrate = { openCalibration(Page.EditorSettings) },
+                            )
+                            Page.AudioDelay -> AudioDelayScreen(vm, onDone = { page = calibrationBackTo })
                             Page.History -> HistoryScreen(
                                 vm,
                                 onBack = { page = Page.Project },

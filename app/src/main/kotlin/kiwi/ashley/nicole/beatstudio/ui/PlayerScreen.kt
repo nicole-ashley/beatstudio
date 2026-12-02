@@ -188,7 +188,7 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
             songSeconds = vm.songSeconds,
             frame = vm.frame,
             acceptInput = vm.mode == PlayMode.Test && vm.isPlaying,
-            now = vm::now,
+            now = vm::tapNow,
             // Its own layer: redrawing the track every frame must not redraw the rest of the page.
             modifier = Modifier.fillMaxSize().graphicsLayer(),
             composeInput = if (live) composeInput else null,
@@ -789,7 +789,7 @@ private fun ProjectSettings(vm: PlayerViewModel, onOpenTempo: () -> Unit) {
 
 /** Editor settings: how the editor plays and records, the same for every song. */
 @Composable
-fun EditorSettingsScreen(vm: PlayerViewModel, onBack: () -> Unit) {
+fun EditorSettingsScreen(vm: PlayerViewModel, onBack: () -> Unit, onCalibrate: () -> Unit) {
     BackHandler { onBack() }
     Column(Modifier.fillMaxSize().background(Palette.backdrop)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -800,13 +800,13 @@ fun EditorSettingsScreen(vm: PlayerViewModel, onBack: () -> Unit) {
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            EditorSettings(vm)
+            EditorSettings(vm, onCalibrate)
         }
     }
 }
 
 @Composable
-private fun EditorSettings(vm: PlayerViewModel) {
+private fun EditorSettings(vm: PlayerViewModel, onCalibrate: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text("Music speed", style = MaterialTheme.typography.labelLarge)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -820,17 +820,9 @@ private fun EditorSettings(vm: PlayerViewModel) {
                 FilterChip(selected = vm.snap == s, onClick = { vm.changeSnap(s) }, label = { Text(s.label) })
             }
         }
-        Text("Tap delay: ${vm.tapLatencyMs} ms (raise it if recorded notes land late)", style = MaterialTheme.typography.labelLarge)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { vm.changeTapLatency(vm.tapLatencyMs - 10) }) { Text("−10") }
-            Slider(
-                value = vm.tapLatencyMs.toFloat(),
-                onValueChange = { vm.changeTapLatency(it.roundToInt()) },
-                valueRange = -200f..300f,
-                modifier = Modifier.weight(1f),
-            )
-            TextButton(onClick = { vm.changeTapLatency(vm.tapLatencyMs + 10) }) { Text("+10") }
-        }
+        AudioDelaySetting(vm, onCalibrate)
+        Text("Tap delay: ${vm.tapDelayMs} ms", style = MaterialTheme.typography.labelLarge)
+        DelaySlider(vm.tapDelayMs, PlayerViewModel.TAP_DELAY_RANGE, vm::changeTapDelay)
         // Each cue can be heard, felt, both, or neither.
         Text("Metronome", style = MaterialTheme.typography.labelLarge)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

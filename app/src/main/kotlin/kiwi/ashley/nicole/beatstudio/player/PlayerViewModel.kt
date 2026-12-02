@@ -131,13 +131,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     var metronome by mutableStateOf(false)
     private val prefs = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
     /**
-     * How long the music takes to come out of the speaker after the player reports it, in ms
-     * (more with Bluetooth). The song clock runs this much behind the player, so the track, the
-     * metronome, taps and recording all follow what is heard. Raise it if the metronome is ahead
-     * of the music. Only applies with music.
-     */
-    var musicDelayMs by mutableIntStateOf(prefs.getInt(PREF_MUSIC_DELAY, 0)); private set
-    /**
      * A fine correction of the metronome and hit sounds, in ms earlier. Clicks are already timed
      * to come out of the speaker on the beat; this is for phones that report their delay wrongly.
      */
@@ -157,8 +150,20 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** The chart being edited. Every change rebuilds [playfield]. */
     var draft by mutableStateOf<ChartDraft?>(null); private set
     var snap by mutableStateOf(BeatSnap.Quarter); private set
-    /** Subtracted from recorded touches; raise it if recorded notes land late. */
-    var tapLatencyMs by mutableIntStateOf(0); private set
+    /** The audio output in use; the audio delay is kept for each one. */
+    private val audioOutput = AudioOutput(app) { onOutputChanged() }
+    var outputDevice by mutableStateOf(audioOutput.current); private set
+    /**
+     * How long sound takes to be heard on [outputDevice] beyond what the phone reports, in ms
+     * (longer with Bluetooth). The song clock runs this much behind the music player, so the
+     * track, vibrations and touches follow what is heard, and clicks play this much earlier.
+     * Set by ear on the calibration page. Kept per output device, for the whole app.
+     */
+    var audioDelayMs by mutableIntStateOf(prefs.getInt(audioDelayKey(outputDevice), 0)); private set
+    /** [outputDevice] has an audio delay set (by calibration or by hand). */
+    var audioDelaySet by mutableStateOf(prefs.contains(audioDelayKey(outputDevice))); private set
+    /** How late touches arrive after the beat they were meant for, in ms (see [tapNow]). For the whole app. */
+    var tapDelayMs by mutableIntStateOf(prefs.getInt(PREF_TAP_DELAY, 0)); private set
     /** Bumped on every chart edit, so undo buttons and counts refresh. */
     var editVersion by mutableIntStateOf(0); private set
     var message by mutableStateOf<String?>(null)
@@ -422,6 +427,12 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * The song clock: the music player's position, or the system clock without music. What is
+     * heard late (Bluetooth) is made up for by running [audioDelayMs] behind the music player.
+     */
+    private fun songClock(p: ExoPlayer?) = PlaybackClock(p?.let { exo -> { exo.currentPosition - audioDelayMs } })
+
     /** Gives the open player new music, keeping the position. */
     private fun swapPlayerAudio(uri: Uri) {
         val position = songSeconds
@@ -431,7 +442,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             prepare()
         }
         player = p
-        clock = PlaybackClock { p.currentPosition - musicDelayMs }
+        clock = songClock(p)
         clock.rate = rate
         p.playbackParameters = PlaybackParameters(rate.toFloat())
         audioDurationSeconds = null
@@ -543,7 +554,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val timing = timing ?: return
         stopPlayer()
         draft = ChartDraft(chart, songDifficulty)
-        recorder = TapRecorder(timing, snap, tapLatencyMs / 1000.0).also { it.deluxe = deluxe }
+        recorder = TapRecorder(timing, snap).also { it.deluxe = deluxe }
         audioDurationSeconds = null
         playfield = Playfield(chart, timing, scrollScale)
         editor = ChartEditor(draft!!, playfield!!.laneCount).apply {
@@ -555,8 +566,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         pendingSeek = false
         session = newSession(chart, timing)
         cues = Cues(chart, timing)
-        if (clicks == null) clicks = ClickPlayer()
-        if (buzzer == null) buzzer = Buzzer(getApplication())
+        ensureCuePlayers()
         metronome = audioUri == null
         lastEventCount = 0
         val uri = audioUri
@@ -567,7 +577,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         val p = player
-        clock = PlaybackClock(p?.let { exo -> { exo.currentPosition - musicDelayMs } })
+        clock = songClock(p)
         clock.rate = rate
         p?.playbackParameters = PlaybackParameters(rate.toFloat())
         clock.seek(0.0)
@@ -842,7 +852,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             if (d != C.TIME_UNSET && d > 0) audioDurationSeconds = d / 1000.0
         }
         // Judge only while the music plays: scrolling a paused track must not count misses.
-        if (isPlaying) session?.update(t)
+        // On the touches' clock, so a late touch is not judged a miss before it can arrive.
+        if (isPlaying) session?.update(tapNow())
         if (isPlaying) playCues(lastFrameSeconds, t)
         scheduleCues(t)
         lastFrameSeconds = t
@@ -854,59 +865,39 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun now(): Double = clock.now()
 
-    /** Song time up to which clicks are scheduled (NaN: nothing scheduled). */
-    private var scheduledUntil = Double.NaN
-    /** What the scheduled clicks were made for; a change schedules them again. */
-    private var scheduledFor: List<Any?> = emptyList()
+    /**
+     * The song time a touch made now was meant for: [now] less the [tapDelayMs]. Every timed
+     * touch goes through here (tap tempo, recording, Test).
+     */
+    fun tapNow(): Double = now() - tapDelayMs / 1000.0
 
-    /** Drops the clicks scheduled ahead, e.g. after a tempo change; the next frame schedules again. */
-    private fun resetCueSchedule() {
-        clicks?.cancelScheduled()
-        buzzer?.cancelScheduled()
-        scheduledUntil = Double.NaN
+    /** How much earlier clicks are played than the beat: the [audioDelayMs] and the [clickLeadMs] correction. */
+    private val soundLeadMs: Int get() = audioDelayMs + clickLeadMs
+
+    private var cueScheduler: CueScheduler? = null
+
+    /** The click player and the buzzer, made once and shared by the song and the calibration. */
+    private fun ensureCuePlayers(): CueScheduler {
+        val c = clicks ?: ClickPlayer().also { clicks = it }
+        val b = buzzer ?: Buzzer(getApplication()).also { buzzer = it }
+        return cueScheduler ?: CueScheduler(c, b).also { cueScheduler = it }
     }
 
-    /**
-     * Schedules the metronome (and, outside Test, note hit sounds) for the next [CUE_LOOKAHEAD]
-     * seconds, each at the exact time it must be heard: the click player places it in its output
-     * so that the phone's audio delay does not make it late. Vibrations (the metronome's,
-     * notes in every mode) are scheduled the same way, for when the beat is heard.
-     */
+    /** Schedules the song's metronome and (outside Test) note hit sounds; see [CueScheduler]. */
     private fun scheduleCues(now: Double) {
-        val c = clicks ?: return
+        val scheduler = cueScheduler ?: return
         val cueFinder = cues ?: return
-        val notes = hitSounds && !isLiveRecording && mode != PlayMode.Test
-        val buzz = buzzer
-        val key = listOf(isPlaying, metronome, notes, cueFinder, rate, clickLeadMs, barStartBeat, vibrateMetronome, vibrateNotes)
-        if (!isPlaying) {
-            if (!scheduledUntil.isNaN()) resetCueSchedule()
-            scheduledFor = key
-            return
-        }
-        // A seek, or a change of what to play: start again from now.
-        val until = scheduledUntil
-        if (key != scheduledFor || until.isNaN() || now > until + 0.1 || now < until - CUE_LOOKAHEAD * rate - 0.1) {
-            resetCueSchedule()
-            scheduledFor = key
-        }
-        val from = if (scheduledUntil.isNaN()) now else scheduledUntil
-        val horizon = now + CUE_LOOKAHEAD * rate
-        if (horizon <= from) return
+        val options = CueOptions(
+            beatSound = metronome,
+            beatVibration = vibrateMetronome,
+            noteSound = hitSounds && !isLiveRecording && mode != PlayMode.Test,
+            noteVibration = vibrateNotes,
+            barStart = barStartBeat,
+            soundLeadMs = soundLeadMs,
+        )
         // The player's own position is exact to the millisecond; the smoothed clock can lag it a little.
-        val monoNow = System.nanoTime()
-        val exact = player?.let { it.currentPosition / 1000.0 - musicDelayMs / 1000.0 } ?: now
-        val lead = clickLeadMs * 1_000_000L
-        fun heard(t: Double) = monoNow + ((t - exact) / rate * 1e9).toLong()
-        fun at(t: Double) = heard(t) - lead
-        if (metronome || vibrateMetronome) {
-            for ((t, bar) in cueFinder.beatTimesIn(from, horizon, barStart = barStartBeat)) {
-                if (metronome) c.schedule(at(t), if (bar) ClickPlayer.Sound.Accent else ClickPlayer.Sound.Tick)
-                if (vibrateMetronome) buzz?.schedule(heard(t), if (bar) Buzzer.Kind.Accent else Buzzer.Kind.Beat)
-            }
-        }
-        if (notes) for (t in cueFinder.noteTimesIn(from, horizon)) c.schedule(at(t), ClickPlayer.Sound.Hit)
-        if (vibrateNotes && buzz != null) for (t in cueFinder.noteTimesIn(from, horizon)) buzz.schedule(heard(t), Buzzer.Kind.Note)
-        scheduledUntil = horizon
+        val exact = { player?.let { (it.currentPosition - audioDelayMs) / 1000.0 } ?: now }
+        scheduler.update(cueFinder, isPlaying, now, exact, rate, options)
     }
 
     /** Sounds that cannot be scheduled ahead: hits judged in Test. */
@@ -979,7 +970,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             play()
         }
         if (tapTempo.tapCount == 0 || tapsBeforeTiming == null) tapsBeforeTiming = playfield?.timing
-        tempoEstimate = tapTempo.tap(now() - tapLatencyMs / 1000.0)
+        tempoEstimate = tapTempo.tap(tapNow())
         tempoTapCount = tapTempo.tapCount
         // The grid follows the taps live.
         tempoEstimate?.let { applyTempoEstimate(it) }
@@ -1132,10 +1123,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().putInt(PREF_CLICK_LEAD, clickLeadMs).apply()
     }
 
-    fun changeMusicDelay(ms: Int) {
-        musicDelayMs = ms.coerceIn(-200, 500)
-        prefs.edit().putInt(PREF_MUSIC_DELAY, musicDelayMs).apply()
-    }
 
     /** Sets the BPM of the tempo playing now, typed or nudged. */
     fun setSegmentBpm(index: Int, bpm: Double) {
@@ -1193,9 +1180,28 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         editor?.snap = value
     }
 
-    fun changeTapLatency(ms: Int) {
-        tapLatencyMs = ms
-        recorder?.latencySeconds = ms / 1000.0
+    /** Sets the audio delay of [outputDevice] (see [audioDelayMs]), kept for the whole app. */
+    fun changeAudioDelay(ms: Int) {
+        setAudioDelay(ms.coerceIn(AUDIO_DELAY_RANGE))
+        audioDelaySet = true
+        prefs.edit().putInt(audioDelayKey(outputDevice), audioDelayMs).apply()
+    }
+
+    /** The song clock reads it from the music player's position, so it follows at once. */
+    private fun setAudioDelay(ms: Int) {
+        audioDelayMs = ms
+    }
+
+    /** Another output device: its own audio delay. */
+    private fun onOutputChanged() {
+        outputDevice = audioOutput.current
+        setAudioDelay(prefs.getInt(audioDelayKey(outputDevice), 0))
+        audioDelaySet = prefs.contains(audioDelayKey(outputDevice))
+    }
+
+    fun changeTapDelay(ms: Int) {
+        tapDelayMs = ms.coerceIn(TAP_DELAY_RANGE)
+        prefs.edit().putInt(PREF_TAP_DELAY, tapDelayMs).apply()
         recorder?.resetCalibration()
         measuredLatenessMs = null
     }
@@ -1203,9 +1209,52 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** Adds the measured lateness to the tap delay, so later touches land on the beat. */
     fun applyMeasuredLateness() {
         val ms = measuredLatenessMs ?: return
-        changeTapLatency((tapLatencyMs + ms).coerceIn(-200, 300))
-        message = "Tap delay set to $tapLatencyMs ms"
+        changeTapDelay(tapDelayMs + ms)
+        message = "Tap delay set to $tapDelayMs ms"
     }
+
+    private fun audioDelayKey(device: AudioOutput.Device) = PREF_AUDIO_DELAY + device.key
+
+    // --- audio delay calibration ---
+
+    /** A steady metronome, clicking and vibrating: the audio delay is right when both come together. */
+    private val calibrationCues = Cues(ChartDraft.empty(), SongTiming(CALIBRATION_BPM))
+    private var calibrationClock = PlaybackClock(null)
+    /** The calibration's beat now (whole beats from its start), for the beat lights. */
+    var calibrationBeat by mutableIntStateOf(-1); private set
+
+    /** The calibration page opened: the song pauses and the metronome starts at [CALIBRATION_BPM]. */
+    fun enterCalibration() {
+        if (isPlaying) pause()
+        audioOutput.refresh()
+        ensureCuePlayers().reset()
+        // Starts a beat ahead, so the first click is scheduled in time.
+        calibrationClock = PlaybackClock(null).apply {
+            seek(-60.0 / CALIBRATION_BPM)
+            start()
+        }
+    }
+
+    fun leaveCalibration() {
+        calibrationClock.pause()
+        cueScheduler?.reset()
+    }
+
+    /** Called once per frame while the calibration page is shown. */
+    fun onCalibrationFrame() {
+        val t = calibrationClock.now()
+        calibrationBeat = kotlin.math.floor(t * CALIBRATION_BPM / 60.0).toInt()
+        val options = CueOptions(
+            beatSound = true,
+            beatVibration = true,
+            noteSound = false,
+            noteVibration = false,
+            barStart = 0,
+            soundLeadMs = soundLeadMs,
+        )
+        cueScheduler?.update(calibrationCues, playing = true, now = t, exactNow = { t }, rate = 1.0, options = options)
+    }
+
 
     fun undo() {
         draft?.undo()
@@ -1304,7 +1353,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun recordDown(pointer: Long, laneX: Double) {
         if (!isLiveRecording) return
         recorder?.let { r ->
-            r.down(pointer, laneX, now())
+            r.down(pointer, laneX, tapNow())
             measuredLatenessMs = r.measuredLateness?.let { Math.round(it * 1000).toInt() }
         }
         if (hitSounds) clicks?.play(ClickPlayer.Sound.Hit)
@@ -1312,22 +1361,22 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The finger moved; sliding into another lane while recording makes a rail. */
     fun recordMove(pointer: Long, laneX: Double) {
-        if (isPlaying) recorder?.move(pointer, laneX, now())
+        if (isPlaying) recorder?.move(pointer, laneX, tapNow())
     }
 
     fun recordSwipe(pointer: Long, direction: Swipe) {
         // While recording, the note is finished when the finger lifts (see TapRecorder.flick).
-        recorder?.flick(pointer, direction, now())
+        recorder?.flick(pointer, direction, tapNow())
     }
 
     fun recordUp(pointer: Long) {
-        val note = recorder?.up(pointer, now()) ?: return
+        val note = recorder?.up(pointer, tapNow()) ?: return
         draft?.add(note)
         rebuildChart()
     }
 
     /** Holds and rails being drawn by fingers still down, for live drawing. */
-    fun previewNotes(): List<Note> = if (isPlaying) recorder?.preview(now()).orEmpty() else emptyList()
+    fun previewNotes(): List<Note> = if (isPlaying) recorder?.preview(tapNow()).orEmpty() else emptyList()
 
     /** Lanes with a finger down while recording. */
     val pressedLanes: Set<Int> get() = recorder?.pressedLanes.orEmpty()
@@ -1705,7 +1754,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         rate = rate,
         metronome = metronome,
         hitSounds = hitSounds,
-        tapLatencyMs = tapLatencyMs,
     )
 
     private fun applyEditorState(e: EditorState) {
@@ -1717,7 +1765,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         e.rate?.takeIf { it in 0.5..1.0 }?.let(::changeRate)
         e.metronome?.let { metronome = it }
         e.hitSounds?.let { hitSounds = it }
-        e.tapLatencyMs?.takeIf { it in -200..300 }?.let(::changeTapLatency)
         e.mode?.let { name -> PlayMode.entries.firstOrNull { it.name == name } }?.let(::selectMode)
         if (e.positionSeconds > 0) seekTo(e.positionSeconds)
     }
@@ -1925,16 +1972,20 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
         /** Used until the tempo page sets the real tempo. */
         const val PLACEHOLDER_BPM = 120.0
-        private const val PREF_MUSIC_DELAY = "musicDelayMs"
         // A new key: the old setting compensated a delay that the click player now handles itself.
         private const val PREF_CLICK_LEAD = "clickTrimMs"
         private const val PREF_SCRUB_SOUND = "scrubSound"
         private const val PREF_VIBRATE_METRONOME = "vibrateMetronome"
         private const val PREF_VIBRATE_NOTES = "vibrateNotes"
+        /** Followed by the output device's key (see [AudioOutput.Device.key]). */
+        private const val PREF_AUDIO_DELAY = "audioDelayMs:"
+        val AUDIO_DELAY_RANGE = -100..500
+        private const val PREF_TAP_DELAY = "tapDelayMs"
+        val TAP_DELAY_RANGE = -200..300
+        /** The calibration metronome's tempo. */
+        const val CALIBRATION_BPM = 120.0
         /** Seconds from where the music last started within which [back] goes to the song's start. */
         private const val BACK_TO_SONG_START = 0.5
-        /** Clicks are scheduled this far ahead (song seconds at normal speed); more than any audio delay. */
-        private const val CUE_LOOKAHEAD = 0.6
         private const val AUTOSAVE_MS = 3000L
         /** How often an automatic version is kept while a project is open (if the song changed). */
         private const val AUTO_VERSION_MS = 10 * 60 * 1000L
@@ -1947,6 +1998,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         clicks = null
         buzzer?.release()
         buzzer = null
+        cueScheduler = null
+        audioOutput.release()
         player?.release()
         player = null
     }

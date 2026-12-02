@@ -159,14 +159,15 @@ A project folder holds:
 
 | File | What it is |
 | --- | --- |
-| `project.json` | What the chart cannot store: title, artist, tempo (BPM, offset, tempo changes), first beat of the bar, whether the tempo page was finished, difficulty, Deluxe, the song's unique id, the cover and the export's default-tables choice, and where the editor was (position, mode, snap, tool, zoom, music speed, metronome, hit sounds, tap delay). |
+| `project.json` | What the chart cannot store: title, artist, tempo (BPM, offset, tempo changes), first beat of the bar, whether the tempo page was finished, difficulty, Deluxe, the song's unique id, the cover and the export's default-tables choice, and where the editor was (position, mode, snap, tool, zoom, music speed, metronome, hit sounds). |
 | `chart.json` | The chart with exact beats (the game's format stores beats as 32-bit floats, Moonscraper rounds them to ticks). |
 | `music.*` | A copy of the music, with the picked file's extension (MP3, OGG, `audio.bundle`...). |
 | `artwork.*` | A copy of the cover picked in Project settings. |
 | `history/` | Earlier versions of the project (see **History** below), one `v-<time>-<kind>.json` file each. |
 
-The music delay and the metronome timing are not in the project: they depend on the phone and the
-headphones, so they stay app settings.
+The audio delay, the tap delay and the metronome timing are not in the project: they depend on the
+phone and the headphones, so they stay app settings. The audio delay is kept for each output device
+(the phone's speaker, wired headphones, each Bluetooth device).
 
 ### History
 
@@ -204,8 +205,8 @@ brighter: the lines should sit on the loud hits), play and pause, and the **metr
    **Put the grid on the music's hits** finds the attacks in the waveform and moves the offset onto
    them (by less than half a beat); tapping does the same when the hits are close to the taps, since
    taps come a little late. The beat view is exact; if the metronome is still ahead of the music, the
-   phone plays the music late: raise the **music delay** (kept between sessions; more for Bluetooth).
-   The song clock follows it, so the track, the metronome, taps and recording match what you hear.
+   metronome timing is off on this phone: adjust **Metronome timing**. The **audio delay** (see the
+   editor settings) is here too, with **Calibrate**.
    **First beat of the bar** ◀ ▶ moves the metronome's loud click and the thick grid lines by one
    beat, for songs whose bars do not start on beat 0. It changes neither the tempo nor the notes, and
    is not saved with the chart (Beatstar has no bars).
@@ -244,10 +245,15 @@ the Record chip plays and records (press it again, or pause, to stop).
   dragging the paused track down moves forward in the song. In record mode, notes you just recorded
   stay visible below the hit line for a moment.
 - **Undo / Redo** under the transport (they also undo stage, speed, perfect and effect changes). **Edit** plays back what you recorded at any time.
-- Editor settings (the gear): **snap** (1/1 to 1/8 of a beat, or off) and **tap delay**, subtracted from each touch if your
-  notes land late. While you record, the app measures how far your touches are from the nearest beat
-  (median of the last touches near a beat); when they are 20 ms or more off, **Correct** adds that to
-  the tap delay. Late touches matter: with a 1/4 snap, a touch 70 ms late at 120 BPM snaps one step late. Lower music speed makes fast parts easier to record.
+- Editor settings (the gear): **snap** (1/1 to 1/8 of a beat, or off), **audio delay** and **tap delay**.
+  The audio delay is how much later sound is heard than the phone reports (longer with Bluetooth), kept
+  for each output device. The song clock runs that much behind the music player, so the track,
+  vibrations and touches follow what is heard, and clicks are played that much earlier. **Calibrate**
+  plays a 120 BPM metronome that clicks and vibrates: move the sound **Sooner** or **Later** until each
+  click comes with its vibration. The tempo page offers it when a Bluetooth device has no audio delay
+  yet. The tap delay (one for the app) is taken off every timed touch: tap tempo, recording and Test.
+  While you record, the app measures how far your touches are from the nearest beat (median of the last
+  touches near a beat); when they are 20 ms or more off, **Correct** adds that to the tap delay. Late touches matter: with a 1/4 snap, a touch 70 ms late at 120 BPM snaps one step late. Lower music speed makes fast parts easier to record.
 - **Save** writes a Moonscraper `.chart` (the same conventions the converter reads, so it opens again in
   this app and in Moonscraper). The audio offset goes into `[Song] Offset`.
 

@@ -29,7 +29,6 @@ data class EditorState(
     val rate: Double? = null,
     val metronome: Boolean? = null,
     val hitSounds: Boolean? = null,
-    val tapLatencyMs: Int? = null,
 )
 
 /** A file kept in the project folder: its name there, and the name it had when it was picked. */
@@ -37,7 +36,7 @@ data class ProjectFile(val file: String, val originalName: String? = null)
 
 /**
  * Everything about a song that its chart cannot store, kept in `project.json` next to the chart,
- * the music and the cover. Audio settings of the phone (music delay, click timing) are not here:
+ * the music and the cover. Audio settings of the phone (audio delay, click timing) are not here:
  * they belong to the phone and its headphones, not to the song.
  */
 data class ProjectSettings(
@@ -214,7 +213,6 @@ object SongProject {
                     "rate" to rate,
                     "metronome" to metronome,
                     "hitSounds" to hitSounds,
-                    "tapLatencyMs" to tapLatencyMs,
                 )
             },
         )
@@ -265,7 +263,6 @@ object SongProject {
                 rate = e.double("rate"),
                 metronome = e.bool("metronome"),
                 hitSounds = e.bool("hitSounds"),
-                tapLatencyMs = e.double("tapLatencyMs")?.toInt(),
             ),
         )
     }
