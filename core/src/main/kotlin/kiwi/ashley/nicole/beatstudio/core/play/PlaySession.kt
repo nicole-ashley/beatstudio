@@ -25,6 +25,10 @@ data class HitWindows(
     val releaseTolerance: Double = 0.120,
     /** How far (in lanes) a finger may be from a hold or rail and still earn its beat points. */
     val railTolerance: Double = 0.75,
+    /** How far (in lanes) a finger strays from a held note before its glow leaves the note to follow it. */
+    val glowLetGo: Double = 1.5,
+    /** How close (in lanes) the finger must come back for the glow to return to the note. */
+    val glowSnapBack: Double = 1.0,
 ) {
     fun judge(errorSeconds: Double, perfectSize: Double): Judgement {
         val e = abs(errorSeconds)
@@ -36,6 +40,13 @@ data class HitWindows(
         }
     }
 }
+
+/**
+ * Where the glow of a held hold or rail is, in lanes: on the note ([x] is the note's lane there), or,
+ * once the finger has strayed far ([detached]), under the finger. [onNote]: the finger is close
+ * enough to score (the glow is red when it is not).
+ */
+data class HeldTouch(val x: Double, val onNote: Boolean, val detached: Boolean)
 
 /** A judgement event for UI feedback. */
 data class HitEvent(val noteIndex: Int, val judgement: Judgement, val songSeconds: Double, val lane: Int)
@@ -110,6 +121,8 @@ class PlaySession(
     /** Share of the next beat line's points earned so far (see [scoreBeats]). */
     private val earned = DoubleArray(notes.size)
     private val holdBeats = IntArray(notes.size) { SongExport.holdBeats(notes[it]) }
+    /** The glow of each held note follows the finger instead (see [heldTouch]). */
+    private val glowDetached = BooleanArray(notes.size)
     private var firstOpen = 0
 
     private val _events = ArrayList<HitEvent>()
@@ -130,6 +143,8 @@ class PlaySession(
         }
 
     fun isDone(index: Int) = states[index] is State.Done
+    /** The note at [index] of [events] and [noteIndex]. */
+    fun note(index: Int): Note = notes[index]
     fun isHeld(index: Int) = states[index] is State.Holding
     /** How the press of a hold or rail that is being held was judged, or null when it is not held. */
     fun heldJudgement(index: Int): Judgement? = (states[index] as? State.Holding)?.startJudgement
@@ -206,14 +221,32 @@ class PlaySession(
         pointerX.remove(pointer)
     }
 
+    /** The lane of hold or rail [i] at song time [t] (between lanes while a rail moves). */
+    private fun laneAt(i: Int, t: Double): Double = when (val note = notes[i]) {
+        is Note.Rail -> note.laneAt(timing.beatAt(t.coerceIn(starts[i], ends[i])))
+        else -> note.lane.toDouble()
+    }
+
     /** True if the finger is on the hold or rail [i] at song time [t]. */
     private fun onNote(i: Int, pointer: Long, t: Double): Boolean {
         val x = pointerX[pointer] ?: return false
-        val lane = when (val note = notes[i]) {
-            is Note.Rail -> note.laneAt(timing.beatAt(t))
-            else -> note.lane.toDouble()
-        }
-        return abs(x - lane) <= windows.railTolerance
+        return abs(x - laneAt(i, t)) <= windows.railTolerance
+    }
+
+    /**
+     * Where the glow of hold or rail [index] is at song time [t] while it is held, else null. Call it
+     * every frame: the glow lets go of the note when the finger strays past [HitWindows.glowLetGo],
+     * and comes back within [HitWindows.glowSnapBack].
+     */
+    fun heldTouch(index: Int, t: Double): HeldTouch? {
+        val s = states.getOrNull(index) as? State.Holding ?: return null
+        val x = pointerX[s.pointer] ?: return null
+        val lane = laneAt(index, t)
+        val distance = abs(x - lane)
+        if (glowDetached[index] && distance <= windows.glowSnapBack) glowDetached[index] = false
+        else if (!glowDetached[index] && distance > windows.glowLetGo) glowDetached[index] = true
+        val detached = glowDetached[index]
+        return HeldTouch(if (detached) x else lane, distance <= windows.railTolerance, detached)
     }
 
     /**

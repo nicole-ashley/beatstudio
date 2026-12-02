@@ -514,9 +514,31 @@ fun PlayfieldCanvas(
             }
             return (room - laneW * 0.08f).coerceIn(tileH, tallH)
         }
+        // Under the hit line, a column of light where a note is held (in the colour of its press), or
+        // where a tap was just hit (fading).
+        val glowW = tileW + maxOf(2f, tileH * 0.05f) * 6
+        fun touchGlow(x: Float, c: Color, alpha: Float = 1f) = drawRect(
+            Brush.verticalGradient(listOf(c.copy(alpha = alpha), c.copy(alpha = 0.6f * alpha)), startY = hitY, endY = size.height),
+            Offset(x - glowW / 2, hitY), Size(glowW, size.height - hitY),
+        )
+        session?.events?.let { events ->
+            val tapGlow = 0.25
+            for (k in events.indices.reversed()) {
+                val ev = events[k]
+                val age = songSeconds - ev.songSeconds
+                if (age > tapGlow) break
+                if (age < 0 || ev.judgement == Judgement.Miss || session.note(ev.noteIndex) !is Note.Tap) continue
+                touchGlow(laneX(ev.lane.toDouble()), judgementColour(ev.judgement), (1 - age / tapGlow).toFloat())
+            }
+        }
         for (note in visible.asReversed() + previewNotes + edited) {
             if (note in hidden) continue
             val index = session?.noteIndex(note) ?: -1
+            // Held: the glow is in the press's colour on the note, red while the finger is off it,
+            // and follows the finger once it strays far from the note.
+            val touch = if (index >= 0 && note !is Note.Tap) session?.heldTouch(index, songSeconds) else null
+            val heldColour = touch?.let { if (it.onNote) heldAccuracy(session, index) else Palette.miss }
+            if (touch != null && heldColour != null) touchGlow(laneX(touch.x), heldColour)
             val done = session != null && index >= 0 && session.isDone(index)
             if (acceptInput && done) continue
             if (!acceptInput && !keepPassed && songSeconds > playfield.timing.secondsAt(note.endBeat) + 0.05) continue
@@ -525,13 +547,13 @@ fun PlayfieldCanvas(
                 // A hold looks like a rail that stays in one lane.
                 is Note.Hold -> drawRail(
                     Note.Rail(listOf(note.start, NotePoint(note.endBeat, note.lane)), note.lane, note.swipe),
-                    ::laneX, ::yOf, laneW, tileW, tileH, if (keepPassed) Double.NEGATIVE_INFINITY else beatNow, hitY,
-                    heldAccuracy(session, index), playing = session != null && acceptInput, holdHead = true,
+                    ::laneX, ::yOf, tileW, tileH, if (keepPassed) Double.NEGATIVE_INFINITY else beatNow, hitY,
+                    heldColour, playing = session != null && acceptInput, holdHead = true,
                 )
                 // Passed notes kept (editor, record), rails are drawn whole (never clipped at the hit line).
                 is Note.Rail -> drawRail(
-                    note, ::laneX, ::yOf, laneW, tileW, tileH, if (keepPassed) Double.NEGATIVE_INFINITY else beatNow, hitY,
-                    heldAccuracy(session, index), playing = session != null && acceptInput,
+                    note, ::laneX, ::yOf, tileW, tileH, if (keepPassed) Double.NEGATIVE_INFINITY else beatNow, hitY,
+                    heldColour, playing = session != null && acceptInput,
                 )
             }
         }
@@ -924,23 +946,25 @@ private fun roundedPath(points: List<Offset>, closed: Boolean, radius: (Int) -> 
 }
 
 /** The accuracy colour of a hold or rail's press while it is held (Perfect+, Perfect or Great), else null. */
-private fun heldAccuracy(session: PlaySession?, index: Int): Color? = when (if (index >= 0) session?.heldJudgement(index) else null) {
+private fun heldAccuracy(session: PlaySession?, index: Int): Color? =
+    (if (index >= 0) session?.heldJudgement(index) else null)?.let(::judgementColour)
+
+private fun judgementColour(j: Judgement): Color = when (j) {
     Judgement.PerfectPlus -> Palette.perfectPlus
     Judgement.Perfect -> Palette.perfect
     Judgement.Great -> Palette.great
-    else -> null
+    Judgement.Miss -> Palette.miss
 }
 
 private fun DrawScope.drawRail(
     note: Note.Rail,
     laneX: (Double) -> Float,
     yOf: (Double) -> Float,
-    laneW: Float,
     tileW: Float,
     tileH: Float,
     beatNow: Double,
     hitY: Float,
-    // While playing: the accuracy colour of the press when the rail is held, else null.
+    // While playing: the colour of the held glow (the press's accuracy, red off the rail), else null.
     heldColour: Color? = null,
     // A hold (a rail that stays in its lane) starts with a line across instead of a dot.
     holdHead: Boolean = false,
@@ -1012,9 +1036,8 @@ private fun DrawScope.drawRail(
             }
         }
     }
-    // Held: the lane lights up in the accuracy colour of the press, under the rail and below the hit line.
+    // Held: a halo around the rail in the glow's colour (the column under the hit line is drawn first).
     heldColour?.let { c ->
-        drawRect(Brush.verticalGradient(listOf(c, c.copy(alpha = 0.6f)), startY = hitY, endY = size.height), Offset(head.x - laneW / 2, hitY), Size(laneW, size.height - hitY))
         tilePart(tileW + inset * 6, tileH * 0.45f + inset * 3, tailRoom + inset * 3, c)
     }
     tilePart(tileW, tileH * 0.45f, tailRoom, Color.Black.copy(alpha = 0.35f), dy = tileH * 0.05f)

@@ -7,6 +7,7 @@ import kiwi.ashley.nicole.beatstudio.core.model.NotePoint
 import kiwi.ashley.nicole.beatstudio.core.model.Swipe
 import kiwi.ashley.nicole.beatstudio.core.model.TimedMultiplier
 import kiwi.ashley.nicole.beatstudio.core.play.GameScore
+import kiwi.ashley.nicole.beatstudio.core.play.HeldTouch
 import kiwi.ashley.nicole.beatstudio.core.play.Judgement
 import kiwi.ashley.nicole.beatstudio.core.play.PlaySession
 import kiwi.ashley.nicole.beatstudio.core.play.Playfield
@@ -155,6 +156,24 @@ class PlaySessionTest {
         // Beat line 3: on for about three quarters of the beat, off for the rest.
         assertEquals(50 + 50 * (0.75 + 0.25 * 0.4) + 250, score.total, 3.0)
         assertEquals(Judgement.PerfectPlus, last(s))
+    }
+
+    @Test
+    fun `the glow of a held note turns red off it and follows a finger that strays far`() {
+        val s = PlaySession(chart(Note.Hold(NotePoint(1.0, 2), NotePoint(4.0, 2))), timing)
+        assertNull(s.heldTouch(0, 1.0))
+        s.pointerDown(1, 2.0, 1.0)
+        assertEquals(HeldTouch(2.0, onNote = true, detached = false), s.heldTouch(0, 1.1))
+        s.pointerMove(1, 3.0, 1.2) // off the scoring zone, still on the note
+        assertEquals(HeldTouch(2.0, onNote = false, detached = false), s.heldTouch(0, 1.2))
+        s.pointerMove(1, 3.8, 1.3) // far: the glow follows the finger
+        assertEquals(HeldTouch(3.8, onNote = false, detached = true), s.heldTouch(0, 1.3))
+        s.pointerMove(1, 3.2, 1.4) // coming back, not close enough yet
+        assertEquals(HeldTouch(3.2, onNote = false, detached = true), s.heldTouch(0, 1.4))
+        s.pointerMove(1, 2.9, 1.5) // snaps back to the note, still red
+        assertEquals(HeldTouch(2.0, onNote = false, detached = false), s.heldTouch(0, 1.5))
+        s.pointerMove(1, 2.5, 1.6)
+        assertEquals(HeldTouch(2.0, onNote = true, detached = false), s.heldTouch(0, 1.6))
     }
 
     @Test
