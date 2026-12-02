@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import kiwi.ashley.nicole.beatstudio.core.export.SongColours
 import kiwi.ashley.nicole.beatstudio.core.export.SongDetails
+import kiwi.ashley.nicole.beatstudio.core.export.SongExport
 import kiwi.ashley.nicole.beatstudio.core.export.SongInfo
 import kiwi.ashley.nicole.beatstudio.core.model.Difficulty
 import kiwi.ashley.nicole.beatstudio.core.audio.AudioFileKind
@@ -99,7 +100,7 @@ class SongLoader(private val context: Context) {
     fun loadSongFolder(treeUri: Uri): LoadedChart {
         val dir = files.list(treeUri)
         val chartFile = dir["chart.bundle"] ?: error("No chart.bundle in this folder")
-        val info = dir["info.json"]?.let { loadInfo(it.uri) }
+        val info = dir[SongExport.INFO_FILE]?.let { loadInfo(it.uri) }
         val loaded = loadChart(chartFile.uri)
         // A config.json that cannot be read only loses the colours, not the song.
         val colours = dir["config.json"]?.let { f -> runCatching { SongColours.parseConfig(files.readText(f.uri)) }.getOrNull() }

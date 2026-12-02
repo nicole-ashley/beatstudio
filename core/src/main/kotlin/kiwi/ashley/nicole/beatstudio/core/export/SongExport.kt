@@ -115,10 +115,13 @@ object SongExport {
         return beats to maxOf(0.0, beats * beat - offsetSeconds)
     }
 
+    /** [seconds] of silence as a whole number of frames at [sampleRate]. */
+    fun padFrames(seconds: Double, sampleRate: Int): Int = Math.round(seconds * sampleRate).toInt().coerceAtLeast(0)
+
     /** [pcm] (16-bit, [channels]) with [seconds] of silence in front. */
     fun padPcm(pcm: ByteArray, channels: Int, sampleRate: Int, seconds: Double): ByteArray {
-        val frames = Math.round(seconds * sampleRate).toInt()
-        if (frames <= 0) return pcm
+        val frames = padFrames(seconds, sampleRate)
+        if (frames == 0) return pcm
         return ByteArray(frames * channels * 2) + pcm
     }
 
@@ -280,7 +283,7 @@ object SongExport {
             if (artworkBundle == null) add("No artwork.bundle: the song has no cover and may not load.")
         }
         val files = linkedMapOf(
-            "info.json" to infoJson(details, aligned, bpm, if (audioAligned) 0.0 else offsetSeconds).encodeToByteArray(),
+            INFO_FILE to infoJson(details, aligned, bpm, if (audioAligned) 0.0 else offsetSeconds).encodeToByteArray(),
             "chart.bundle" to ChartBundle.write(aligned, chartCabName),
             "audio.bundle" to audioBundle,
         )
@@ -301,4 +304,7 @@ object SongExport {
     }
 
     private const val EPS = 1e-6
+
+    /** The file the mod reads first; written last so a song is only seen once it is complete. */
+    const val INFO_FILE = "info.json"
 }
