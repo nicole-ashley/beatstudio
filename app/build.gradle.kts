@@ -8,7 +8,7 @@ plugins {
 // Locally they can go in ~/.gradle/gradle.properties; all are optional.
 fun prop(name: String): String? = (findProperty(name) as String?)?.takeIf { it.isNotBlank() }
 
-// Release signing key. Without it, release APKs are unsigned.
+// Release signing key (path relative to the repo root, or absolute). Without it, release APKs are unsigned.
 val releaseStoreFile = prop("beatstudioStoreFile")
 
 android {
@@ -36,7 +36,7 @@ android {
     signingConfigs {
         if (releaseStoreFile != null) {
             create("release") {
-                storeFile = file(releaseStoreFile)
+                storeFile = rootProject.file(releaseStoreFile)
                 storePassword = prop("beatstudioStorePassword")
                 keyAlias = prop("beatstudioKeyAlias")
                 keyPassword = prop("beatstudioKeyPassword") ?: prop("beatstudioStorePassword")

@@ -32,10 +32,11 @@ On a machine without the Android SDK, set `BEAT_COMPOSER_CORE_ONLY=1` to build a
 ### Release signing
 
 `assembleRelease` signs with the key given by these Gradle properties (for example in
-`~/.gradle/gradle.properties`); without them the release APKs are unsigned:
+`~/.gradle/gradle.properties`); without them the release APKs are unsigned. The store path is relative
+to the repo root or absolute; `*.jks`, `*.keystore` and `*.p12` files are git-ignored.
 
 ```properties
-beatstudioStoreFile=/path/to/beatstudio-release.jks
+beatstudioStoreFile=beatstudio-release.jks
 beatstudioStorePassword=...
 beatstudioKeyAlias=beatstudio
 beatstudioKeyPassword=...   # defaults to the store password

@@ -13,3 +13,8 @@ captures/
 samples/
 __pycache__/
 .cxx/
+
+# Signing keys stay out of the repo.
+*.jks
+*.keystore
+*.p12
