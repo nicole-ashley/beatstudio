@@ -68,7 +68,7 @@ class SongProjectTest {
             useDefaultTimelines = false,
             editor = EditorState(
                 positionSeconds = 61.25, mode = "Edit", snap = "Eighth", tool = "Hold", editScale = 3.0,
-                scrollScale = 2.4, rate = 0.75, metronome = true, hitSounds = false, tapLatencyMs = 40,
+                scrollScale = 2.4, rate = 0.75, metronome = true, hitSounds = false,
             ),
         )
         assertEquals(s, SongProject.decodeSettings(SongProject.encodeSettings(s)))

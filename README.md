@@ -110,14 +110,15 @@ A project folder holds:
 
 | File | What it is |
 | --- | --- |
-| `project.json` | What the chart cannot store: title, artist, tempo (BPM, offset, tempo changes), first beat of the bar, whether the tempo page was finished, difficulty, Deluxe, the song's unique id, the cover and the export's default-tables choice, and where the editor was (position, mode, snap, tool, zoom, music speed, metronome, hit sounds, tap delay). |
+| `project.json` | What the chart cannot store: title, artist, tempo (BPM, offset, tempo changes), first beat of the bar, whether the tempo page was finished, difficulty, Deluxe, the song's unique id, the cover and the export's default-tables choice, and where the editor was (position, mode, snap, tool, zoom, music speed, metronome, hit sounds). |
 | `chart.json` | The chart with exact beats (the game's format stores beats as 32-bit floats, Moonscraper rounds them to ticks). |
 | `music.*` | A copy of the music, with the picked file's extension (MP3, OGG, `audio.bundle`...). |
 | `artwork.*` | A copy of the cover picked in Project settings. |
 | `history/` | Earlier versions of the project (see **History** below), one `v-<time>-<kind>.json` file each. |
 
-The music delay and the metronome timing are not in the project: they depend on the phone and the
-headphones, so they stay app settings.
+The music delay, the metronome timing and the audio delay are not in the project: they depend on the
+phone and the headphones, so they stay app settings. The audio delay is kept for each output device
+(the phone's speaker, wired headphones, each Bluetooth device).
 
 ### History
 
@@ -195,10 +196,14 @@ the Record chip plays and records (press it again, or pause, to stop).
   dragging the paused track down moves forward in the song. In record mode, notes you just recorded
   stay visible below the hit line for a moment.
 - **Undo / Redo** under the transport (they also undo stage, speed, perfect and effect changes). **Edit** plays back what you recorded at any time.
-- Editor settings (the gear): **snap** (1/1 to 1/8 of a beat, or off) and **tap delay**, subtracted from each touch if your
-  notes land late. While you record, the app measures how far your touches are from the nearest beat
-  (median of the last touches near a beat); when they are 20 ms or more off, **Correct** adds that to
-  the tap delay. Late touches matter: with a 1/4 snap, a touch 70 ms late at 120 BPM snaps one step late. Lower music speed makes fast parts easier to record.
+- Editor settings (the gear): **snap** (1/1 to 1/8 of a beat, or off) and **audio delay**: how late
+  touches arrive after the beat they were meant for (what is heard, longer with Bluetooth, plus the
+  touch itself). It is taken off every timed touch: tap tempo, recording and Test. **Calibrate** plays
+  a 120 BPM metronome, clicking and vibrating; tap along until your taps line up with it, then
+  **Save** keeps the average of the last bar of taps (4 taps) for the output device in use. The tempo
+  page offers it when a Bluetooth device has no audio delay yet. While you record, the app also
+  measures how far your touches are from the nearest beat (median of the last touches near a beat);
+  when they are 20 ms or more off, **Correct** adds that to the audio delay. Late touches matter: with a 1/4 snap, a touch 70 ms late at 120 BPM snaps one step late. Lower music speed makes fast parts easier to record.
 - **Save** writes a Moonscraper `.chart` (the same conventions the converter reads, so it opens again in
   this app and in Moonscraper). The audio offset goes into `[Song] Offset`.
 

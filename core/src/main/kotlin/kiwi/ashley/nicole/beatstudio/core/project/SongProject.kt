@@ -28,7 +28,6 @@ data class EditorState(
     val rate: Double? = null,
     val metronome: Boolean? = null,
     val hitSounds: Boolean? = null,
-    val tapLatencyMs: Int? = null,
 )
 
 /** A file kept in the project folder: its name there, and the name it had when it was picked. */
@@ -211,7 +210,6 @@ object SongProject {
                     "rate" to rate,
                     "metronome" to metronome,
                     "hitSounds" to hitSounds,
-                    "tapLatencyMs" to tapLatencyMs,
                 )
             },
         ),
@@ -258,7 +256,6 @@ object SongProject {
                 rate = e.double("rate"),
                 metronome = e.bool("metronome"),
                 hitSounds = e.bool("hitSounds"),
-                tapLatencyMs = e.double("tapLatencyMs")?.toInt(),
             ),
         )
     }

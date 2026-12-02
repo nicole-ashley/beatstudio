@@ -75,6 +75,7 @@ fun TempoScreen(
     fromSettings: Boolean,
     onDone: () -> Unit,
     onBack: () -> Unit,
+    onCalibrate: () -> Unit,
 ) {
     val playfield = vm.playfield ?: return
     val timing = playfield.timing
@@ -141,6 +142,16 @@ fun TempoScreen(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            if (vm.outputDevice.bluetooth && !vm.audioDelaySet) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "Audio delay not calibrated for ${vm.outputDevice.name}.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = onCalibrate) { Text("Calibrate") }
+                }
+            }
             if (vm.needsTempo) {
                 Text(
                     "This chart has no tempo yet (${vm.bpmText} BPM is only a placeholder). Find it here: the tempo " +
@@ -355,9 +366,9 @@ private fun StepTitle(text: String) {
     Text(text, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
 }
 
-/** A big tap tempo button. Counts on touch down: a normal button clicks on release, which is late and uneven. */
+/** A big tap button (tap tempo, audio delay calibration). Counts on touch down: a normal button clicks on release, which is late and uneven. */
 @Composable
-private fun TapButton(taps: Int, onTap: () -> Unit) {
+internal fun TapButton(taps: Int, onTap: () -> Unit) {
     Box(
         Modifier
             .fillMaxWidth()
