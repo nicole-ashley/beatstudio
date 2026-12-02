@@ -1,7 +1,5 @@
 package kiwi.ashley.nicole.beatstudio.core.audio
 
-import java.io.ByteArrayOutputStream
-
 /** Small helpers to write and read the RIFF chunks of a .wem. */
 internal object WemRiff {
     /** Wwise channel configuration: count, standard layout type, speaker mask (stereo = L+R, mono = centre). */
@@ -12,20 +10,19 @@ internal object WemRiff {
 
     /** A RIFF WAVE file holding [chunks] in order. */
     fun write(chunks: List<Pair<String, ByteArray>>): ByteArray {
-        val body = ByteArrayOutputStream()
+        val bodySize = chunks.sumOf { (_, data) -> 8 + data.size + data.size % 2 }
+        val out = leWriter().tag("RIFF").u32(4 + bodySize).tag("WAVE")
         for ((tag, data) in chunks) {
-            body.write(tag.toByteArray(Charsets.US_ASCII))
-            body.write(le32Bytes(data.size))
-            body.write(data)
-            if (data.size % 2 == 1) body.write(0)
+            out.tag(tag).u32(data.size).bytes(data)
+            if (data.size % 2 == 1) out.u8(0)
         }
-        val b = body.toByteArray()
-        val out = ByteArrayOutputStream(b.size + 12)
-        out.write("RIFF".toByteArray(Charsets.US_ASCII))
-        out.write(le32Bytes(4 + b.size))
-        out.write("WAVE".toByteArray(Charsets.US_ASCII))
-        out.write(b)
         return out.toByteArray()
+    }
+
+    /** A WAVE fmt chunk body for 16-bit PCM (format 1). */
+    fun pcmFormat(channels: Int, sampleRate: Int): ByteArray {
+        val blockAlign = channels * 2
+        return leWriter().u16(1).u16(channels).u32(sampleRate).u32(sampleRate * blockAlign).u16(blockAlign).u16(16).toByteArray()
     }
 
     /** The chunks of a RIFF WAVE file as (tag, start, length), or null if it is not one. */
@@ -49,13 +46,4 @@ internal object WemRiff {
         return if (fmt.third >= 2) le16(wem, fmt.second) else -1
     }
 
-    class Writer {
-        private val out = ByteArrayOutputStream()
-        fun u8(v: Int) = apply { out.write(v and 0xff) }
-        fun u16(v: Int) = apply { u8(v); u8(v ushr 8) }
-        fun u32(v: Int) = apply { u16(v and 0xffff); u16(v ushr 16) }
-        fun bytes() = out.toByteArray()
-    }
-
-    private fun le32Bytes(v: Int) = byteArrayOf(v.toByte(), (v ushr 8).toByte(), (v ushr 16).toByte(), (v ushr 24).toByte())
 }
