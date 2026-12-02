@@ -46,6 +46,7 @@ jobs:
 
       # The project's own build state (task history, Kotlin incremental data, native build), so
       # the next build only redoes what changed. Each PR has its own entries and starts from main's.
+      # v2: the v1 state held absolute paths from the old checkout directory (beat-composer).
       - name: Restore warm build state
         if: steps.version.outputs.kind != 'release'
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
@@ -56,10 +57,10 @@ jobs:
             app/build
             !app/build/outputs
             app/.cxx
-          key: warm-v1-${{ github.ref }}-${{ github.sha }}
+          key: warm-v2-${{ github.ref }}-${{ github.sha }}
           restore-keys: |
-            warm-v1-${{ github.ref }}-
-            warm-v1-refs/heads/main-
+            warm-v2-${{ github.ref }}-
+            warm-v2-refs/heads/main-
 
       - name: Signing key
         env:
@@ -127,7 +128,7 @@ jobs:
             app/build
             !app/build/outputs
             app/.cxx
-          key: warm-v1-${{ github.ref }}-${{ github.sha }}
+          key: warm-v2-${{ github.ref }}-${{ github.sha }}
 
       - name: Name the APKs
         env:
