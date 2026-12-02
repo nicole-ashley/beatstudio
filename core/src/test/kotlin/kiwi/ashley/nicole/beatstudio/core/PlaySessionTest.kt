@@ -1,10 +1,12 @@
 package kiwi.ashley.nicole.beatstudio.core
 
 import kiwi.ashley.nicole.beatstudio.core.model.BeatstarChart
+import kiwi.ashley.nicole.beatstudio.core.model.Difficulty
 import kiwi.ashley.nicole.beatstudio.core.model.Note
 import kiwi.ashley.nicole.beatstudio.core.model.NotePoint
 import kiwi.ashley.nicole.beatstudio.core.model.Swipe
 import kiwi.ashley.nicole.beatstudio.core.model.TimedMultiplier
+import kiwi.ashley.nicole.beatstudio.core.play.GameScore
 import kiwi.ashley.nicole.beatstudio.core.play.Judgement
 import kiwi.ashley.nicole.beatstudio.core.play.PlaySession
 import kiwi.ashley.nicole.beatstudio.core.play.Playfield
@@ -80,19 +82,76 @@ class PlaySessionTest {
     }
 
     @Test
-    fun `rails break when the finger leaves the line`() {
+    fun `rails only break when the finger is lifted`() {
         val rail = Note.Rail(listOf(NotePoint(1.0, 1), NotePoint(2.0, 3), NotePoint(3.0, 3)))
-        val ok = PlaySession(chart(rail), timing)
-        ok.pointerDown(1, 1.0, 1.0)
-        ok.pointerMove(1, 2.0, 1.5)
-        ok.pointerMove(1, 3.0, 2.5)
-        ok.update(3.0)
-        assertEquals(Judgement.PerfectPlus, last(ok))
+        val followed = PlaySession(chart(rail), timing)
+        followed.pointerDown(1, 1.0, 1.0)
+        followed.pointerMove(1, 2.0, 1.5)
+        followed.pointerMove(1, 3.0, 2.5)
+        followed.update(3.0)
+        assertEquals(Judgement.PerfectPlus, last(followed))
 
-        val broken = PlaySession(chart(rail), timing)
-        broken.pointerDown(1, 1.0, 1.0)
-        broken.pointerMove(1, 1.0, 1.9)
-        assertEquals(Judgement.Miss, last(broken))
+        val drifted = PlaySession(chart(rail), timing)
+        drifted.pointerDown(1, 1.0, 1.0)
+        drifted.pointerMove(1, 1.0, 1.9)
+        drifted.update(2.5)
+        assertEquals(0, drifted.judgedCount)
+        drifted.update(3.0)
+        assertEquals(Judgement.PerfectPlus, last(drifted))
+
+        val lifted = PlaySession(chart(rail), timing)
+        lifted.pointerDown(1, 1.0, 1.0)
+        lifted.pointerUp(1, 2.0)
+        assertEquals(Judgement.Miss, last(lifted))
+    }
+
+    /** One stage on Normal and a raw max of 48,000: one raw point shows as one point. */
+    private fun plainScore() = GameScore(Difficulty.Normal, stageCount = 1, rawMax = 48_000.0)
+
+    @Test
+    fun `holds score each beat line passed with the finger on them`() {
+        val score = plainScore()
+        val s = PlaySession(chart(Note.Hold(NotePoint(1.0, 1), NotePoint(4.0, 1))), timing, score = score)
+        s.pointerDown(1, 1.0, 1.0)
+        s.update(1.9)
+        assertEquals(0L, score.shown)
+        s.update(2.0) // beat line 2, on the hold
+        assertEquals(50L, score.shown)
+        s.pointerMove(1, 3.0, 2.5)
+        s.update(3.0) // beat line 3, off it
+        assertEquals(50L, score.shown)
+        s.pointerMove(1, 1.2, 3.5)
+        s.update(4.0) // beat line 4, on it again, and the hold completes
+        assertEquals(Judgement.PerfectPlus, last(s))
+        assertEquals(50L + 50 + 250, score.shown)
+    }
+
+    @Test
+    fun `beat points already earned stay when a hold is let go too early`() {
+        val score = plainScore()
+        val s = PlaySession(chart(Note.Hold(NotePoint(1.0, 1), NotePoint(4.0, 1))), timing, score = score)
+        s.pointerDown(1, 1.0, 1.0)
+        s.update(2.0)
+        s.pointerUp(1, 2.5)
+        assertEquals(Judgement.Miss, last(s))
+        assertEquals(50L, score.shown)
+    }
+
+    @Test
+    fun `rails score beat lines where the finger follows them`() {
+        val score = plainScore()
+        // Beat lines 2 and 3 count (a rail loses its last one): lanes 2 and 3 there.
+        val rail = Note.Rail(listOf(NotePoint(1.0, 1), NotePoint(3.0, 3), NotePoint(4.0, 3)))
+        val s = PlaySession(chart(rail), timing, score = score)
+        s.pointerDown(1, 1.0, 1.0)
+        s.pointerMove(1, 2.0, 1.95)
+        s.update(2.0)
+        assertEquals(50L, score.shown)
+        s.pointerMove(1, 1.0, 2.9) // stays behind
+        s.update(3.0)
+        assertEquals(50L, score.shown)
+        s.update(4.0)
+        assertEquals(50L + 250, score.shown)
     }
 
     @Test

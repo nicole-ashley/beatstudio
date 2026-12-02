@@ -1,10 +1,12 @@
 package kiwi.ashley.nicole.beatstudio.core.play
 
+import kiwi.ashley.nicole.beatstudio.core.export.SongExport
 import kiwi.ashley.nicole.beatstudio.core.model.BeatstarChart
 import kiwi.ashley.nicole.beatstudio.core.model.Note
 import kiwi.ashley.nicole.beatstudio.core.model.Swipe
 import kotlin.math.abs
 import kotlin.math.atan2
+import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
@@ -21,7 +23,7 @@ data class HitWindows(
     val great: Double = 0.140,
     /** How early a hold may be released and still count as complete. */
     val releaseTolerance: Double = 0.120,
-    /** How far (in lanes) a finger may drift from a rail before it breaks. */
+    /** How far (in lanes) a finger may be from a hold or rail and still earn its beat points. */
     val railTolerance: Double = 0.75,
 ) {
     fun judge(errorSeconds: Double, perfectSize: Double): Judgement {
@@ -67,6 +69,10 @@ fun classifySwipe(dx: Float, dy: Float, minDistance: Float, allowDiagonals: Bool
 /**
  * Plays a chart against touch input and judges each note.
  *
+ * As in the game, a hold or rail is only lost by lifting the finger too early; drifting off it
+ * does not break it. While it is held, each beat line it crosses scores its points (see
+ * [GameScore.heldBeat]) if the finger is on it at that moment.
+ *
  * Input uses song time in seconds and a horizontal lane position `x` where lane `n`
  * spans `n - 0.5 .. n + 0.5` (so lane 1 is centred on 1.0). Call [update] every frame.
  */
@@ -94,6 +100,11 @@ class PlaySession(
 
     private val states = Array<State>(notes.size) { State.Pending }
     private val pointerNotes = HashMap<Long, Int>()
+    /** Where each finger is, in lanes (see the class comment). */
+    private val pointerX = HashMap<Long, Double>()
+    /** Beat lines of each hold or rail already passed (scored or not); see [holdBeats]. */
+    private val beatsPassed = IntArray(notes.size)
+    private val holdBeats = IntArray(notes.size) { SongExport.holdBeats(notes[it]) }
     private var firstOpen = 0
 
     private val _events = ArrayList<HitEvent>()
@@ -134,6 +145,7 @@ class PlaySession(
     }
 
     fun pointerDown(pointer: Long, x: Double, t: Double) {
+        pointerX[pointer] = x
         val lane = x.roundToInt()
         var best = -1
         var bestError = Double.MAX_VALUE
@@ -160,24 +172,54 @@ class PlaySession(
     }
 
     fun pointerMove(pointer: Long, x: Double, t: Double) {
+        pointerX[pointer] = x
         val i = pointerNotes[pointer] ?: return
-        val note = notes[i] as? Note.Rail ?: return
-        if (states[i] !is State.Holding || t > ends[i]) return
-        val railLane = note.laneAt(timing.beatAt(t))
-        if (abs(x - railLane) > windows.railTolerance) finish(i, Judgement.Miss, t)
+        if (states[i] is State.Holding) scoreBeats(i, pointer, t)
     }
 
     fun pointerUp(pointer: Long, t: Double) {
-        val i = pointerNotes.remove(pointer) ?: return
+        val i = pointerNotes.remove(pointer)
+        if (i == null) {
+            pointerX.remove(pointer)
+            return
+        }
         when (val s = states[i]) {
             is State.AwaitingSwipe -> finish(i, Judgement.Miss, t)
             is State.Holding -> {
                 val needsSwipe = notes[i].swipe != null
-                if (!needsSwipe && t >= ends[i] - windows.releaseTolerance) finish(i, s.startJudgement, t)
-                else finish(i, Judgement.Miss, t)
+                if (!needsSwipe && t >= ends[i] - windows.releaseTolerance) {
+                    // Let go just before the end: the last beat lines still count.
+                    scoreBeats(i, pointer, ends[i])
+                    finish(i, s.startJudgement, t)
+                } else {
+                    scoreBeats(i, pointer, t)
+                    finish(i, Judgement.Miss, t)
+                }
             }
             else -> Unit
         }
+        pointerX.remove(pointer)
+    }
+
+    /** True if the finger is on the hold or rail [i] at song time [t]. */
+    private fun onNote(i: Int, pointer: Long, t: Double): Boolean {
+        val x = pointerX[pointer] ?: return false
+        val lane = when (val note = notes[i]) {
+            is Note.Rail -> note.laneAt(timing.beatAt(t))
+            else -> note.lane.toDouble()
+        }
+        return abs(x - lane) <= windows.railTolerance
+    }
+
+    /** Scores the beat lines of hold or rail [i] reached by [t], if the finger is on it. */
+    private fun scoreBeats(i: Int, pointer: Long, t: Double) {
+        val startBeat = notes[i].startBeat
+        val reached = (floor(timing.beatAt(minOf(t, ends[i])) + BEAT_EPS) - floor(startBeat + BEAT_EPS)).toInt()
+            .coerceIn(0, holdBeats[i])
+        if (reached <= beatsPassed[i]) return
+        val on = onNote(i, pointer, t)
+        repeat(reached - beatsPassed[i]) { if (on) score?.heldBeat() }
+        beatsPassed[i] = reached
     }
 
     fun swipe(pointer: Long, direction: Swipe, t: Double) {
@@ -189,6 +231,7 @@ class PlaySession(
                 finish(i, j, t)
             }
             is State.Holding -> if (note.swipe != null && t >= ends[i] - windows.great) {
+                scoreBeats(i, s.pointer, t)
                 val j = if (direction == note.swipe) worse(s.startJudgement, windows.judge(t - ends[i], perfectSizeAt(t))) else Judgement.Miss
                 finish(i, j, t)
             }
@@ -203,9 +246,12 @@ class PlaySession(
             when (val s = states[i]) {
                 State.Pending -> if (t - starts[i] > windows.great) finish(i, Judgement.Miss, t)
                 is State.AwaitingSwipe -> if (t - starts[i] > windows.great * 2) finish(i, Judgement.Miss, t)
-                is State.Holding -> when {
-                    notes[i].swipe == null && t >= ends[i] -> finish(i, s.startJudgement, t)
-                    notes[i].swipe != null && t - ends[i] > windows.great -> finish(i, Judgement.Miss, t)
+                is State.Holding -> {
+                    scoreBeats(i, s.pointer, t)
+                    when {
+                        notes[i].swipe == null && t >= ends[i] -> finish(i, s.startJudgement, t)
+                        notes[i].swipe != null && t - ends[i] > windows.great -> finish(i, Judgement.Miss, t)
+                    }
                 }
                 is State.Done -> Unit
             }
@@ -222,4 +268,9 @@ class PlaySession(
     private var startedAt: Double? = null
 
     private fun worse(a: Judgement, b: Judgement) = if (a.ordinal >= b.ordinal) a else b
+
+    private companion object {
+        /** A beat line a note starts or ends on counts as reached (as in [SongExport.holdBeats]). */
+        const val BEAT_EPS = 1e-6
+    }
 }

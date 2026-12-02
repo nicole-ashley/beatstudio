@@ -14,7 +14,8 @@ import kotlin.math.roundToLong
  *   (info.json `maxScore`, or [SongExport.maxScore]).
  * - A note is worth 250 raw points × the multiplier × the judgement's share (Perfect+ 1,
  *   Perfect 0.8, Great 0.4, Miss 0). Each beat line a hold or rail crosses adds 50 raw points
- *   (not multiplied) when it is completed. A hold or rail with an end swipe counts as two notes.
+ *   (not multiplied) as it is passed while the finger is on it ([heldBeat]), even if the
+ *   hold is then let go too early. A hold or rail with an end swipe counts as two notes.
  *   info.json `maxScore` does not always match that count (one community chart says 227,400
  *   where the count gives 244,200), so a full run can land above or below the total.
  * - The multiplier goes up with the streak of Perfect+ and Perfect notes: x2 after
@@ -64,7 +65,11 @@ class GameScore(
     fun judged(note: Note, judgement: Judgement) {
         val notes = if (note !is Note.Tap && note.swipe != null) 2 else 1
         repeat(notes) { addNote(judgement) }
-        if (judgement != Judgement.Miss) total += SongExport.holdBeats(note) * HOLD_BEAT * scale
+    }
+
+    /** A beat line of a hold or rail passed with the finger on it (not multiplied). */
+    fun heldBeat() {
+        total += HOLD_BEAT * scale
     }
 
     private fun addNote(judgement: Judgement) {

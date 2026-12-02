@@ -43,7 +43,8 @@ class GameScoreTest {
         s.stageEnded()
         shown += s.shown
         repeat(7) { hit(PerfectPlus) }
-        hit(PerfectPlus, twoBeatHold) // the tenth note in a row, with two hold beats
+        repeat(2) { s.heldBeat() } // the hold's two beat lines, held
+        hit(PerfectPlus, twoBeatHold) // the tenth note in a row
         assertEquals(listOf(693L, 717, 764, 2811, 2870, 2928, 2987, 3046, 3105, 3163, 3222, 3304), shown)
         assertEquals(2, s.multiplier)
         shown.clear()
