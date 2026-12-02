@@ -579,20 +579,20 @@ fun PlayfieldCanvas(
         if (editor != null) {
             fun pointOffset(p: NotePoint) = Offset(laneX(p.lane.toDouble()), yOf(p.beat))
             val selected = editor.selected?.takeIf { it !in hidden }
+            // Around the tile as drawn: a tap at its height there, the head of a hold or rail.
+            fun outline(n: Note) = drawSelection(
+                laneX(n.lane.toDouble()), yOf(n.startBeat), tileW, if (n is Note.Tap) tapHeight(n) else tileH * 0.9f, tileH,
+            )
             if (editor.multiSelect) {
                 for (n in editor.selection) {
                     if (n in hidden) continue
-                    val head = when (n) {
-                        is Note.Tap -> 1f
-                        else -> 0.6f
-                    }
-                    drawSelection(laneX(n.lane.toDouble()), yOf(n.startBeat), tileW * head, tileH * head)
+                    outline(n)
                 }
             }
             when (selected) {
-                is Note.Tap -> drawSelection(laneX(selected.lane.toDouble()), yOf(selected.beat), tileW, tileH)
+                is Note.Tap -> outline(selected)
                 is Note.Hold -> {
-                    drawSelection(laneX(selected.lane.toDouble()), yOf(selected.startBeat), tileW * 0.6f, tileH * 0.6f)
+                    outline(selected)
                     drawHandle(pointOffset(selected.end), laneW * 0.1f, filled = true)
                 }
                 is Note.Rail -> selected.points.forEachIndexed { i, p ->
@@ -684,12 +684,12 @@ private fun DrawScope.drawIssue(cx: Float, cy: Float, w: Float, h: Float) {
     )
 }
 
-/** Outline around a selected tile. */
-private fun DrawScope.drawSelection(cx: Float, cy: Float, w: Float, h: Float) {
-    val pad = h * 0.15f
+/** Outline around a selected tile [w] by [h], centred on ([cx], [cy]); [base] is a plain tap's height. */
+private fun DrawScope.drawSelection(cx: Float, cy: Float, w: Float, h: Float, base: Float = h) {
+    val pad = base * 0.15f
     drawRoundRect(
         Palette.accent, Offset(cx - w / 2 - pad, cy - h / 2 - pad), Size(w + pad * 2, h + pad * 2),
-        CornerRadius(h * 0.25f), style = Stroke(width = 5f),
+        CornerRadius(base * 0.25f), style = Stroke(width = 5f),
     )
 }
 
