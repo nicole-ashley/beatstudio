@@ -518,14 +518,17 @@ fun PlayfieldCanvas(
         // was just hit (fading): solid below the hit line, fading out from the line to the top. It stays
         // straight for rails too, moving sideways with them.
         val glowW = tileW + maxOf(2f, tileH * 0.05f) * 6
-        fun touchGlow(x: Float, c: Color, alpha: Float = 1f) {
-            val left = x - glowW / 2
-            drawRect(c.copy(alpha = alpha), Offset(left, hitY), Size(glowW, size.height - hitY))
+        fun glowSpan(from: Float, to: Float, c: Color, alpha: Float = 1f) {
+            val left = from.coerceIn(0f, size.width)
+            val width = to.coerceIn(0f, size.width) - left
+            if (width <= 0f) return
+            drawRect(c.copy(alpha = alpha), Offset(left, hitY), Size(width, size.height - hitY))
             drawRect(
                 Brush.verticalGradient(listOf(Color.Transparent, c.copy(alpha = alpha)), startY = 0f, endY = hitY),
-                Offset(left, 0f), Size(glowW, hitY),
+                Offset(left, 0f), Size(width, hitY),
             )
         }
+        fun touchGlow(x: Float, c: Color, alpha: Float = 1f) = glowSpan(x - glowW / 2, x + glowW / 2, c, alpha)
         session?.events?.let { events ->
             val tapGlow = 0.25
             for (k in events.indices.reversed()) {
@@ -539,11 +542,19 @@ fun PlayfieldCanvas(
         for (note in visible.asReversed() + previewNotes + edited) {
             if (note in hidden) continue
             val index = session?.noteIndex(note) ?: -1
-            // Held: the glow is in the press's colour on the note, red while the finger is off it,
-            // and follows the finger once it strays far from the note.
+            // Held: the glow is in the press's colour where the note crosses the line. Off a rail, it turns
+            // red and widens from the rail's far side out to the finger (holds never go red).
             val touch = if (index >= 0 && note !is Note.Tap) session?.heldTouch(index, songSeconds) else null
-            val heldColour = touch?.let { if (it.onNote) heldAccuracy(session, index) else Palette.miss }
-            if (touch != null && heldColour != null) touchGlow(laneX(touch.x), heldColour)
+            val heldColour = touch?.let { heldAccuracy(session, index) }
+            if (touch != null && heldColour != null) {
+                val x = laneX(touch.lane)
+                if (touch.onNote) {
+                    touchGlow(x, heldColour)
+                } else {
+                    val finger = laneX(touch.finger)
+                    glowSpan(minOf(x - glowW / 2, finger), maxOf(x + glowW / 2, finger), Palette.miss)
+                }
+            }
             val done = session != null && index >= 0 && session.isDone(index)
             if (acceptInput && done) continue
             if (!acceptInput && !keepPassed && songSeconds > playfield.timing.secondsAt(note.endBeat) + 0.05) continue

@@ -134,31 +134,34 @@ class PlaySessionTest {
     /** One stage on Normal and a raw max of 48,000: one raw point shows as one point. */
     private fun plainScore() = GameScore(Difficulty.Normal, stageCount = 1, rawMax = 48_000.0)
 
-    @Test
-    fun `a beat still scores fully while the glow is red but on the note`() {
-        val score = plainScore()
-        val s = PlaySession(chart(Note.Hold(NotePoint(1.0, 1), NotePoint(3.0, 1))), timing, score = score)
-        s.pointerDown(1, 1.0, 1.0)
-        s.pointerMove(1, 1.5, 1.1) // off the tile (red), not far enough to let go
-        s.update(2.0)
-        assertEquals(250L + 50, score.shown)
-    }
+    /** A rail that stays in [lane] from [from] to [to]: it scores its beats like a hold, less the last. */
+    private fun straightRail(from: Double, to: Double, lane: Int = 1) = Note.Rail(listOf(NotePoint(from, lane), NotePoint(to, lane)))
 
     @Test
-    fun `holds score beat lines for the time the finger was on them`() {
+    fun `rails score beat lines for the time the finger was on them`() {
         val score = plainScore()
-        val s = PlaySession(chart(Note.Hold(NotePoint(1.0, 1), NotePoint(4.0, 1))), timing, score = score)
+        val s = PlaySession(chart(straightRail(1.0, 4.0)), timing, score = score)
         s.pointerDown(1, 1.0, 1.0) // the press scores at once
         s.update(1.9)
         assertEquals(250L, score.shown)
-        s.update(2.0) // beat line 2: on the hold all along
+        s.update(2.0) // beat line 2: on the rail all along
         assertEquals(250L + 50, score.shown)
         s.pointerMove(1, 3.0, 2.5) // on until now, then off
         s.update(3.0) // beat line 3: half on, half off (0.5 + 0.5 × 0.4 of 50)
         assertEquals(250L + 85, score.shown)
-        s.update(4.0) // beat line 4: off all along, then the hold completes
+        s.update(4.0) // the rail completes (its last beat line does not score)
         assertEquals(1, s.judgedCount)
-        assertEquals(250L + 85 + 20, score.shown)
+        assertEquals(250L + 85, score.shown)
+    }
+
+    @Test
+    fun `holds keep their full beat points wherever the finger drifts`() {
+        val score = plainScore()
+        val s = PlaySession(chart(Note.Hold(NotePoint(1.0, 1), NotePoint(3.0, 1))), timing, score = score)
+        s.pointerDown(1, 1.0, 1.0)
+        s.pointerMove(1, 3.0, 1.1)
+        s.update(3.0)
+        assertEquals(250L + 50 + 50, score.shown)
     }
 
     @Test
@@ -188,27 +191,62 @@ class PlaySessionTest {
             if (t in 2.01..2.04) assertEquals(250.0 + 50, score.total, 1e-9)
         }
         s.update(4.0)
-        // Beat line 3: full until the glow lets go (the rail 0.87 of a lane away), 0.4 for the rest.
-        assertEquals(50 + 50 * (0.87 + 0.13 * 0.4) + 250, score.total, 3.0)
+        // Beat line 3: on until the rail is more than half a tile away (0.37 of the beat), off for the rest.
+        assertEquals(50 + 50 * (0.37 + 0.63 * 0.4) + 250, score.total, 3.0)
         assertEquals(Judgement.PerfectPlus, last(s))
     }
 
     @Test
-    fun `the glow of a held note turns red off it and follows a finger that strays far`() {
-        val s = PlaySession(chart(Note.Hold(NotePoint(1.0, 2), NotePoint(4.0, 2))), timing)
+    fun `a held rail is off as soon as the finger leaves its tile, and a hold never is`() {
+        val s = PlaySession(chart(straightRail(1.0, 4.0, lane = 2), Note.Hold(NotePoint(1.0, 4), NotePoint(4.0, 4))), timing)
         assertNull(s.heldTouch(0, 1.0))
         s.pointerDown(1, 2.0, 1.0)
-        assertEquals(HeldTouch(2.0, onNote = true, detached = false), s.heldTouch(0, 1.1))
-        s.pointerMove(1, 2.5, 1.2) // just off the tile: red, still on the note
-        assertEquals(HeldTouch(2.0, onNote = false, detached = false), s.heldTouch(0, 1.2))
-        s.pointerMove(1, 2.9, 1.3) // half a lane further: the glow follows the finger
-        assertEquals(HeldTouch(2.9, onNote = false, detached = true), s.heldTouch(0, 1.3))
-        s.pointerMove(1, 2.7, 1.4) // coming back, not close enough yet
-        assertEquals(HeldTouch(2.7, onNote = false, detached = true), s.heldTouch(0, 1.4))
-        s.pointerMove(1, 2.5, 1.5) // snaps back to the note, still red
-        assertEquals(HeldTouch(2.0, onNote = false, detached = false), s.heldTouch(0, 1.5))
-        s.pointerMove(1, 2.3, 1.6)
-        assertEquals(HeldTouch(2.0, onNote = true, detached = false), s.heldTouch(0, 1.6))
+        s.pointerDown(2, 4.0, 1.0)
+        val rail = 0 // both start together; the chart's order is kept
+        val hold = 1
+        assertEquals(HeldTouch(2.0, 2.0, onNote = true), s.heldTouch(rail, 1.1))
+        s.pointerMove(1, 2.4, 1.2) // just off the tile
+        assertEquals(HeldTouch(2.0, 2.4, onNote = false), s.heldTouch(rail, 1.2))
+        s.pointerMove(1, 2.3, 1.3)
+        assertEquals(HeldTouch(2.0, 2.3, onNote = true), s.heldTouch(rail, 1.3))
+        s.pointerMove(2, 2.0, 1.3)
+        assertEquals(HeldTouch(4.0, 2.0, onNote = true), s.heldTouch(hold, 1.3))
+    }
+
+    @Test
+    fun `a rail's beat points follow the timing of its press`() {
+        val score = plainScore()
+        val s = PlaySession(chart(straightRail(1.0, 4.0)), timing, score = score)
+        s.pointerDown(1, 1.0, 1.06) // Perfect: 0.8 of a note
+        assertEquals(Judgement.Perfect, last(s))
+        s.update(2.0) // a beat on the rail: 0.8 of 50
+        assertEquals(200L + 40, score.shown)
+        s.pointerMove(1, 3.0, 2.0)
+        s.update(3.0) // a beat off it: 0.4 of 50
+        assertEquals(200L + 40 + 20, score.shown)
+    }
+
+    @Test
+    fun `a late hold press scores like a perfect and keeps the streak`() {
+        val score = plainScore()
+        val s = PlaySession(chart(Note.Hold(NotePoint(1.0, 1), NotePoint(1.5, 1), swipe = Swipe.UpRight)), timing, score = score)
+        s.pointerDown(1, 1.0, 1.12)
+        assertEquals(true, s.events.last().late)
+        assertEquals(200L, score.shown)
+        assertEquals(1, score.streak)
+        s.swipe(1, Swipe.UpRight, 1.5) // the end swipe: a full Perfect+ note
+        assertEquals(200L + 250, score.shown)
+    }
+
+    @Test
+    fun `greats are shown as early or late`() {
+        val s = PlaySession(chart(Note.Tap(1.0, 1), Note.Tap(2.0, 1), Note.Tap(3.0, 1)), timing)
+        s.pointerDown(1, 1.0, 0.88)
+        assertEquals(true, s.events.last().early)
+        s.pointerDown(2, 1.0, 2.12)
+        assertEquals(true, s.events.last().late)
+        s.pointerDown(3, 1.0, 3.06) // Perfect: neither
+        assertEquals(false, s.events.last().early || s.events.last().late)
     }
 
     @Test
