@@ -937,10 +937,27 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Checks the chart again (see [issues]) and counts its [stats]. */
     private fun refreshChecks() {
+        checksJob?.cancel()
         val pf = playfield
-        issues = if (pf == null) emptyList() else ChartCheck.check(pf.chart, pf.timing, songDifficulty, deluxe)
-        stats = pf?.let { ChartStats.of(it.chart, it.timing, CheckLimits.of(songDifficulty).densityWindowSeconds) }
+        if (pf == null) {
+            issues = emptyList()
+            stats = null
+            return
+        }
+        val difficulty = songDifficulty
+        val deluxe = deluxe
+        // Checking a whole chart takes a moment: in the background, so the page opens (and edits land) at once.
+        checksJob = viewModelScope.launch {
+            val (found, counted) = withContext(Dispatchers.Default) {
+                ChartCheck.check(pf.chart, pf.timing, difficulty, deluxe) to
+                    ChartStats.of(pf.chart, pf.timing, CheckLimits.of(difficulty).densityWindowSeconds)
+            }
+            issues = found
+            stats = counted
+        }
     }
+
+    private var checksJob: Job? = null
 
     /** Moves to the next issue after the hit line (or the first one) and shows what it is. */
     fun nextIssue() {

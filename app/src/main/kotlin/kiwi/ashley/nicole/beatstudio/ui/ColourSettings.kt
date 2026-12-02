@@ -1,5 +1,7 @@
 package kiwi.ashley.nicole.beatstudio.ui
 
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.LazyColumn
 import kiwi.ashley.nicole.beatstudio.player.coverColour
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -8,7 +10,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Icon
@@ -121,119 +122,134 @@ fun ColourEditorScreen(vm: PlayerViewModel, onBack: () -> Unit) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
             Text("Song colours", style = MaterialTheme.typography.titleMedium)
         }
-        Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
+        fun set(new: SongColours) = vm.changeColours(new)
+        // Lazy: only the sections on screen are built when the page opens.
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text("Start from", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { generating = true }) { Text("A colour") }
-                vm.artworkUri?.let { cover ->
-                    OutlinedButton(onClick = {
-                        scope.launch {
-                            val base = withContext(Dispatchers.IO) { coverColour(context, cover) }
-                            if (base != null) vm.changeColours(SongColours.fromBase(base)) else vm.message = "Could not read the cover"
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Start from", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { generating = true }) { Text("A colour") }
+                        vm.artworkUri?.let { cover ->
+                            OutlinedButton(onClick = {
+                                scope.launch {
+                                    val base = withContext(Dispatchers.IO) { coverColour(context, cover) }
+                                    if (base != null) vm.changeColours(SongColours.fromBase(base)) else vm.message = "Could not read the cover"
+                                }
+                            }) { Text("The cover") }
                         }
-                    }) { Text("The cover") }
+                        OutlinedButton(onClick = { pickConfig.launch(arrayOf("application/json", "*/*")) }) { Text("A config.json") }
+                        if (c != null) OutlinedButton(onClick = { vm.changeColours(null) }) { Text("No colours") }
+                    }
                 }
-                OutlinedButton(onClick = { pickConfig.launch(arrayOf("application/json", "*/*")) }) { Text("A config.json") }
-                if (c != null) OutlinedButton(onClick = { vm.changeColours(null) }) { Text("No colours") }
             }
             if (c == null) {
-                Text(
-                    "The song has no colours of its own: the game uses its default colours, and the export writes a config.json without colours. " +
-                        "Start from a colour, the cover or a config.json to set your own.",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                return@Column
-            }
-            fun set(new: SongColours) = vm.changeColours(new)
+                item {
+                    Text(
+                        "The song has no colours of its own: the game uses its default colours, and the export writes a config.json without colours. " +
+                            "Start from a colour, the cover or a config.json to set your own.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            } else {
+                // Our own grouping, by where each colour shows up in the game (config.json keys in comments).
+                // The song list, previewed with the same card as the export page.
+                item {
+                    SectionCard("Menu") {
+                        SongPreviewCard(
+                            title = vm.song.title?.takeUnless { it == "New chart" } ?: "Song title",
+                            artist = vm.song.artist ?: "Artist",
+                            difficulty = vm.songDifficulty,
+                            deluxe = vm.deluxe,
+                            cover = vm.artworkUri,
+                            facts = "",
+                            modifier = Modifier.clip(RoundedCornerShape(12.dp)),
+                            colours = c,
+                            // Reach the edge colour at the corners, so the whole gradient shows.
+                            fullGradient = true,
+                        )
+                        Text(
+                            "The results screen after the song uses these colours too, from top to bottom.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        GradientGroup("Background", c.gradient, linear = false, onPick = { i, title -> // ColorGradient
+                            picking = ColourPick("Menu $title", c.gradient[i].colour, false) { v -> set(c.copy(gradient = c.gradient.withColour(i, v!!))) }
+                        }, onCount = { set(c.copy(gradient = c.gradient.resized(it))) })
+                    }
+                }
 
-            // Our own grouping, by where each colour shows up in the game (config.json keys in comments).
-            // The song list, previewed with the same card as the export page.
-            SectionCard("Menu") {
-                SongPreviewCard(
-                    title = vm.song.title?.takeUnless { it == "New chart" } ?: "Song title",
-                    artist = vm.song.artist ?: "Artist",
-                    difficulty = vm.songDifficulty,
-                    deluxe = vm.deluxe,
-                    cover = vm.artworkUri,
-                    facts = "",
-                    modifier = Modifier.clip(RoundedCornerShape(12.dp)),
-                    colours = c,
-                    // Reach the edge colour at the corners, so the whole gradient shows.
-                    fullGradient = true,
-                )
-                Text(
-                    "The results screen after the song uses these colours too, from top to bottom.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                GradientGroup("Background", c.gradient, linear = false, onPick = { i, title -> // ColorGradient
-                    picking = ColourPick("Menu $title", c.gradient[i].colour, false) { v -> set(c.copy(gradient = c.gradient.withColour(i, v!!))) }
-                }, onCount = { set(c.copy(gradient = c.gradient.resized(it))) })
-            }
+                // The play area, with the colours of one streak level.
+                item {
+                    val levelCount = vm.songDifficulty.multiplierLevels
+                    val shownStreaks = c.forLevels(maxOf(levelCount, c.streaks.size)).streaks
+                    SectionCard("While playing") {
+                        Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Multiplier", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            (0 until levelCount).forEach { i ->
+                                TextButton(onClick = { previewLevel = i }) {
+                                    Text("x${i + 1}", color = if (i == previewLevel.coerceAtMost(levelCount - 1)) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                        PlayAreaPreview(c, previewLevel.coerceAtMost(levelCount - 1) == levelCount - 1, shownStreaks[previewLevel.coerceAtMost(levelCount - 1)])
+                        // BaseColor and DarkColor: the lights that move with the music (the ring around the score
+                        // and the meters along the track), blending from one to the other.
+                        GroupTitle("Lights that move with the music")
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Swatch("Main", c.base, Modifier.weight(1f)) { picking = ColourPick("Music lights: main", it, false) { v -> set(c.copy(base = v!!)) } } // BaseColor
+                            Swatch("Second", c.dark, Modifier.weight(1f)) { picking = ColourPick("Music lights: second", it, false) { v -> set(c.copy(dark = v!!)) } } // DarkColor
+                            Spacer(Modifier.weight(1f))
+                        }
+                        // ColorGradientInGame: the background at the top multiplier (pick it above to see it).
+                        GradientGroup("Background at the top multiplier", c.gradientInGame, linear = true, onPick = { i, title -> // ColorGradientInGame
+                            picking = ColourPick("Top multiplier $title", c.gradientInGame[i].colour, false) { v -> set(c.copy(gradientInGame = c.gradientInGame.withColour(i, v!!))) }
+                        }, onCount = { set(c.copy(gradientInGame = c.gradientInGame.resized(it))) })
+                    }
+                }
 
-            // The play area, with the colours of one streak level.
-            val levelCount = vm.songDifficulty.multiplierLevels
-            val shownStreaks = c.forLevels(maxOf(levelCount, c.streaks.size)).streaks
-            SectionCard("While playing") {
-                Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Multiplier", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    (0 until levelCount).forEach { i ->
-                        TextButton(onClick = { previewLevel = i }) {
-                            Text("x${i + 1}", color = if (i == previewLevel.coerceAtMost(levelCount - 1)) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                // StreakConfig: one entry per multiplier level of the difficulty (Normal 3, Hard 4, Extreme 5).
+                // Levels beyond the difficulty's are kept, so changing the difficulty loses nothing.
+                item {
+                    val levels = vm.songDifficulty.multiplierLevels
+                    val allStreaks = c.forLevels(maxOf(levels, c.streaks.size)).streaks
+                    SectionCard("Streak levels", note = "${vm.songDifficulty.name} has $levels multiplier levels.") {
+                        allStreaks.take(levels).forEachIndexed { i, s ->
+                            val level = "Level ${i + 1}"
+                            fun put(n: StreakColours) = set(c.copy(streaks = allStreaks.toMutableList().also { it[i] = n }))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                GroupTitle(level, Modifier.weight(1f))
+                                Text("White perfect text", style = MaterialTheme.typography.labelSmall)
+                                Spacer(Modifier.size(6.dp))
+                                Switch(checked = s.invertPerfectBar, onCheckedChange = { put(s.copy(invertPerfectBar = it)) })
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Swatch("Note inside", s.glow, Modifier.weight(1f)) { picking = ColourPick("$level: inside of notes", it, false) { v -> put(s.copy(glow = v!!)) } }
+                                Swatch("Perfect bar", s.perfectBar, Modifier.weight(1f)) { picking = ColourPick("$level: perfect bar", it, false) { v -> put(s.copy(perfectBar = v!!)) } }
+                                Swatch("Side sparkles", s.vfx, Modifier.weight(1f)) { picking = ColourPick("$level: sparkles at the track sides", it, false) { v -> put(s.copy(vfx = v!!)) } }
+                            }
                         }
                     }
                 }
-                PlayAreaPreview(c, previewLevel.coerceAtMost(levelCount - 1) == levelCount - 1, shownStreaks[previewLevel.coerceAtMost(levelCount - 1)])
-                // BaseColor and DarkColor: the lights that move with the music (the ring around the score
-                // and the meters along the track), blending from one to the other.
-                GroupTitle("Lights that move with the music")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Swatch("Main", c.base, Modifier.weight(1f)) { picking = ColourPick("Music lights: main", it, false) { v -> set(c.copy(base = v!!)) } } // BaseColor
-                    Swatch("Second", c.dark, Modifier.weight(1f)) { picking = ColourPick("Music lights: second", it, false) { v -> set(c.copy(dark = v!!)) } } // DarkColor
-                    Spacer(Modifier.weight(1f))
-                }
-                // ColorGradientInGame: the background at the top multiplier (pick it above to see it).
-                GradientGroup("Background at the top multiplier", c.gradientInGame, linear = true, onPick = { i, title -> // ColorGradientInGame
-                    picking = ColourPick("Top multiplier $title", c.gradientInGame[i].colour, false) { v -> set(c.copy(gradientInGame = c.gradientInGame.withColour(i, v!!))) }
-                }, onCount = { set(c.copy(gradientInGame = c.gradientInGame.resized(it))) })
-            }
 
-            // StreakConfig: one entry per multiplier level of the difficulty (Normal 3, Hard 4, Extreme 5).
-            // Levels beyond the difficulty's are kept, so changing the difficulty loses nothing.
-            val levels = vm.songDifficulty.multiplierLevels
-            val allStreaks = c.forLevels(maxOf(levels, c.streaks.size)).streaks
-            SectionCard("Streak levels", note = "${vm.songDifficulty.name} has $levels multiplier levels.") {
-                allStreaks.take(levels).forEachIndexed { i, s ->
-                    val level = "Level ${i + 1}"
-                    fun put(n: StreakColours) = set(c.copy(streaks = allStreaks.toMutableList().also { it[i] = n }))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        GroupTitle(level, Modifier.weight(1f))
-                        Text("White perfect text", style = MaterialTheme.typography.labelSmall)
-                        Spacer(Modifier.size(6.dp))
-                        Switch(checked = s.invertPerfectBar, onCheckedChange = { put(s.copy(invertPerfectBar = it)) })
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Swatch("Note inside", s.glow, Modifier.weight(1f)) { picking = ColourPick("$level: inside of notes", it, false) { v -> put(s.copy(glow = v!!)) } }
-                        Swatch("Perfect bar", s.perfectBar, Modifier.weight(1f)) { picking = ColourPick("$level: perfect bar", it, false) { v -> put(s.copy(perfectBar = v!!)) } }
-                        Swatch("Side sparkles", s.vfx, Modifier.weight(1f)) { picking = ColourPick("$level: sparkles at the track sides", it, false) { v -> put(s.copy(vfx = v!!)) } }
+                item {
+                    SectionCard("Details", note = "Lane glow and effects are optional: None keeps the game's own.") {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Swatch("Stage marker edge", c.checkpointOutline, Modifier.weight(1f)) { picking = ColourPick("Stage marker edge", it, false) { v -> set(c.copy(checkpointOutline = v!!)) } } // CheckpointOutlineColour
+                            Swatch("Lane glow", c.trackIntensityGlow, Modifier.weight(1f)) { picking = ColourPick("Lane glow", it, true) { v -> set(c.copy(trackIntensityGlow = v)) } } // TrackIntensityGlow
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Swatch("Effects", c.vfx, Modifier.weight(1f)) { picking = ColourPick("Effects", it, true) { v -> set(c.copy(vfx = v)) } } // VFXColor
+                            Swatch("Effects, second", c.vfxAlternative, Modifier.weight(1f)) { picking = ColourPick("Effects, second colour", it, true) { v -> set(c.copy(vfxAlternative = v)) } } // VFXAlternativeColor
+                        }
                     }
                 }
+                item { Spacer(Modifier.height(24.dp)) }
             }
-
-            SectionCard("Details", note = "Lane glow and effects are optional: None keeps the game's own.") {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Swatch("Stage marker edge", c.checkpointOutline, Modifier.weight(1f)) { picking = ColourPick("Stage marker edge", it, false) { v -> set(c.copy(checkpointOutline = v!!)) } } // CheckpointOutlineColour
-                    Swatch("Lane glow", c.trackIntensityGlow, Modifier.weight(1f)) { picking = ColourPick("Lane glow", it, true) { v -> set(c.copy(trackIntensityGlow = v)) } } // TrackIntensityGlow
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Swatch("Effects", c.vfx, Modifier.weight(1f)) { picking = ColourPick("Effects", it, true) { v -> set(c.copy(vfx = v)) } } // VFXColor
-                    Swatch("Effects, second", c.vfxAlternative, Modifier.weight(1f)) { picking = ColourPick("Effects, second colour", it, true) { v -> set(c.copy(vfxAlternative = v)) } } // VFXAlternativeColor
-                }
-            }
-            Spacer(Modifier.height(24.dp))
         }
     }
     picking?.let { p ->
