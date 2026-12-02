@@ -955,8 +955,9 @@ private fun roundedPath(points: List<Offset>, closed: Boolean, radius: (Int) -> 
 private fun heldAccuracy(session: PlaySession?, index: Int): Color? =
     (if (index >= 0) session?.heldJudgement(index) else null)?.let(::judgementColour)
 
+/** The colour a hit or held note glows in. */
 private fun judgementColour(j: Judgement): Color = when (j) {
-    Judgement.PerfectPlus -> Palette.perfectPlus
+    Judgement.PerfectPlus -> Palette.perfectPlusGlow
     Judgement.Perfect -> Palette.perfect
     Judgement.Great -> Palette.great
     Judgement.Miss -> Palette.miss
