@@ -1,30 +1,236 @@
 name: Build
 
+# One workflow for every build, so the run number (the versionCode) keeps going up.
+#   Pull request: APKs as artifacts, linked from one PR comment; own app ID and signing key per PR.
+#   Push to main: a beta pre-release (the newest 5 are kept).
+#   Tag vX.Y.Z:   a release named after the tag, built without the warm cache.
 on:
+  pull_request:
+    types: [opened, synchronize, reopened, closed]
   push:
     branches: [main]
-  pull_request:
+    tags: ['v*', '!v*-beta.*']
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
+    if: github.event.action != 'closed'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SAME_REPO: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0  # tags and history for the version number
+
+      - name: Version
+        id: version
+        run: tools/ci/version.sh
+
       - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
         with:
           distribution: temurin
           java-version: 17
+
+      # Dependencies and the Gradle build cache; written on main only.
       - uses: gradle/actions/setup-gradle@ac638b010cf58a27ee6c972d7336334ccaf61c96 # v4.4.1
-      - name: Core tests
-        run: ./gradlew :core:test
-      - name: Build debug APK
-        run: ./gradlew :app:assembleDebug
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+
+      # The project's own build state (task history, Kotlin incremental data, native build), so
+      # the next build only redoes what changed. Each PR has its own entries and starts from main's.
+      - name: Restore warm build state
+        if: steps.version.outputs.kind != 'release'
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
-          name: beat-composer-debug
-          path: app/build/outputs/apk/debug/*.apk
+          path: |
+            .gradle
+            core/build
+            app/build
+            !app/build/outputs
+            app/.cxx
+          key: warm-v1-${{ github.ref }}-${{ github.sha }}
+          restore-keys: |
+            warm-v1-${{ github.ref }}-
+            warm-v1-refs/heads/main-
+
+      - name: Signing key
+        env:
+          KIND: ${{ steps.version.outputs.kind }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_KEY_SEED: ${{ secrets.PR_KEY_SEED }}
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          store="$RUNNER_TEMP/signing.keystore"
+          if [[ "$KIND" == pr ]]; then
+            if [[ -z "$PR_KEY_SEED" ]]; then
+              echo "::warning::PR_KEY_SEED is not set: the APKs are unsigned."
+              exit 0
+            fi
+            password=$(openssl rand -hex 16)
+            echo "::add-mask::$password"
+            pip install --quiet cryptography==50.0.1
+            python3 tools/ci/pr_keystore.py "$PR_NUMBER" "$store" "$password"
+            alias=pr key_password="$password"
+          else
+            if [[ -z "$RELEASE_KEYSTORE_BASE64" ]]; then
+              echo "::error::The RELEASE_KEYSTORE_* secrets are not set."
+              exit 1
+            fi
+            base64 -d <<< "$RELEASE_KEYSTORE_BASE64" > "$store"
+            password="$RELEASE_KEYSTORE_PASSWORD" alias="$RELEASE_KEY_ALIAS" key_password="${RELEASE_KEY_PASSWORD:-$RELEASE_KEYSTORE_PASSWORD}"
+          fi
+          {
+            echo "ORG_GRADLE_PROJECT_beatstudioStoreFile=$store"
+            echo "ORG_GRADLE_PROJECT_beatstudioStorePassword=$password"
+            echo "ORG_GRADLE_PROJECT_beatstudioKeyAlias=$alias"
+            echo "ORG_GRADLE_PROJECT_beatstudioKeyPassword=$key_password"
+          } >> "$GITHUB_ENV"
+
+      - name: Core tests and APKs
+        env:
+          ORG_GRADLE_PROJECT_beatstudioVersionCode: ${{ steps.version.outputs.code }}
+          ORG_GRADLE_PROJECT_beatstudioVersionName: ${{ steps.version.outputs.name }}
+          ORG_GRADLE_PROJECT_beatstudioAppIdSuffix: ${{ steps.version.outputs.app_id_suffix }}
+          ORG_GRADLE_PROJECT_beatstudioAppName: ${{ steps.version.outputs.app_name }}
+          CLEAN: ${{ steps.version.outputs.kind == 'release' }}
+        run: |
+          ./gradlew :core:test :app:assembleRelease $([[ "$CLEAN" == true ]] && echo --no-build-cache)
+
+      - name: Save warm build state
+        if: steps.version.outputs.kind != 'release'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            .gradle
+            core/build
+            app/build
+            !app/build/outputs
+            app/.cxx
+          key: warm-v1-${{ github.ref }}-${{ github.sha }}
+
+      - name: Name the APKs
+        env:
+          NAME: ${{ steps.version.outputs.name }}
+        run: |
+          mkdir dist
+          for f in app/build/outputs/apk/release/app-*-release*.apk; do
+            abi=$(basename "$f"); abi=${abi#app-}; abi=${abi%%-release*}
+            cp "$f" "dist/beatstudio-$NAME-$abi.apk"
+          done
+          ls -l dist
+
+      # Pull request: one artifact per ABI, linked from the build comment.
+      - id: arm64-v8a
+        if: steps.version.outputs.kind == 'pr'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: beatstudio-${{ steps.version.outputs.name }}-arm64-v8a
+          path: dist/*-arm64-v8a.apk
+      - id: armeabi-v7a
+        if: steps.version.outputs.kind == 'pr'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: beatstudio-${{ steps.version.outputs.name }}-armeabi-v7a
+          path: dist/*-armeabi-v7a.apk
+      - id: x86_64
+        if: steps.version.outputs.kind == 'pr'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: beatstudio-${{ steps.version.outputs.name }}-x86_64
+          path: dist/*-x86_64.apk
+      - id: x86
+        if: steps.version.outputs.kind == 'pr'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: beatstudio-${{ steps.version.outputs.name }}-x86
+          path: dist/*-x86.apk
+      - id: universal
+        if: steps.version.outputs.kind == 'pr'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: beatstudio-${{ steps.version.outputs.name }}-universal
+          path: dist/*-universal.apk
+
+      - name: PR comment
+        if: steps.version.outputs.kind == 'pr' && env.SAME_REPO == 'true'
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          NAME: ${{ steps.version.outputs.name }}
+          APP_ID: kiwi.ashley.nicole.beatstudio${{ steps.version.outputs.app_id_suffix }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          ARM64: ${{ steps.arm64-v8a.outputs.artifact-url }}
+          ARMV7: ${{ steps.armeabi-v7a.outputs.artifact-url }}
+          X86_64: ${{ steps.x86_64.outputs.artifact-url }}
+          X86: ${{ steps.x86.outputs.artifact-url }}
+          UNIVERSAL: ${{ steps.universal.outputs.artifact-url }}
+        run: |
+          {
+            echo "**Build** \`$NAME\` · \`$APP_ID\` · ${SHA:0:7}"
+            [[ -n "${ORG_GRADLE_PROJECT_beatstudioStoreFile:-}" ]] || echo $'\n'"Unsigned: \`PR_KEY_SEED\` is not set."
+            echo
+            echo "| ABI | APK |"
+            echo "| --- | --- |"
+            echo "| arm64-v8a | [Download]($ARM64) |"
+            echo "| armeabi-v7a | [Download]($ARMV7) |"
+            echo "| x86_64 | [Download]($X86_64) |"
+            echo "| x86 | [Download]($X86) |"
+            echo "| universal | [Download]($UNIVERSAL) |"
+          } > "$RUNNER_TEMP/comment.md"
+          tools/ci/pr_comment.sh "$PR_NUMBER" "$RUNNER_TEMP/comment.md"
+
+      - name: PR comment (failed)
+        if: failure() && github.event_name == 'pull_request' && env.SAME_REPO == 'true'
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          echo "**Build failed** · ${SHA:0:7} · [Log]($RUN_URL)" > "$RUNNER_TEMP/comment.md"
+          tools/ci/pr_comment.sh "$PR_NUMBER" "$RUNNER_TEMP/comment.md"
+
+      - name: Beta release
+        if: steps.version.outputs.kind == 'beta'
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          gh release create "$TAG" dist/*.apk --prerelease --target "$GITHUB_SHA" \
+            --title "$TAG" --notes "Beta built from $GITHUB_SHA."
+          tools/ci/prune_betas.sh 5
+
+      - name: Release
+        if: steps.version.outputs.kind == 'release'
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          gh release create "$TAG" dist/*.apk --verify-tag --title "$TAG" --generate-notes \
+            $([[ "$TAG" == *-* ]] && echo --prerelease)
+
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: failure()
         with:
           name: test-reports
           path: core/build/reports/tests/
+
+  # A closed PR's warm build state is no longer needed.
+  delete-pr-caches:
+    if: github.event.action == 'closed' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+    steps:
+      - run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/caches?ref=refs/pull/$PR_NUMBER/merge" \
+            --jq '.actions_caches[].id' |
+            while read -r id; do gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/caches/$id"; done
