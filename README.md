@@ -488,4 +488,4 @@ When a dependency is added or updated, update this table and the list in `ui/Abo
 The `finecomb` review skill in `.agents/skills/` is a third-party tool for contributors (Apache-2.0,
 see its `LICENSE`); it is not part of the app.
 
-Beatstudio is an unofficial fan tool. It is not affiliated with or endorsed by the makers of Beatstar.
+Beatstudio is an unofficial fan tool. It is not affiliated with or endorsed by the makers of Beatstar or Beatclone.
