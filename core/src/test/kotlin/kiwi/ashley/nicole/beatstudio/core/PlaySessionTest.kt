@@ -215,6 +215,18 @@ class PlaySessionTest {
     }
 
     @Test
+    fun `a late hold press scores like a perfect and keeps the streak`() {
+        val score = plainScore()
+        val s = PlaySession(chart(Note.Hold(NotePoint(1.0, 1), NotePoint(1.5, 1), swipe = Swipe.UpRight)), timing, score = score)
+        s.pointerDown(1, 1.0, 1.12)
+        assertEquals(true, s.events.last().late)
+        assertEquals(200L, score.shown)
+        assertEquals(1, score.streak)
+        s.swipe(1, Swipe.UpRight, 1.5) // the end swipe: a full Perfect+ note
+        assertEquals(200L + 250, score.shown)
+    }
+
+    @Test
     fun `greats are shown as early or late`() {
         val s = PlaySession(chart(Note.Tap(1.0, 1), Note.Tap(2.0, 1), Note.Tap(3.0, 1)), timing)
         s.pointerDown(1, 1.0, 0.88)

@@ -185,6 +185,13 @@ class PlaySession(
         score?.judgedPart(judgement)
     }
 
+    /**
+     * How a hold or rail's press scores: an EARLY or LATE press scores like a PERFECT and keeps the
+     * multiplier (seen in play: a LATE hold at x2 gave a Perfect's 0.8 of a note at x2, and its end
+     * swipe was still scored at x2).
+     */
+    private fun pressScoring(j: Judgement) = if (j == Judgement.Great) Judgement.Perfect else j
+
     private fun report(index: Int, judgement: Judgement, at: Double, error: Double) {
         if (judgement == Judgement.Miss) combo = 0 else combo++
         maxCombo = maxOf(maxCombo, combo)
@@ -222,7 +229,8 @@ class PlaySession(
                 if (j == Judgement.Miss) {
                     finish(best, j, t)
                 } else {
-                    judgePart(best, j, t, bestError)
+                    report(best, j, t, bestError)
+                    score?.judgedPart(pressScoring(j))
                     states[best] = State.Holding(pointer, j)
                 }
             }
@@ -296,7 +304,7 @@ class PlaySession(
         var from = followedTo[i].takeUnless { it.isNaN() } ?: start
         if (to <= from) return
         // On the note, the press's share (as for a note: Perfect+ all, Great 0.4); off it, no more than 0.4.
-        val press = GameScore.share((states[i] as? State.Holding)?.startJudgement ?: Judgement.PerfectPlus)
+        val press = GameScore.share(pressScoring((states[i] as? State.Holding)?.startJudgement ?: Judgement.PerfectPlus))
         val share = if (onNote(i, pointer, t)) press else minOf(press, GameScore.OFF_NOTE_SHARE)
         while (beatsPassed[i] < holdBeats[i]) {
             val line = floor(start + BEAT_EPS) + beatsPassed[i] + 1
