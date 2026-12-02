@@ -1,10 +1,13 @@
 package kiwi.ashley.nicole.beatstudio.ui
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
@@ -330,7 +333,10 @@ fun PlayfieldCanvas(
     } else Modifier
 
     // The song's waveform as pictures, made once per waveform.
-    val waveImage = remember(waveform) { WaveformImage(waveform) }
+    // Drawn in the background the first time (the track shows without it meanwhile), then kept.
+    val waveImage by produceState(WaveformImage.cached(waveform), waveform) {
+        if (value == null && waveform != null) value = withContext(Dispatchers.Default) { WaveformImage.of(waveform) }
+    }
 
     // What each tap must make room for, from the whole chart (not only the notes on screen, so a tap
     // keeps its height as notes scroll in and out). Worked out once per chart change, not every frame.
@@ -394,7 +400,7 @@ fun PlayfieldCanvas(
                 val tint = ColorFilter.tint(Palette.accentAlt)
                 for (i in 1 until cuts.size) {
                     val a = cuts[i - 1]; val b = cuts[i]
-                    waveImage.draw(this, a, b, yBottom = (hitY - playfield.positionOf(a, songSeconds) * unit).toFloat(),
+                    waveImage?.draw(this, a, b, yBottom = (hitY - playfield.positionOf(a, songSeconds) * unit).toFloat(),
                         yTop = (hitY - playfield.positionOf(b, songSeconds) * unit).toFloat(),
                         left = size.width / 2 - maxHalf, width = maxHalf * 2, tint = tint, alpha = 0.14f)
                 }
@@ -787,11 +793,11 @@ private fun DrawScope.drawArrow(center: Offset, half: Float, swipe: Swipe, color
  * A song's waveform drawn once into pictures (time runs up, one row per waveform bucket, split in
  * chunks a phone can hold as textures), so the track only stretches parts of them each frame.
  */
-private class WaveformImage(private val waveform: Waveform?) {
-    private val chunks: List<ImageBitmap> by lazy { build() }
+private class WaveformImage private constructor(private val waveform: Waveform) {
+    private val chunks: List<ImageBitmap> = build()
 
     private fun build(): List<ImageBitmap> {
-        val w = waveform ?: return emptyList()
+        val w = waveform
         val peaks = w.peaks
         val list = ArrayList<ImageBitmap>()
         var start = 0
@@ -815,7 +821,7 @@ private class WaveformImage(private val waveform: Waveform?) {
 
     /** Draws song time [from]..[to] between [yBottom] (at [from]) and [yTop] (at [to]). */
     fun draw(scope: DrawScope, from: Double, to: Double, yBottom: Float, yTop: Float, left: Float, width: Float, tint: ColorFilter, alpha: Float) {
-        val w = waveform ?: return
+        val w = waveform
         val bps = w.bucketsPerSecond
         val r0 = (from * bps).coerceAtLeast(0.0)
         val r1 = minOf(to * bps, w.peaks.size.toDouble())
@@ -850,9 +856,19 @@ private class WaveformImage(private val waveform: Waveform?) {
         }
     }
 
-    private companion object {
-        const val WIDTH = 256
-        const val CHUNK_ROWS = 2048
+    companion object {
+        private const val WIDTH = 256
+        private const val CHUNK_ROWS = 2048
+
+        /** The song's pictures, kept while it is open, so coming back to the editor does not draw them again. */
+        @Volatile
+        private var last: WaveformImage? = null
+
+        /** The pictures of [waveform] when they are made already, else null. */
+        fun cached(waveform: Waveform?): WaveformImage? = last?.takeIf { waveform != null && it.waveform === waveform }
+
+        /** Makes the pictures of [waveform] (slow: call off the main thread) and keeps them. */
+        fun of(waveform: Waveform): WaveformImage = cached(waveform) ?: WaveformImage(waveform).also { last = it }
     }
 }
 

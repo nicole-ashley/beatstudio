@@ -1020,13 +1020,18 @@ private fun ProjectSection(vm: PlayerViewModel, onOpenColours: () -> Unit) {
     vm.projectError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Palette.miss) }
 }
 
+/** The covers shown last, decoded at preview size. */
+private val coverPreviews = android.util.LruCache<android.net.Uri, ImageBitmap>(4)
+
 /** A small square preview of the cover picture, decoded in the background at about the size shown. */
 @Composable
 internal fun CoverPreview(uri: android.net.Uri, modifier: Modifier) {
     val context = LocalContext.current
-    val image by produceState<ImageBitmap?>(null, uri) {
-        value = withContext(Dispatchers.IO) {
-            decodeSampled(context, uri, minSide = 256)?.asImageBitmap()
+    // Kept for the next page that shows the same cover, so it is there at once.
+    val image by produceState(coverPreviews.get(uri), uri) {
+        if (value == null) {
+            value = withContext(Dispatchers.IO) { decodeSampled(context, uri, minSide = 256)?.asImageBitmap() }
+            value?.let { coverPreviews.put(uri, it) }
         }
     }
     val shaped = modifier.clip(RoundedCornerShape(8.dp)).background(Palette.surface)
