@@ -9,7 +9,7 @@ include(FetchContent)
 # and their own CMake files are not used: the few files we need are compiled below.
 FetchContent_Declare(ogg
     URL https://github.com/xiph/ogg/archive/refs/tags/v1.3.5.tar.gz
-    URL_HASH SHA256=0000000000000000000000000000000000000000000000000000000000000000
+    URL_HASH SHA256=f6f1b04cfa4e98b70ffe775d5e302d9c6b98541f05159af6de2d6617817ed7d6
     SOURCE_SUBDIR none)
 FetchContent_Declare(vorbis
     URL https://github.com/xiph/vorbis/archive/refs/tags/v1.3.7.tar.gz
