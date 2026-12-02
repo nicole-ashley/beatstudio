@@ -15,7 +15,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -65,9 +64,7 @@ fun HistoryScreen(vm: PlayerViewModel, onBack: () -> Unit, onRestored: () -> Uni
     val currentNotes = vm.playfield?.let { it.chart.notes.size }
 
     Column(Modifier.fillMaxSize().background(Palette.background)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
-            Text("History", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+        PageHeader("History", onBack) {
             if (vm.versionsLoading || vm.restoring) CircularProgressIndicator(Modifier.padding(end = 16.dp).size(16.dp), strokeWidth = 2.dp)
         }
         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
