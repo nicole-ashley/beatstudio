@@ -2,7 +2,6 @@ package kiwi.ashley.nicole.beatstudio.export
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -13,6 +12,7 @@ import android.graphics.Typeface
 import android.net.Uri
 import android.opengl.ETC1
 import kiwi.ashley.nicole.beatstudio.core.export.ArtworkBundle
+import kiwi.ashley.nicole.beatstudio.storage.decodeSampled
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -22,8 +22,7 @@ object ArtworkEncoder {
 
     /** Any picture Android can read (PNG, JPEG, WebP...), scaled to fill the square (the long side is cropped). */
     fun fromPicture(context: Context, uri: Uri): ByteArray {
-        val source = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
-            ?: throw IllegalArgumentException("Cannot read this picture")
+        val source = decodeSampled(context, uri, SIZE) ?: throw IllegalArgumentException("Cannot read this picture")
         val bitmap = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         canvas.drawColor(Color.BLACK)

@@ -26,7 +26,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       SAME_REPO: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           fetch-depth: 0  # tags and history for the version number
 
@@ -34,19 +34,19 @@ jobs:
         id: version
         run: tools/ci/version.sh
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
         with:
           distribution: temurin
           java-version: 17
 
       # Dependencies and the Gradle build cache; written on main only.
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@ac638b010cf58a27ee6c972d7336334ccaf61c96 # v4.4.1
 
       # The project's own build state (task history, Kotlin incremental data, native build), so
       # the next build only redoes what changed. Each PR has its own entries and starts from main's.
       - name: Restore warm build state
         if: steps.version.outputs.kind != 'release'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             .gradle
@@ -107,7 +107,7 @@ jobs:
 
       - name: Save warm build state
         if: steps.version.outputs.kind != 'release'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             .gradle
@@ -131,31 +131,31 @@ jobs:
       # Pull request: one artifact per ABI, linked from the build comment.
       - id: arm64-v8a
         if: steps.version.outputs.kind == 'pr'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: beatstudio-${{ steps.version.outputs.name }}-arm64-v8a
           path: dist/*-arm64-v8a.apk
       - id: armeabi-v7a
         if: steps.version.outputs.kind == 'pr'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: beatstudio-${{ steps.version.outputs.name }}-armeabi-v7a
           path: dist/*-armeabi-v7a.apk
       - id: x86_64
         if: steps.version.outputs.kind == 'pr'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: beatstudio-${{ steps.version.outputs.name }}-x86_64
           path: dist/*-x86_64.apk
       - id: x86
         if: steps.version.outputs.kind == 'pr'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: beatstudio-${{ steps.version.outputs.name }}-x86
           path: dist/*-x86.apk
       - id: universal
         if: steps.version.outputs.kind == 'pr'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: beatstudio-${{ steps.version.outputs.name }}-universal
           path: dist/*-universal.apk
@@ -214,7 +214,7 @@ jobs:
           gh release create "$TAG" dist/*.apk --verify-tag --title "$TAG" --generate-notes \
             $([[ "$TAG" == *-* ]] && echo --prerelease)
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: failure()
         with:
           name: test-reports

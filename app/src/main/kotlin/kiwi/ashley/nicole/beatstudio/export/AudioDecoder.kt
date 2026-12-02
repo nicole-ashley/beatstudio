@@ -6,7 +6,7 @@ import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
-import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /** Decoded audio: interleaved signed 16-bit little-endian samples. */
@@ -32,7 +32,8 @@ object AudioDecoder {
             var encoding = AudioFormat.ENCODING_PCM_16BIT
 
             val codec = MediaCodec.createDecoderByType(mime)
-            val out = ByteArrayOutputStream()
+            // Sized from the duration up front, so the song is not copied each time the buffer grows.
+            val out = Pcm16Buffer(durationUs * sampleRate / 1_000_000 * 2 * minOf(channels, 2))
             try {
                 codec.configure(format, null, null, 0)
                 codec.start()
@@ -65,9 +66,7 @@ object AudioDecoder {
                         if (buffer != null && info.size > 0) {
                             buffer.position(info.offset)
                             buffer.limit(info.offset + info.size)
-                            val chunk = ByteArray(info.size)
-                            buffer.get(chunk)
-                            out.write(to16Bit(chunk, encoding))
+                            out.append(buffer.slice().order(ByteOrder.nativeOrder()), encoding, channels)
                             if (durationUs > 0) onProgress((info.presentationTimeUs.toFloat() / durationUs).coerceIn(0f, 1f))
                         }
                         codec.releaseOutputBuffer(index, false)
@@ -80,31 +79,56 @@ object AudioDecoder {
                 }
                 codec.release()
             }
-            val pcm = out.toByteArray()
-            return if (channels > 2) DecodedAudio(firstTwoChannels(pcm, channels), 2, sampleRate) else DecodedAudio(pcm, channels, sampleRate)
+            return DecodedAudio(out.toByteArray(), minOf(channels, 2), sampleRate)
         } finally {
             extractor.release()
         }
     }
 
-    private fun to16Bit(chunk: ByteArray, encoding: Int): ByteArray {
-        if (encoding != AudioFormat.ENCODING_PCM_FLOAT) return chunk
-        val floats = java.nio.ByteBuffer.wrap(chunk).order(ByteOrder.nativeOrder()).asFloatBuffer()
-        val out = ByteArray(floats.remaining() * 2)
-        var p = 0
-        while (floats.hasRemaining()) {
-            val v = (floats.get().coerceIn(-1f, 1f) * 32767f).toInt()
-            out[p++] = v.toByte()
-            out[p++] = (v shr 8).toByte()
-        }
-        return out
-    }
+    /**
+     * Collects decoded audio as 16-bit samples, keeping the front left and right channels of a
+     * multichannel stream. Takes every PCM encoding Android decoders output.
+     */
+    private class Pcm16Buffer(expectedBytes: Long) {
+        private var data = ByteArray(expectedBytes.coerceIn(0L, Int.MAX_VALUE - 8L).toInt())
+        private var size = 0
 
-    /** Keeps the front left and right channels of a multichannel stream. */
-    private fun firstTwoChannels(pcm: ByteArray, channels: Int): ByteArray {
-        val frames = pcm.size / (2 * channels)
-        val out = ByteArray(frames * 4)
-        for (f in 0 until frames) System.arraycopy(pcm, f * channels * 2, out, f * 4, 4)
-        return out
+        fun append(src: ByteBuffer, encoding: Int, channels: Int) {
+            val bytesPerSample = when (encoding) {
+                AudioFormat.ENCODING_PCM_8BIT -> 1
+                AudioFormat.ENCODING_PCM_16BIT -> 2
+                AudioFormat.ENCODING_PCM_24BIT_PACKED -> 3
+                AudioFormat.ENCODING_PCM_32BIT, AudioFormat.ENCODING_PCM_FLOAT -> 4
+                else -> throw IllegalArgumentException("Unsupported audio sample format $encoding")
+            }
+            val frames = src.remaining() / (bytesPerSample * channels)
+            val keep = minOf(channels, 2)
+            ensure(frames * keep * 2)
+            for (f in 0 until frames) {
+                val frame = src.position() + f * bytesPerSample * channels
+                for (c in 0 until keep) {
+                    val at = frame + c * bytesPerSample
+                    val v = when (encoding) {
+                        AudioFormat.ENCODING_PCM_8BIT -> ((src.get(at).toInt() and 0xFF) - 128) shl 8
+                        AudioFormat.ENCODING_PCM_16BIT -> src.getShort(at).toInt()
+                        AudioFormat.ENCODING_PCM_24BIT_PACKED -> {
+                            // Little-endian 24-bit: keep the top 16 bits.
+                            (src.get(at + 1).toInt() and 0xFF) or (src.get(at + 2).toInt() shl 8)
+                        }
+                        AudioFormat.ENCODING_PCM_32BIT -> src.getInt(at) shr 16
+                        else -> (src.getFloat(at).coerceIn(-1f, 1f) * 32767f).toInt()
+                    }
+                    data[size++] = v.toByte()
+                    data[size++] = (v shr 8).toByte()
+                }
+            }
+        }
+
+        private fun ensure(extra: Int) {
+            if (size + extra <= data.size) return
+            data = data.copyOf(maxOf(size + extra, data.size + data.size / 2, 1 shl 16))
+        }
+
+        fun toByteArray(): ByteArray = if (size == data.size) data else data.copyOf(size)
     }
 }

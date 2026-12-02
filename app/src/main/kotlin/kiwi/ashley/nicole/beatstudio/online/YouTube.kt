@@ -104,7 +104,14 @@ object YouTube {
     class SongStream(val info: StreamInfo, val stream: AudioStream) {
         /** The stream's address; it expires after a few hours. */
         val url: String get() = stream.content
+
+        private val readAt = System.currentTimeMillis()
+
+        /** Whether [url] is recent enough to still work (YouTube's addresses last a few hours). */
+        val isFresh: Boolean get() = System.currentTimeMillis() - readAt < FRESH_MS
     }
+
+    private const val FRESH_MS = 60 * 60 * 1000L
 
     /** Reads a song's details and picks its audio. Throws when it has none that can be downloaded. */
     fun songStream(url: String): SongStream {
@@ -175,7 +182,7 @@ object YouTube {
                 // Past the end of a file of unknown size: done.
                 if (code == 416 && total == null && position > 0) break
                 if (code != 206 && code != 200) throw IOException("The audio download failed (HTTP $code)")
-                read = connection.inputStream.use { copy(it, out) }
+                read = connection.inputStream.use { copy(it, out, MAX_AUDIO_BYTES - position) }
             } finally {
                 connection.disconnect()
             }
@@ -209,13 +216,18 @@ object YouTube {
         return connection
     }
 
-    private suspend fun copy(input: InputStream, out: OutputStream): Long {
+    /** The largest song file downloaded: far above any song's audio. */
+    private const val MAX_AUDIO_BYTES = 200L * 1024 * 1024
+
+    /** Copies [input] to [out]; throws when it is longer than [max] bytes. */
+    private suspend fun copy(input: InputStream, out: OutputStream, max: Long): Long {
         val buffer = ByteArray(64 * 1024)
         var count = 0L
         while (true) {
             currentCoroutineContext().ensureActive()
             val n = input.read(buffer)
             if (n < 0) break
+            if (count + n > max) throw IOException("The audio file is too big (over ${MAX_AUDIO_BYTES / (1024 * 1024)} MB)")
             out.write(buffer, 0, n)
             count += n
         }

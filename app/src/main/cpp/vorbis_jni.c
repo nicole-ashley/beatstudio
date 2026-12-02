@@ -101,6 +101,11 @@ JNIEXPORT jbyteArray JNICALL
 Java_kiwi_ashley_nicole_beatstudio_export_VorbisEncoder_nativeWrite(JNIEnv *env, jclass cls, jlong handle, jshortArray pcm, jint frames) {
     Encoder *e = (Encoder *) (intptr_t) handle;
     if (frames > 0) {
+        if (!pcm || (jlong) frames * e->channels > (*env)->GetArrayLength(env, pcm)) {
+            jclass ex = (*env)->FindClass(env, "java/lang/IllegalArgumentException");
+            if (ex) (*env)->ThrowNew(env, ex, "pcm is shorter than frames * channels");
+            return NULL;
+        }
         jshort *s = (*env)->GetShortArrayElements(env, pcm, NULL);
         if (!s) return NULL;
         float **buf = vorbis_analysis_buffer(&e->vd, frames);

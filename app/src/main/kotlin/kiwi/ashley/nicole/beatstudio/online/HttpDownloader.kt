@@ -29,7 +29,7 @@ class HttpDownloader : Downloader() {
             // YouTube answers "too many requests" when it wants a captcha solved.
             if (code == 429) throw ReCaptchaException("YouTube asked for a captcha", request.url())
             val text = if (request.httpMethod() == "HEAD") null else {
-                (if (code >= 400) connection.errorStream else connection.inputStream)?.use { it.readBytes().decodeToString() }
+                (if (code >= 400) connection.errorStream else connection.inputStream)?.use { readCapped(it, MAX_PAGE_BYTES).decodeToString() }
             }
             val headers = buildMap { connection.headerFields.forEach { (k, v) -> if (k != null) put(k, v) } }
             return Response(code, connection.responseMessage, headers, text, connection.url.toString())
@@ -50,13 +50,31 @@ class HttpDownloader : Downloader() {
             return connection
         }
 
-        /** A plain GET of a small file (a thumbnail). */
-        fun getBytes(url: String): ByteArray {
+        /** Web pages and API answers are a few megabytes at most. */
+        const val MAX_PAGE_BYTES = 16 * 1024 * 1024
+
+        /** Thumbnails are well under this. */
+        const val MAX_IMAGE_BYTES = 5 * 1024 * 1024
+
+        /** All of [input], or an [IOException] when it is longer than [max] bytes. */
+        fun readCapped(input: java.io.InputStream, max: Int): ByteArray {
+            val out = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) return out.toByteArray()
+                if (out.size() + n > max) throw IOException("The answer is too big (over ${max / (1024 * 1024)} MB)")
+                out.write(buffer, 0, n)
+            }
+        }
+
+        /** A plain GET of a small file (a thumbnail), up to [maxBytes]. */
+        fun getBytes(url: String, maxBytes: Int = MAX_IMAGE_BYTES): ByteArray {
             val connection = open(url)
             try {
                 val code = connection.responseCode
                 if (code !in 200..299) throw IOException("HTTP $code")
-                return connection.inputStream.use { it.readBytes() }
+                return connection.inputStream.use { readCapped(it, maxBytes) }
             } finally {
                 connection.disconnect()
             }

@@ -114,22 +114,13 @@ internal class OggWriter {
         if (payloadBytes == 0) return
         var segments = (payloadBytes + SEGMENT_SIZE) / SEGMENT_SIZE
         if (segments == MAX_SEGMENTS + 1) segments = MAX_SEGMENTS
-        val page = ByteArray(HEADER_BYTES + segments + payloadBytes)
-        "OggS".forEachIndexed { i, c -> page[i] = c.code.toByte() }
-        page[4] = 0
-        page[5] = ((if (continued) 1 else 0) or (if (first) 2 else 0) or (if (last) 4 else 0)).toByte()
-        putLe32(page, 6, granule.toInt())
-        putLe32(page, 10, if (granule == 0xFFFFFFFFL) -1 else 0)
-        putLe32(page, 14, 1) // stream serial number
-        putLe32(page, 18, seqNo)
-        putLe32(page, 22, 0)
-        page[26] = segments.toByte()
+        val lacing = ByteArray(segments)
         var left = payloadBytes
         for (i in 0 until segments) {
-            page[27 + i] = (if (left >= SEGMENT_SIZE) SEGMENT_SIZE.also { left -= SEGMENT_SIZE } else left).toByte()
+            lacing[i] = (if (left >= SEGMENT_SIZE) SEGMENT_SIZE.also { left -= SEGMENT_SIZE } else left).toByte()
         }
-        payload.copyInto(page, HEADER_BYTES + segments, 0, payloadBytes)
-        putLe32(page, 22, OggCrc.checksum(page))
+        val flags = (if (continued) 1 else 0) or (if (first) 2 else 0) or (if (last) 4 else 0)
+        val page = OggPage.build(flags, if (granule == 0xFFFFFFFFL) -1L else granule, serial = 1, sequence = seqNo, lacing, payload, payloadBytes)
         out.write(page)
         seqNo++
         first = false
@@ -143,9 +134,30 @@ internal class OggWriter {
     }
 
     companion object {
-        const val HEADER_BYTES = 27
         const val MAX_SEGMENTS = 255
         const val SEGMENT_SIZE = 255
+    }
+}
+
+/** One Ogg page: the 27-byte header, the lacing values and the body, with its checksum filled in. */
+internal object OggPage {
+    const val HEADER_BYTES = 27
+
+    fun build(flags: Int, granule: Long, serial: Int, sequence: Int, lacing: ByteArray, body: ByteArray, bodySize: Int = body.size): ByteArray {
+        require(lacing.size <= 255) { "Too many segments in one Ogg page" }
+        val page = ByteArray(HEADER_BYTES + lacing.size + bodySize)
+        "OggS".forEachIndexed { i, c -> page[i] = c.code.toByte() }
+        page[4] = 0
+        page[5] = flags.toByte()
+        putLe32(page, 6, granule.toInt())
+        putLe32(page, 10, (granule ushr 32).toInt())
+        putLe32(page, 14, serial)
+        putLe32(page, 18, sequence)
+        page[26] = lacing.size.toByte()
+        lacing.copyInto(page, HEADER_BYTES)
+        body.copyInto(page, HEADER_BYTES + lacing.size, 0, bodySize)
+        putLe32(page, 22, OggCrc.checksum(page))
+        return page
     }
 }
 
@@ -161,16 +173,6 @@ internal object OggCrc {
         for (b in data) crc = (crc shl 8) xor table[((crc ushr 24) and 0xff) xor (b.toInt() and 0xff)]
         return crc
     }
-}
-
-internal fun le32(d: ByteArray, p: Int): Int =
-    (d[p].toInt() and 0xff) or ((d[p + 1].toInt() and 0xff) shl 8) or
-        ((d[p + 2].toInt() and 0xff) shl 16) or ((d[p + 3].toInt() and 0xff) shl 24)
-
-internal fun le16(d: ByteArray, p: Int): Int = (d[p].toInt() and 0xff) or ((d[p + 1].toInt() and 0xff) shl 8)
-
-private fun putLe32(d: ByteArray, p: Int, v: Int) {
-    for (i in 0 until 4) d[p + i] = (v ushr (8 * i)).toByte()
 }
 
 private fun ilog(v: Int): Int {

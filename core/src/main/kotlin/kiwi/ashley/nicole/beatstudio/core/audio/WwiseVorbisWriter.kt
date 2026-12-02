@@ -102,7 +102,7 @@ object WwiseVorbisWriter {
         if (setup.size > 0xFFFF || audio.any { it.size > 0xFFFF }) throw WwiseFormatException("Packet too big for a .wem")
         // Seek table: one (samples, bytes) entry each time the next packet's granule reaches
         // SEEK_GRANULARITY samples past the last entry. The first entry also counts the setup packet.
-        val seek = ByteArrayOutputStream()
+        val seek = leWriter()
         var segmentBytes = 2 + setup.size
         var last = 0L
         for (i in audio.indices) {
@@ -110,23 +110,19 @@ object WwiseVorbisWriter {
             if (i + 1 >= audio.size) break
             val next = granules[i + 1]
             if (next - last >= SEEK_GRANULARITY) {
-                le16(seek, (next - last).toInt())
-                le16(seek, segmentBytes)
+                seek.u16((next - last).toInt()).u16(segmentBytes)
                 last = next
                 segmentBytes = 0
             }
         }
         val seekTable = seek.toByteArray()
 
-        val data = ByteArrayOutputStream()
-        data.write(seekTable)
-        le16(data, setup.size)
-        data.write(setup)
-        for (p in audio) { le16(data, p.size); data.write(p) }
+        val data = leWriter().bytes(seekTable).u16(setup.size).bytes(setup)
+        for (p in audio) data.u16(p.size).bytes(p)
         val dataBytes = data.toByteArray()
 
         val trim = (totalBlocks - sampleCount).toInt().coerceIn(0, 0xFFFF)
-        val vorb = WemRiff.Writer()
+        val vorb = leWriter()
             .u32(sampleCount.toInt())
             .u32(2 + setup.size) // the reference file has the setup packet's size here
             .u32(dataBytes.size - seekTable.size) // bytes from the setup packet to the end
@@ -138,11 +134,11 @@ object WwiseVorbisWriter {
             .u32(70768).u32(72464)
             .u32(0x20CEF588) // setup id, as in the reference file
             .u8(blocksize0).u8(blocksize1)
-            .bytes()
-        val fmt = WemRiff.Writer()
+            .toByteArray()
+        val fmt = leWriter()
             .u16(0xFFFF).u16(channels).u32(sampleRate).u32(nominalBitrate / 8).u16(0).u16(0)
             .u16(0x30).u16(0).u32(WemRiff.channelConfig(channels))
-            .bytes() + vorb
+            .toByteArray() + vorb
         return WemRiff.write(listOf("fmt " to fmt, "hash" to ByteArray(16), "data" to dataBytes))
     }
 
@@ -304,11 +300,6 @@ object WwiseVorbisWriter {
         var x = v
         while (x > 0) { n++; x = x ushr 1 }
         return n
-    }
-
-    private fun le16(out: ByteArrayOutputStream, v: Int) {
-        out.write(v and 0xFF)
-        out.write((v ushr 8) and 0xFF)
     }
 
     /** LSB-first bit writer to a byte array. */
