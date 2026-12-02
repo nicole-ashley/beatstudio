@@ -25,10 +25,13 @@ data class HitWindows(
     val releaseTolerance: Double = 0.120,
     /** How far (in lanes) a finger may be from a hold or rail and still earn its beat points. */
     val railTolerance: Double = 0.75,
-    /** How far (in lanes) a finger strays from a held note before its glow leaves the note to follow it. */
-    val glowLetGo: Double = 1.5,
-    /** How close (in lanes) the finger must come back for the glow to return to the note. */
-    val glowSnapBack: Double = 1.0,
+    /**
+     * How far (in lanes) a finger strays from a held note before its glow leaves the note to follow
+     * it: about a third of a lane past where the glow turns red ([railTolerance]).
+     */
+    val glowLetGo: Double = 1.05,
+    /** How close (in lanes) the finger must come back for the glow to return to the note (still red). */
+    val glowSnapBack: Double = 0.9,
 ) {
     fun judge(errorSeconds: Double, perfectSize: Double): Judgement {
         val e = abs(errorSeconds)
