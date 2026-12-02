@@ -4,6 +4,13 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+// Build settings that CI passes as Gradle properties (-P or ORG_GRADLE_PROJECT_<name>).
+// Locally they can go in ~/.gradle/gradle.properties; all are optional.
+fun prop(name: String): String? = (findProperty(name) as String?)?.takeIf { it.isNotBlank() }
+
+// Release signing key (path relative to the repo root, or absolute). Without it, release APKs are unsigned.
+val releaseStoreFile = prop("beatstudioStoreFile")
+
 android {
     namespace = "kiwi.ashley.nicole.beatstudio"
     compileSdk = 36
@@ -12,8 +19,11 @@ android {
         applicationId = "kiwi.ashley.nicole.beatstudio"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = prop("beatstudioVersionCode")?.toInt() ?: 1
+        versionName = prop("beatstudioVersionName") ?: "0.1.0-dev"
+        // PR builds get their own app ID and name so they install next to the beta and the release.
+        applicationIdSuffix = prop("beatstudioAppIdSuffix")
+        resValue("string", "app_name", prop("beatstudioAppName") ?: "Beatstudio")
 
         externalNativeBuild {
             cmake {
@@ -23,8 +33,20 @@ android {
         }
     }
 
+    signingConfigs {
+        if (releaseStoreFile != null) {
+            create("release") {
+                storeFile = rootProject.file(releaseStoreFile)
+                storePassword = prop("beatstudioStorePassword")
+                keyAlias = prop("beatstudioKeyAlias")
+                keyPassword = prop("beatstudioKeyPassword") ?: prop("beatstudioStorePassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
+            if (releaseStoreFile != null) signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
         }
@@ -38,6 +60,17 @@ android {
 
     buildFeatures {
         compose = true
+        resValues = true
+    }
+
+    // One APK per ABI plus a universal one, so each device can install a smaller APK.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
+            isUniversalApk = true
+        }
     }
 
     // libvorbis for the music export (VorbisEncoder.kt); its sources are downloaded by CMake.
