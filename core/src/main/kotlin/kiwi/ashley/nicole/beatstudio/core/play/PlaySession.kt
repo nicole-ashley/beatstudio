@@ -28,6 +28,8 @@ data class HitWindows(
      * the glow not red): half the tile's width on the track (0.74 of a lane).
      */
     val railTolerance: Double = 0.37,
+    /** How far from a note a touch that misses it still counts as meant for it (for timing only, see [StrayTouch]). */
+    val stray: Double = 0.35,
 ) {
     fun judge(errorSeconds: Double, perfectSize: Double): Judgement {
         val e = abs(errorSeconds)
@@ -54,11 +56,24 @@ data class HitEvent(
     val lane: Int,
     /** Seconds late (negative: early) of a hit; 0 for a miss. */
     val error: Double = 0.0,
+    /** The end swipe of a hold or rail (judged against the note's end, not its start). */
+    val end: Boolean = false,
+    /**
+     * For a miss that had a touch (a swipe in the wrong direction or never made): seconds late
+     * (negative: early) of the touch. Null for a hit, or a miss with no touch on the note.
+     */
+    val missedTouch: Double? = null,
 ) {
     /** The game shows a Great as EARLY or LATE. */
     val early: Boolean get() = judgement == Judgement.Great && error < 0
     val late: Boolean get() = judgement == Judgement.Great && error >= 0
 }
+
+/**
+ * A touch that hit nothing, near note [noteIndex] in its lane: [error] seconds late (negative:
+ * early), too far for the hit windows. Kept to tell how far off a missed note was.
+ */
+data class StrayTouch(val noteIndex: Int, val error: Double)
 
 /** Classifies a drag into a swipe direction, or null if it is too short. */
 fun classifySwipe(dx: Float, dy: Float, minDistance: Float, allowDiagonals: Boolean = true): Swipe? {
@@ -101,7 +116,8 @@ fun classifySwipe(dx: Float, dy: Float, minDistance: Float, allowDiagonals: Bool
  */
 class PlaySession(
     chart: BeatstarChart,
-    private val timing: SongTiming,
+    /** The tempo map the notes are timed by. */
+    val timing: SongTiming,
     private val windows: HitWindows = HitWindows(),
     /** The game's score, kept as notes are judged and stages end. */
     val score: GameScore? = null,
@@ -137,6 +153,10 @@ class PlaySession(
     private val _events = ArrayList<HitEvent>()
     val events: List<HitEvent> get() = _events
 
+    private val _strays = ArrayList<StrayTouch>()
+    /** Touches that hit no note but came near one in their lane (see [StrayTouch]), in order. */
+    val strays: List<StrayTouch> get() = _strays
+
     var combo = 0; private set
     var maxCombo = 0; private set
     /** Judgements given so far (a hold or rail's press and its end swipe are judged apart). */
@@ -154,6 +174,8 @@ class PlaySession(
         }
 
     fun isDone(index: Int) = states[index] is State.Done
+    /** How note [index] was judged once it is over (a hold or rail: its press), else null. */
+    fun judgementOf(index: Int): Judgement? = (states[index] as? State.Done)?.judgement
     /** The note at [index] of [events] and [noteIndex]. */
     fun note(index: Int): Note = notes[index]
     fun isHeld(index: Int) = states[index] is State.Holding
@@ -167,8 +189,8 @@ class PlaySession(
     private fun perfectSizeAt(seconds: Double) = perfectSizes.at(timing.beatAt(seconds))
 
     /** Judges a tap, or a whole hold or rail missed at its start (with its end swipe, if any), and closes it. */
-    private fun finish(index: Int, judgement: Judgement, at: Double, error: Double = 0.0) {
-        report(index, judgement, at, error)
+    private fun finish(index: Int, judgement: Judgement, at: Double, error: Double = 0.0, touched: Boolean = judgement != Judgement.Miss) {
+        report(index, judgement, at, error, touched = touched)
         score?.judged(notes[index], judgement)
         close(index, judgement)
     }
@@ -178,7 +200,7 @@ class PlaySession(
      * note starts; letting go early afterwards only stops its beat points.
      */
     private fun judgePart(index: Int, judgement: Judgement, at: Double, error: Double = 0.0) {
-        report(index, judgement, at, error)
+        report(index, judgement, at, error, end = true)
         score?.judgedPart(judgement)
     }
 
@@ -189,10 +211,11 @@ class PlaySession(
      */
     private fun pressScoring(j: Judgement) = if (j == Judgement.Great) Judgement.Perfect else j
 
-    private fun report(index: Int, judgement: Judgement, at: Double, error: Double) {
-        if (judgement == Judgement.Miss) combo = 0 else combo++
+    private fun report(index: Int, judgement: Judgement, at: Double, error: Double, end: Boolean = false, touched: Boolean = false) {
+        val miss = judgement == Judgement.Miss
+        if (miss) combo = 0 else combo++
         maxCombo = maxOf(maxCombo, combo)
-        _events += HitEvent(index, judgement, at, notes[index].lane, if (judgement == Judgement.Miss) 0.0 else error)
+        _events += HitEvent(index, judgement, at, notes[index].lane, if (miss) 0.0 else error, end, if (miss && touched) error else null)
     }
 
     /** The note is over and leaves the track. */
@@ -215,7 +238,10 @@ class PlaySession(
                 bestError = err
             }
         }
-        if (best < 0) return
+        if (best < 0) {
+            strayTouch(lane, t)
+            return
+        }
         val note = notes[best]
         pointerNotes[pointer] = best
         when {
@@ -247,7 +273,7 @@ class PlaySession(
             return
         }
         when (val s = states[i]) {
-            is State.AwaitingSwipe -> finish(i, Judgement.Miss, t)
+            is State.AwaitingSwipe -> finish(i, Judgement.Miss, t, s.downError, touched = true)
             is State.Holding -> {
                 // Let go just before the end: the last beat lines still count. Earlier, the note
                 // just stops scoring and leaves; only an end swipe it still needed is missed.
@@ -258,6 +284,22 @@ class PlaySession(
             else -> Unit
         }
         pointerX.remove(pointer)
+    }
+
+    /**
+     * A touch at song time [t] in [lane] that hit nothing: kept as a [StrayTouch] of the closest
+     * note in the lane within [HitWindows.stray], if that note is not hit (yet).
+     */
+    private fun strayTouch(lane: Int, t: Double) {
+        var i = java.util.Arrays.binarySearch(starts, t - windows.stray).let { if (it < 0) -it - 1 else it }
+        var best = -1
+        while (i < notes.size && starts[i] <= t + windows.stray) {
+            if (notes[i].lane == lane && (best < 0 || abs(t - starts[i]) < abs(t - starts[best]))) best = i
+            i++
+        }
+        if (best < 0) return
+        val s = states[best]
+        if (s == State.Pending || (s is State.Done && s.judgement == Judgement.Miss)) _strays += StrayTouch(best, t - starts[best])
     }
 
     /** The lane of hold or rail [i] at song time [t] (between lanes while a rail moves). */
@@ -319,7 +361,7 @@ class PlaySession(
         when (val s = states[i]) {
             is State.AwaitingSwipe -> {
                 val j = if (direction == note.swipe) windows.judge(s.downError, perfectSizeAt(t)) else Judgement.Miss
-                finish(i, j, t, s.downError)
+                finish(i, j, t, s.downError, touched = true)
             }
             is State.Holding -> if (note.swipe != null && t >= ends[i] - windows.great) {
                 scoreBeats(i, s.pointer, t)

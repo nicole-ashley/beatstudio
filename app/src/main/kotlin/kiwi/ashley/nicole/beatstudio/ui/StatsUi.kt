@@ -17,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.text.style.TextAlign
@@ -24,6 +25,12 @@ import androidx.compose.ui.unit.dp
 import kiwi.ashley.nicole.beatstudio.core.compose.ChartStats
 import kiwi.ashley.nicole.beatstudio.core.compose.NoteCounts
 import kiwi.ashley.nicole.beatstudio.core.model.Difficulty
+import kiwi.ashley.nicole.beatstudio.core.play.SongTiming
+import kiwi.ashley.nicole.beatstudio.core.play.TimingLevel
+import kiwi.ashley.nicole.beatstudio.core.play.TimingFinding
+import kiwi.ashley.nicole.beatstudio.core.play.TimingNote
+import kotlin.math.roundToInt
+import kiwi.ashley.nicole.beatstudio.core.play.TimingReport
 
 /**
  * The colour of a density: blue when it is comfortable for the difficulty, orange from three
@@ -71,6 +78,52 @@ internal fun DensityBackdrop(stats: ChartStats, lengthSeconds: Double, limit: Do
             if (x in 0f..size.width) {
                 drawLine(Palette.rail.copy(alpha = 0.5f), Offset(x, 0f), Offset(x, size.height * 0.25f), strokeWidth = 1.dp.toPx())
             }
+        }
+    }
+}
+
+/** How far off taps were, as the notes' fault: taps late on a note mean it comes too early. */
+internal fun timingOffsetText(offset: Double): String =
+    "${kotlin.math.abs(offset * 1000).roundToInt()} ms " + if (offset > 0) "early" else "late"
+
+/** What the taps say about the passage or note at the hit line. */
+internal fun timingHere(f: TimingFinding): String {
+    val taps = if (f.taps == 1) "1 tap" else "${f.taps} taps"
+    return when {
+        f is TimingNote -> "This note: ${timingOffsetText(f.offset)} ($taps)"
+        f.level == TimingLevel.Ok -> "This passage: timing OK ($taps)"
+        else -> "This passage: notes ${timingOffsetText(f.offset)} ($taps)"
+    }
+}
+
+/** The colour of a tap timing level: red for the worst passages, orange for those that need attention. */
+internal fun timingColour(level: TimingLevel): Color = when (level) {
+    TimingLevel.Worst -> Palette.miss
+    TimingLevel.Attention -> Palette.great
+    TimingLevel.Ok -> Palette.perfect
+}
+
+/**
+ * The tap timing of each passage (see [TimingReport]) over the scrub bar: a coloured band under
+ * the stretch of song it covers, and a tick at each single note that stands out. [lengthSeconds] is the slider's full range, as for [DensityBackdrop].
+ */
+@Composable
+internal fun TimingBackdrop(report: TimingReport, timing: SongTiming, lengthSeconds: Double, modifier: Modifier = Modifier) {
+    if (lengthSeconds <= 0.0) return
+    Canvas(modifier.padding(horizontal = 10.dp)) { // the slider's track starts half a thumb in
+        val height = 4.dp.toPx()
+        val top = size.height * 0.92f - height
+        for (p in report.passages) {
+            val x0 = (timing.secondsAt(p.startBeat) / lengthSeconds * size.width).toFloat().coerceIn(0f, size.width)
+            val x1 = (timing.secondsAt(p.endBeat) / lengthSeconds * size.width).toFloat().coerceIn(0f, size.width)
+            val alpha = if (p.level == TimingLevel.Ok) 0.45f else 0.95f
+            drawRect(timingColour(p.level).copy(alpha = alpha), Offset(x0, top), Size(maxOf(x1 - x0, 2.dp.toPx()), height))
+        }
+        // Single notes that stand out: a tick rising from the band.
+        val tick = 2.dp.toPx()
+        for (n in report.notes) {
+            val x = (timing.secondsAt(n.beat) / lengthSeconds * size.width).toFloat().coerceIn(0f, size.width)
+            drawRect(timingColour(n.level), Offset(x - tick / 2, top - height * 2), Size(tick, height * 3))
         }
     }
 }
