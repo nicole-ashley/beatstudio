@@ -27,6 +27,9 @@ import kiwi.ashley.nicole.beatstudio.core.compose.NoteCounts
 import kiwi.ashley.nicole.beatstudio.core.model.Difficulty
 import kiwi.ashley.nicole.beatstudio.core.play.SongTiming
 import kiwi.ashley.nicole.beatstudio.core.play.TimingLevel
+import kiwi.ashley.nicole.beatstudio.core.play.TimingFinding
+import kiwi.ashley.nicole.beatstudio.core.play.TimingNote
+import kotlin.math.roundToInt
 import kiwi.ashley.nicole.beatstudio.core.play.TimingReport
 
 /**
@@ -76,6 +79,20 @@ internal fun DensityBackdrop(stats: ChartStats, lengthSeconds: Double, limit: Do
                 drawLine(Palette.rail.copy(alpha = 0.5f), Offset(x, 0f), Offset(x, size.height * 0.25f), strokeWidth = 1.dp.toPx())
             }
         }
+    }
+}
+
+/** How far off taps were, as the notes' fault: taps late on a note mean it comes too early. */
+internal fun timingOffsetText(offset: Double): String =
+    "${kotlin.math.abs(offset * 1000).roundToInt()} ms " + if (offset > 0) "early" else "late"
+
+/** What the taps say about the passage or note at the hit line. */
+internal fun timingHere(f: TimingFinding): String {
+    val taps = if (f.taps == 1) "1 tap" else "${f.taps} taps"
+    return when {
+        f is TimingNote -> "This note: ${timingOffsetText(f.offset)} ($taps)"
+        f.level == TimingLevel.Ok -> "This passage: timing OK ($taps)"
+        else -> "This passage: notes ${timingOffsetText(f.offset)} ($taps)"
     }
 }
 

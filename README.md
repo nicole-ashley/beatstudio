@@ -276,8 +276,9 @@ missed more than hit, and those touches show by how much. Only notes judged whil
 audio and tap delays) is taken out, then each bar is judged by the median of its taps against how
 much your taps scatter: one bad tap does not count, a shared lean across several notes does. Each
 passage is **worst** (red, 30 ms or more), **needs attention** (orange, 15 ms or more) or **OK**
-(blue), shown under the scrub bar in Test; passages to check also show along the left edge of the
-track in Test and Edit.
+(blue), shown under the scrub bar in Test and as a bar along the left edge of the track in Test
+and Edit. Paused, the panel says what the taps show for the passage or note at the hit line (in
+Edit, only for one to check).
 
 Each note is also judged against the notes around it in its passage, so one misplaced note shows
 even in a passage that is fine. A note needs attention from 30 ms off its neighbours (and well

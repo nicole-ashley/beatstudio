@@ -69,6 +69,7 @@ import kiwi.ashley.nicole.beatstudio.core.play.TempoChange
 import kiwi.ashley.nicole.beatstudio.core.play.TapTimings
 import kiwi.ashley.nicole.beatstudio.core.play.TimingLevel
 import kiwi.ashley.nicole.beatstudio.core.play.TimingFinding
+import kiwi.ashley.nicole.beatstudio.ui.timingOffsetText
 import kiwi.ashley.nicole.beatstudio.core.play.TimingNote
 import kiwi.ashley.nicole.beatstudio.core.play.TimingPassage
 import kiwi.ashley.nicole.beatstudio.core.play.TimingReport
@@ -1006,15 +1007,13 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun nextTimingPassage() = seekToNext(timingReport?.flagged.orEmpty(), { it.focusBeat }, ::timingMessage)
 
     private fun timingMessage(f: TimingFinding): String {
-        val ms = kotlin.math.abs(f.offset * 1000).roundToInt()
         val level = if (f.level == TimingLevel.Worst) "Worst" else "Needs attention"
-        // Taps late on a note: the note comes too early.
         val what = when (f) {
             is TimingPassage -> "notes about"
             is TimingNote -> "note about"
         }
         val taps = if (f.taps == 1) "1 tap" else "${f.taps} taps"
-        return "$level: $what $ms ms " + (if (f.offset > 0) "early" else "late") + " ($taps)"
+        return "$level: $what ${timingOffsetText(f.offset)} ($taps)"
     }
 
     /** Seeks to the first of [items] after the hit line (or the first one) and shows its message. */

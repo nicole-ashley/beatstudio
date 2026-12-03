@@ -69,9 +69,22 @@ data class TimingReport(
     /** Single notes at [level]. */
     fun noteCount(level: TimingLevel): Int = notes.count { it.level == level }
 
+    /**
+     * What is at [beat]: a note that stands out within [NOTE_REACH] beats (the closest), else the
+     * passage around it, else null.
+     */
+    fun at(beat: Double): TimingFinding? =
+        notes.filter { abs(it.beat - beat) <= NOTE_REACH }.minByOrNull { abs(it.beat - beat) }
+            ?: passages.firstOrNull { beat >= it.startBeat && beat < it.endBeat }
+
     /** The passages and notes that need a look, in song order. */
     val flagged: List<TimingFinding>
         get() = (passages.filter { it.level != TimingLevel.Ok } + notes).sortedBy { it.focusBeat }
+
+    private companion object {
+        /** How close to a note [at] must be to name it rather than its passage, in beats. */
+        const val NOTE_REACH = 0.25
+    }
 }
 
 /**

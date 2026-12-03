@@ -14,6 +14,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -95,6 +96,7 @@ import kiwi.ashley.nicole.beatstudio.core.model.NoteSize
 import kiwi.ashley.nicole.beatstudio.core.model.Swipe
 import kotlinx.coroutines.delay
 import kiwi.ashley.nicole.beatstudio.core.play.Judgement
+import kiwi.ashley.nicole.beatstudio.core.play.TimingFinding
 import kiwi.ashley.nicole.beatstudio.core.play.TimingLevel
 import kiwi.ashley.nicole.beatstudio.core.play.TimingReport
 import kiwi.ashley.nicole.beatstudio.player.PlayMode
@@ -325,41 +327,54 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
                 val loading = vm.waveformLoading || vm.audioConverting
                 // The selected note's problem, if it has one, replaces the tool's hint.
                 val selectedIssue = vm.editor?.selected?.takeIf { editing && vm.editVersion >= 0 }?.let { vm.issuesOf(it).firstOrNull()?.message }
-                // Paused in Test with enough taps: how the chart's timing looks, and a jump to the next passage to check.
-                val timingReport = vm.timingReport?.takeIf { vm.mode == PlayMode.Test && !vm.isPlaying && !loading }
+                // Tap timing (once there are enough taps). Paused in Test: what the taps say about the
+                // passage or note at the hit line, the counts, and a jump to the next one to check.
+                // Paused in Edit: a passage or note to check at the hit line says how far off it is.
+                val timingReport = vm.timingReport?.takeIf { !recording && !loading }
+                val testTiming = timingReport?.takeIf { vm.mode == PlayMode.Test && !vm.isPlaying }
+                val editTiming = timingReport?.takeIf { editing && selectedIssue == null }
                 Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
-                    if (timingReport != null) Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            timingSummary(timingReport),
-                            Modifier.weight(1f),
-                            style = MaterialTheme.typography.bodySmall,
-                            minLines = 2,
-                            maxLines = 2,
-                        )
+                    if (testTiming != null) Row(verticalAlignment = Alignment.CenterVertically) {
+                        val textModifier = Modifier.weight(1f)
+                        Scoped {
+                            Text(
+                                timingSummary(testTiming, testTiming.at(playfield.timing.beatAt(vm.songSeconds))),
+                                textModifier,
+                                style = MaterialTheme.typography.bodySmall,
+                                minLines = 2,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                         // No taller than the two lines of text, so the panel (and the hit line) does not move.
-                        if (timingReport.flagged.isNotEmpty()) {
+                        if (testTiming.flagged.isNotEmpty()) {
                             TextButton(
                                 onClick = vm::nextTimingPassage,
                                 modifier = Modifier.height(32.dp),
                                 contentPadding = PaddingValues(horizontal = 8.dp),
                             ) { Text("Next") }
                         }
-                    } else Text(
-                        when {
-                            loading -> ""
-                            live -> "Tap, hold, slide or swipe along the music"
-                            recording && vm.isPlaying -> "Listening: press the red button to record"
-                            recording -> "Press the red button to record, or play to listen"
-                            vm.mode == PlayMode.Test && vm.isPlaying -> "Tap, hold and swipe the notes as they reach the line"
-                            vm.mode == PlayMode.Test -> "Play to start. Drag the track to scroll"
-                            vm.isPlaying -> "Listening. Back returns to where you pressed play"
-                            else -> selectedIssue ?: editHint(vm.editTool)
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (selectedIssue != null) Palette.miss else Color.Unspecified,
-                        minLines = 2,
-                        maxLines = 2,
-                    )
+                    } else Scoped {
+                        val here = editTiming?.at(playfield.timing.beatAt(vm.songSeconds))?.takeIf { it.level != TimingLevel.Ok }
+                        Text(
+                            when {
+                                loading -> ""
+                                live -> "Tap, hold, slide or swipe along the music"
+                                recording && vm.isPlaying -> "Listening: press the red button to record"
+                                recording -> "Press the red button to record, or play to listen"
+                                vm.mode == PlayMode.Test && vm.isPlaying -> "Tap, hold and swipe the notes as they reach the line"
+                                vm.mode == PlayMode.Test -> "Play to start. Drag the track to scroll"
+                                vm.isPlaying -> "Listening. Back returns to where you pressed play"
+                                here != null -> timingHere(here) + "\n" + editHint(vm.editTool)
+                                else -> selectedIssue ?: editHint(vm.editTool)
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (selectedIssue != null) Palette.miss else Color.Unspecified,
+                            minLines = 2,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     WaveformLoading(vm, Modifier.align(Alignment.CenterStart))
                 }
                 // The mode's own controls, at a fixed height for each mode.
@@ -495,11 +510,16 @@ private fun TestResults(vm: PlayerViewModel) {
     }
 }
 
-/** Two lines: passages and single notes at each timing level, and the player's offset over the whole song. */
-private fun timingSummary(r: TimingReport): String {
+/**
+ * Two lines: what the taps say about [here] (the passage or note at the hit line), or else how many
+ * passages are at each level; then the single notes, and the player's offset over the whole song.
+ */
+private fun timingSummary(r: TimingReport, here: TimingFinding?): String {
     val ms = kotlin.math.abs(r.overall * 1000).roundToInt()
     // Short, to fit two lines beside Next on a phone.
-    return "Passages: ${r.count(TimingLevel.Worst)} worst, ${r.count(TimingLevel.Attention)} to check, ${r.count(TimingLevel.Ok)} OK\n" +
+    val first = here?.let(::timingHere)
+        ?: "Passages: ${r.count(TimingLevel.Worst)} worst, ${r.count(TimingLevel.Attention)} to check, ${r.count(TimingLevel.Ok)} OK"
+    return first + "\n" +
         "Notes: ${r.noteCount(TimingLevel.Worst)} worst, ${r.noteCount(TimingLevel.Attention)} to check · taps $ms ms " +
         (if (r.overall >= 0) "late" else "early")
 }

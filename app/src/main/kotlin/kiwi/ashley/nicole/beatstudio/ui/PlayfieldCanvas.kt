@@ -39,6 +39,7 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.IntOffset
@@ -129,7 +130,7 @@ interface EditInput {
  * With [editor], the paused field shows the manual editor: every note (also below the hit
  * line), the selection, the note being drawn or moved, and the rail tool's points.
  * [editInput] gets its touches. [issues] are marked in red.
- * [timing] marks each passage to check along the left edge in its tap timing colour (see [timingColour]),
+ * [timing] marks each passage along the left edge in its tap timing colour (see [timingColour]),
  * and [timingNotes] outlines each note that stands out in its colour.
  */
 @Composable
@@ -604,14 +605,15 @@ fun PlayfieldCanvas(
             drawIssue(x, yOf(note.startBeat), tileW, tileH)
         }
 
-        // Tap timing: a bar along the left edge, in the colour of each passage to check (OK ones
-        // only show under the scrub bar: a blue line here looks like part of the track).
+        // Tap timing: a bar along the left edge in each passage's colour (what it says shows in the
+        // panel when the hit line is in it).
+        val barW = 4.dp.toPx()
         for (p in timing) {
-            if (p.level == TimingLevel.Ok) continue
             val y0 = yOf(p.startBeat)
             val y1 = yOf(p.endBeat)
             if (maxOf(y0, y1) < 0f || minOf(y0, y1) > size.height) continue
-            drawLine(timingColour(p.level).copy(alpha = 0.9f), Offset(5f, y0), Offset(5f, y1), 10f)
+            val alpha = if (p.level == TimingLevel.Ok) 0.6f else 0.95f
+            drawRect(timingColour(p.level).copy(alpha = alpha), Offset(0f, y1), Size(barW, y0 - y1))
         }
         // Single notes that stand out: an outline in their colour (only while the note is on the track).
         for (n in timingNotes) {

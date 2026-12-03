@@ -108,6 +108,15 @@ class TapTimingTest {
     }
 
     @Test
+    fun `at a beat, the note there, else its passage`() {
+        val report = analyse(play(Player(spread = 0.012, seed = 5), bars = 8, runs = 3) { if (it == 17.5) 0.070 else 0.0 })
+        assertEquals(17.5, (report.at(17.6) as TimingNote).beat)
+        val p = report.at(18.0) as TimingPassage
+        assertTrue(18.0 >= p.startBeat && 18.0 < p.endBeat)
+        assertEquals(null, report.at(500.0))
+    }
+
+    @Test
     fun `one run shows a note far off, but only as needing attention`() {
         // One note a 1/8 beat (125 ms at 120 BPM) early, among taps scattering 20 ms.
         val report = analyse(play(Player(spread = 0.020, seed = 9), bars = 8) { if (it == 9.0) 0.125 else 0.0 })
