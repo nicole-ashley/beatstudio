@@ -529,6 +529,9 @@ fun PlayfieldCanvas(
         }
         /** The height of a note's tile (a hold or rail: its head) as drawn, for outlines around it. */
         fun drawnHeight(n: Note): Float = if (n is Note.Tap) tapHeight(n) else tileH * 0.9f
+        /** An outline around a note's tile as drawn (a hold or rail: its head): selection, issues, timing. */
+        fun outline(n: Note, colour: Color = Palette.accent) =
+            drawOutline(laneX(n.lane.toDouble()), yOf(n.startBeat), tileW, drawnHeight(n), tileH, colour)
         // A straight column of light where a note is held (in the colour of its press), or where a tap
         // was just hit (fading): solid below the hit line, fading out from the line to the top. It stays
         // straight for rails too, moving sideways with them.
@@ -604,7 +607,7 @@ fun PlayfieldCanvas(
             }
             val x = laneX(note.lane.toDouble())
             if (y1 != y0) drawLine(Palette.miss.copy(alpha = 0.8f), Offset(x, y0), Offset(x, y1), 6f, StrokeCap.Round)
-            drawIssue(x, yOf(note.startBeat), tileW, drawnHeight(note))
+            outline(note, Palette.miss)
         }
 
         // Tap timing: a bar along the left edge in each passage's colour (what it says shows in the
@@ -623,15 +626,13 @@ fun PlayfieldCanvas(
             val y = yOf(n.beat)
             if (y < -tileH || y > size.height + tileH) continue
             val note = playfield.chart.notes.firstOrNull { it.lane == n.lane && it.startBeat == n.beat } ?: continue
-            drawIssue(laneX(n.lane.toDouble()), y, tileW, drawnHeight(note), timingColour(n.level))
+            outline(note, timingColour(n.level))
         }
 
         // Editor: the selection, the hold tool's start and the rail tool's points.
         if (editor != null) {
             fun pointOffset(p: NotePoint) = Offset(laneX(p.lane.toDouble()), yOf(p.beat))
             val selected = editor.selected?.takeIf { it !in hidden }
-            // Around the tile as drawn: a tap at its height there, the head of a hold or rail.
-            fun outline(n: Note) = drawSelection(laneX(n.lane.toDouble()), yOf(n.startBeat), tileW, drawnHeight(n), tileH)
             if (editor.multiSelect) {
                 for (n in editor.selection) {
                     if (n in hidden) continue
@@ -726,19 +727,11 @@ private fun markerLabel(chart: BeatstarChart, m: Marker): String = when (m.kind)
 }
 
 /** Red outline around a tile with a problem. */
-private fun DrawScope.drawIssue(cx: Float, cy: Float, w: Float, h: Float, colour: Color = Palette.miss) {
-    val pad = h * 0.08f
-    drawRoundRect(
-        colour, Offset(cx - w / 2 - pad, cy - h / 2 - pad), Size(w + pad * 2, h + pad * 2),
-        CornerRadius(h * 0.22f), style = Stroke(width = 6f),
-    )
-}
-
-/** Outline around a selected tile [w] by [h], centred on ([cx], [cy]); [base] is a plain tap's height. */
-private fun DrawScope.drawSelection(cx: Float, cy: Float, w: Float, h: Float, base: Float = h) {
+/** Outline around a tile [w] by [h], centred on ([cx], [cy]); [base] is a plain tap's height. */
+private fun DrawScope.drawOutline(cx: Float, cy: Float, w: Float, h: Float, base: Float, colour: Color) {
     val pad = base * 0.15f
     drawRoundRect(
-        Palette.accent, Offset(cx - w / 2 - pad, cy - h / 2 - pad), Size(w + pad * 2, h + pad * 2),
+        colour, Offset(cx - w / 2 - pad, cy - h / 2 - pad), Size(w + pad * 2, h + pad * 2),
         CornerRadius(base * 0.25f), style = Stroke(width = 5f),
     )
 }
