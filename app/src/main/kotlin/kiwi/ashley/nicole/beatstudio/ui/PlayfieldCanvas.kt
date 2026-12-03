@@ -527,6 +527,8 @@ fun PlayfieldCanvas(
             }
             return (room - laneW * 0.08f).coerceIn(tileH, tallH)
         }
+        /** The height of a note's tile (a hold or rail: its head) as drawn, for outlines around it. */
+        fun drawnHeight(n: Note): Float = if (n is Note.Tap) tapHeight(n) else tileH * 0.9f
         // A straight column of light where a note is held (in the colour of its press), or where a tap
         // was just hit (fading): solid below the hit line, fading out from the line to the top. It stays
         // straight for rails too, moving sideways with them.
@@ -602,7 +604,7 @@ fun PlayfieldCanvas(
             }
             val x = laneX(note.lane.toDouble())
             if (y1 != y0) drawLine(Palette.miss.copy(alpha = 0.8f), Offset(x, y0), Offset(x, y1), 6f, StrokeCap.Round)
-            drawIssue(x, yOf(note.startBeat), tileW, tileH)
+            drawIssue(x, yOf(note.startBeat), tileW, drawnHeight(note))
         }
 
         // Tap timing: a bar along the left edge in each passage's colour (what it says shows in the
@@ -620,7 +622,8 @@ fun PlayfieldCanvas(
             if (!keepPassed && n.beat < beatNow - 1e-6) continue
             val y = yOf(n.beat)
             if (y < -tileH || y > size.height + tileH) continue
-            drawIssue(laneX(n.lane.toDouble()), y, tileW, tileH, timingColour(n.level))
+            val note = playfield.chart.notes.firstOrNull { it.lane == n.lane && it.startBeat == n.beat } ?: continue
+            drawIssue(laneX(n.lane.toDouble()), y, tileW, drawnHeight(note), timingColour(n.level))
         }
 
         // Editor: the selection, the hold tool's start and the rail tool's points.
@@ -628,9 +631,7 @@ fun PlayfieldCanvas(
             fun pointOffset(p: NotePoint) = Offset(laneX(p.lane.toDouble()), yOf(p.beat))
             val selected = editor.selected?.takeIf { it !in hidden }
             // Around the tile as drawn: a tap at its height there, the head of a hold or rail.
-            fun outline(n: Note) = drawSelection(
-                laneX(n.lane.toDouble()), yOf(n.startBeat), tileW, if (n is Note.Tap) tapHeight(n) else tileH * 0.9f, tileH,
-            )
+            fun outline(n: Note) = drawSelection(laneX(n.lane.toDouble()), yOf(n.startBeat), tileW, drawnHeight(n), tileH)
             if (editor.multiSelect) {
                 for (n in editor.selection) {
                     if (n in hidden) continue
