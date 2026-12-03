@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -183,15 +184,25 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
     var bottomInset by remember { mutableStateOf(0f) }
 
     // The track fills the screen; the header and the controls float over it on see-through panels.
-    Box(Modifier.fillMaxSize().background(Palette.background)) {
+    Box(
+        Modifier.fillMaxSize().background(Palette.background).pointerInput(vm) {
+            // Every touch keeps the track redrawing for a moment (see PlayerViewModel.keepDrawing).
+            awaitPointerEventScope {
+                while (true) {
+                    awaitPointerEvent(PointerEventPass.Initial)
+                    vm.keepDrawing()
+                }
+            }
+        },
+    ) {
         // Per-frame reads (song time, frame counter) stay inside these Scoped blocks, so each frame
-        // redraws only them and not the whole page.
+        // redraws only them and not the whole page. The play field reads them only while it draws.
         Scoped { PlayfieldCanvas(
             playfield = playfield,
             // Judgements (and Miss) only in play mode.
             session = if (vm.mode == PlayMode.Test) vm.session else null,
-            songSeconds = vm.songSeconds,
-            frame = vm.frame,
+            songSeconds = { vm.songSeconds },
+            frame = { vm.frame },
             acceptInput = vm.mode == PlayMode.Test && vm.isPlaying,
             now = vm::tapNow,
             // Its own layer: redrawing the track every frame must not redraw the rest of the page.
@@ -200,12 +211,12 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
             // In Edit the grid, stage lines and passed notes stay while playing, so nothing jumps.
             grid = if (recording || editMode) vm.snap else null,
             barStart = vm.barStartBeat,
-            pressedLanes = if (live) vm.pressedLanes else emptySet(),
+            pressedLanes = { if (live) vm.pressedLanes else emptySet() },
             showPassed = recording || editMode,
             showMarkers = editMode,
             allowDiagonals = vm.deluxe,
             waveform = if (editMode) vm.waveform else null,
-            previewNotes = if (live) vm.previewNotes() else emptyList(),
+            previewNotes = { if (live) vm.previewNotes() else emptyList() },
             editor = if (editing) vm.editor else null,
             issues = if (editMode && vm.editVersion >= 0) vm.issues else emptyList(),
             editInput = when {

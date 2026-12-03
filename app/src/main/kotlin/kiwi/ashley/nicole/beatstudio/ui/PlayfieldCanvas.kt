@@ -121,7 +121,9 @@ interface EditInput {
 
 /**
  * Draws the play field and, in play mode, turns touches into session input.
- * [frame] only exists to make the canvas redraw every frame.
+ * [songTime], [frame], [pressedLanes] and [previewNotes] change every frame: they are read only while
+ * drawing, so a new frame redraws the canvas without recomposing it. [frame] only exists to make the
+ * canvas redraw when state that Compose does not see has changed.
  * In record mode, [composeInput] gets the touches, [grid] draws the beat grid and
  * [pressedLanes] lights the lanes with a finger down.
  * The track always runs the same way, as in the game: notes come down from the top to the hit line.
@@ -137,8 +139,8 @@ interface EditInput {
 fun PlayfieldCanvas(
     playfield: Playfield,
     session: PlaySession?,
-    songSeconds: Double,
-    frame: Int,
+    songTime: () -> Double,
+    frame: () -> Int,
     acceptInput: Boolean,
     now: () -> Double,
     modifier: Modifier = Modifier,
@@ -146,14 +148,14 @@ fun PlayfieldCanvas(
     grid: BeatSnap? = null,
     /** The whole beat the bars start on (thicker grid lines). */
     barStart: Int = 0,
-    pressedLanes: Set<Int> = emptySet(),
+    pressedLanes: () -> Set<Int> = { emptySet() },
     showPassed: Boolean = false,
     /** Diagonal swipes are Deluxe only; otherwise flicks snap to the four straight directions. */
     allowDiagonals: Boolean = true,
     /** Drawn along the track behind the notes (the editor), to see where the music is loud. */
     waveform: Waveform? = null,
     /** Notes still being recorded (finger down), drawn on top. */
-    previewNotes: List<Note> = emptyList(),
+    previewNotes: () -> List<Note> = { emptyList() },
     editor: ChartEditor? = null,
     editInput: EditInput? = null,
     /** Chart problems, marked in red (the editor). */
@@ -170,7 +172,8 @@ fun PlayfieldCanvas(
     /** Single notes whose taps in Test stand out from the notes around them. */
     timingNotes: List<TimingNote> = emptyList(),
 ) {
-    val textMeasurer = rememberTextMeasurer()
+    // Room for every marker label on screen, so labels are not laid out again every frame.
+    val textMeasurer = rememberTextMeasurer(cacheSize = 32)
     // The touch handlers outlive a recomposition, so they read the latest layout through these.
     val trackLayout by rememberUpdatedState(Triple(topInset, bottomInset, hitLine))
     val anchors = remember(session) { HashMap<PointerId, Offset>() }
@@ -348,14 +351,15 @@ fun PlayfieldCanvas(
         if (value == null && waveform != null) value = withContext(Dispatchers.Default) { WaveformImage.of(waveform) }
     }
 
-    // What each tap must make room for, from the whole chart (not only the notes on screen, so a tap
-    // keeps its height as notes scroll in and out). Worked out once per chart change, not every frame.
-    val chartNotes = playfield.chart.notes
-    val editedNotes = editor?.previews
-    val hiddenNotes = editor?.hidden
-    val tapRoom = remember(chartNotes, previewNotes, editedNotes, hiddenNotes, playfield.laneCount) {
-        val hidden = hiddenNotes?.toHashSet()
-        tapObstacles((chartNotes + previewNotes + editedNotes.orEmpty()).filter { hidden == null || it !in hidden }, playfield.laneCount)
+    // What each tap must make room for (see [TapRoom]). The notes being recorded or edited change
+    // without recomposing, so it is looked up while drawing.
+    val tapRoomCache = remember { TapRoom() }
+    // Marker lines and labels, and the chart note each single-note timing outline goes around:
+    // worked out once per chart, not every frame.
+    val allMarkers = remember(playfield.chart) { playfield.chart.markers() }
+    val timingNoteOf = remember(playfield.chart, timingNotes) {
+        val byStart = playfield.chart.notes.groupBy { it.lane to it.startBeat }
+        timingNotes.mapNotNull { n -> byStart[n.lane to n.beat]?.first()?.let { n to it } }
     }
 
     val edge = Palette.trackEdge
@@ -363,7 +367,10 @@ fun PlayfieldCanvas(
 
     // Clipped: holds and rails reaching past the track must not draw over the header and controls.
     Canvas(modifier.clipToBounds().then(input)) {
-        if (frame < 0) return@Canvas // read the frame counter so every frame redraws
+        if (frame() < 0) return@Canvas // read the frame counter so every frame redraws
+        val songSeconds = songTime()
+        val preview = previewNotes()
+        val tapRoom = tapRoomCache.of(playfield.chart.notes, preview, editor?.previews, editor?.hidden, playfield.laneCount)
         val laneCount = playfield.laneCount
         val laneW = size.width / laneCount
         val (hitY, unit) = trackGeometry(size.height, topInset, bottomInset, hitLine)
@@ -418,11 +425,10 @@ fun PlayfieldCanvas(
         }
 
         // Lanes with a finger down (record mode).
-        for (lane in pressedLanes) {
-            drawRect(
-                Brush.verticalGradient(0f to Color.Transparent, 1f to Palette.accentAlt.copy(alpha = 0.3f), startY = 0f, endY = hitY),
-                Offset((lane - 1) * laneW, 0f), Size(laneW, size.height),
-            )
+        val pressed = pressedLanes()
+        if (pressed.isNotEmpty()) {
+            val pressedBrush = Brush.verticalGradient(0f to Color.Transparent, 1f to Palette.accentAlt.copy(alpha = 0.3f), startY = 0f, endY = hitY)
+            for (lane in pressed) drawRect(pressedBrush, Offset((lane - 1) * laneW, 0f), Size(laneW, size.height))
         }
 
         // Beat grid (record mode): bar lines, beat lines and fainter grid steps.
@@ -495,7 +501,7 @@ fun PlayfieldCanvas(
         val hidden = editor?.hidden.orEmpty()
         val edited = editor?.previews.orEmpty()
         // Editor: marker lines under the notes (labels come after them).
-        val markers = if (editor != null || showMarkers) playfield.chart.markers() else emptyList()
+        val markers = if (editor != null || showMarkers) allMarkers else emptyList()
         fun markerBeat(m: Marker) = if (editor != null && m == editor.selectedMarker) editor.markerDragBeat ?: m.beat else m.beat
         for (m in markers) {
             val y = yOf(markerBeat(m))
@@ -557,7 +563,7 @@ fun PlayfieldCanvas(
                 touchGlow(laneX(ev.lane.toDouble()), judgementColour(ev.judgement), (1 - age / tapGlow).toFloat())
             }
         }
-        for (note in visible.asReversed() + previewNotes + edited) {
+        for (note in visible.asReversed() + preview + edited) {
             if (note in hidden) continue
             val index = session?.noteIndex(note) ?: -1
             // Held: the glow is in the press's colour where the note crosses the line. Off a rail, it turns
@@ -621,11 +627,10 @@ fun PlayfieldCanvas(
             drawRect(timingColour(p.level).copy(alpha = alpha), Offset(0f, y1), Size(barW, y0 - y1))
         }
         // Single notes that stand out: an outline in their colour (only while the note is on the track).
-        for (n in timingNotes) {
+        for ((n, note) in timingNoteOf) {
             if (!keepPassed && n.beat < beatNow - 1e-6) continue
             val y = yOf(n.beat)
             if (y < -tileH || y > size.height + tileH) continue
-            val note = playfield.chart.notes.firstOrNull { it.lane == n.lane && it.startBeat == n.beat } ?: continue
             outline(note, timingColour(n.level))
         }
 
@@ -754,12 +759,12 @@ private fun DrawScope.drawTile(cx: Float, cy: Float, w: Float, h: Float, swipe: 
     // A soft shadow under the tile, then the bevelled edge and the dark body.
     drawRoundRect(Color.Black.copy(alpha = 0.35f), Offset(topLeft.x, topLeft.y + base * 0.05f), Size(w, h), CornerRadius(corner))
     drawRoundRect(
-        Brush.verticalGradient(listOf(Color(0xFF8A96A0), Color(0xFF3C464E)), startY = topLeft.y, endY = topLeft.y + h),
+        Brush.verticalGradient(TILE_EDGE, startY = topLeft.y, endY = topLeft.y + h),
         topLeft, Size(w, h), CornerRadius(corner),
     )
     val inset = maxOf(2f, base * 0.05f)
     drawRoundRect(
-        Brush.verticalGradient(listOf(Color(0xFF232E31), Color(0xFF151C1E)), startY = topLeft.y, endY = topLeft.y + h),
+        Brush.verticalGradient(TILE_BODY, startY = topLeft.y, endY = topLeft.y + h),
         Offset(topLeft.x + inset, topLeft.y + inset), Size(w - inset * 2, h - inset * 2.4f), CornerRadius(corner * 0.8f),
     )
     if (swipe == null) drawNoteLine(Offset(cx, cy), w * 0.3f, base, Color.White, Palette.tileGlow)
@@ -894,6 +899,10 @@ private class WaveformImage private constructor(private val waveform: Waveform) 
     }
 }
 
+/** A tile's bevelled edge and dark body, top to bottom. */
+private val TILE_EDGE = listOf(Color(0xFF8A96A0), Color(0xFF3C464E))
+private val TILE_BODY = listOf(Color(0xFF232E31), Color(0xFF151C1E))
+
 /** A tap tile's width, as a fraction of the lane width. Holds and rails are as wide. */
 private const val TILE_WIDTH = 0.74f
 
@@ -904,6 +913,32 @@ private val LANE_BRUSHES = listOf(Palette.laneA, Palette.laneB).map { fill ->
 }
 
 private class Obstacle(val start: Double, val end: Double, val tap: Boolean)
+
+/**
+ * What each tap must make room for, from the whole chart (not only the notes on screen, so a tap
+ * keeps its height as notes scroll in and out): [tapObstacles], worked out again only when the
+ * notes change (while recording or dragging a note, that can be every frame).
+ */
+private class TapRoom {
+    private var chart: List<Note>? = null
+    private var preview: List<Note> = emptyList()
+    private var edited: List<Note>? = null
+    private var hidden: Set<Note>? = null
+    private var laneCount = 0
+    private var room: Map<Note.Tap, List<Obstacle>> = emptyMap()
+
+    fun of(chart: List<Note>, preview: List<Note>, edited: List<Note>?, hidden: Set<Note>?, laneCount: Int): Map<Note.Tap, List<Obstacle>> {
+        if (chart !== this.chart || preview != this.preview || edited != this.edited || hidden != this.hidden || laneCount != this.laneCount) {
+            this.chart = chart
+            this.preview = preview
+            this.edited = edited
+            this.hidden = hidden
+            this.laneCount = laneCount
+            room = tapObstacles((chart + preview + edited.orEmpty()).filter { hidden == null || it !in hidden }, laneCount)
+        }
+        return room
+    }
+}
 
 /**
  * For each tap, the nearest taps before and after it in its lane, and the nearest stretches of holds

@@ -211,8 +211,14 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     val lengthSeconds: Double
         get() = maxOf(playfield?.lengthSeconds ?: 0.0, audioDurationSeconds ?: 0.0)
 
-    /** Bumped every frame so the play field redraws. */
+    /**
+     * Bumped every frame while the track can change in ways Compose does not see (the music plays,
+     * or a finger moved a note or a recording), so the play field redraws; still otherwise.
+     */
     var frame by mutableIntStateOf(0); private set
+
+    /** [frame] keeps going until this time ([System.nanoTime]): see [keepDrawing]. */
+    private var drawUntilNanos = 0L
 
     private var player: ExoPlayer? = null
     private var clicks: ClickPlayer? = null
@@ -899,7 +905,17 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val pf = playfield
         pf?.approachSecondsPerUnit = viewScale
         if (isPlaying && pf != null && player == null && mode != PlayMode.Record && !onTempoPage && t > pf.lengthSeconds + 2) pause()
-        frame++
+        if (isPlaying) keepDrawing()
+        if (System.nanoTime() < drawUntilNanos) frame++
+    }
+
+    /**
+     * Keeps [frame] going a moment longer. Called while the music plays and on every touch: the
+     * editor, the recorder and the session change without telling Compose, and the frames after the
+     * music stops let the track settle.
+     */
+    fun keepDrawing() {
+        drawUntilNanos = System.nanoTime() + KEEP_DRAWING_NANOS
     }
 
     fun now(): Double = clock.now()
@@ -2037,6 +2053,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     companion object {
         const val BEATS_PER_BAR = 4
+
+        /** How long the play field keeps redrawing after the music stops or the last touch. */
+        private const val KEEP_DRAWING_NANOS = 500_000_000L
 
         /** Used until the tempo page sets the real tempo. */
         const val PLACEHOLDER_BPM = 120.0
