@@ -201,7 +201,7 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
             playfield = playfield,
             // Judgements (and Miss) only in play mode.
             session = if (vm.mode == PlayMode.Test) vm.session else null,
-            songSeconds = { vm.songSeconds },
+            songTime = { vm.songSeconds },
             frame = { vm.frame },
             acceptInput = vm.mode == PlayMode.Test && vm.isPlaying,
             now = vm::tapNow,
