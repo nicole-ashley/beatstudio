@@ -50,6 +50,7 @@ import kiwi.ashley.nicole.beatstudio.core.play.Cues
 import kiwi.ashley.nicole.beatstudio.core.audio.BeatAlign
 import kiwi.ashley.nicole.beatstudio.core.audio.PlaybackClock
 import kiwi.ashley.nicole.beatstudio.core.audio.ScrubAudio
+import kiwi.ashley.nicole.beatstudio.core.audio.TempoDetection
 import kiwi.ashley.nicole.beatstudio.core.audio.Waveform
 import kiwi.ashley.nicole.beatstudio.core.compose.ChartCheck
 import kiwi.ashley.nicole.beatstudio.core.compose.ChartStats
@@ -148,11 +149,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** The metronome clicks (see [vibrateMetronome] for its vibration; both can be on). */
     var metronome by mutableStateOf(false)
     private val prefs = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
-    /**
-     * A fine correction of the metronome and hit sounds, in ms earlier. Clicks are already timed
-     * to come out of the speaker on the beat; this is for phones that report their delay wrongly.
-     */
-    var clickLeadMs by mutableIntStateOf(prefs.getInt(PREF_CLICK_LEAD, 0)); private set
     /** Notes play a hit sound (see [vibrateNotes] for their vibration; both can be on). */
     var hitSounds by mutableStateOf(false)
     /** The metronome vibrates on each beat, stronger on the first of a bar (see [Buzzer]). */
@@ -945,8 +941,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun tapNow(): Double = now() - tapDelayMs / 1000.0
 
-    /** How much earlier clicks are played than the beat: the [audioDelayMs] and the [clickLeadMs] correction. */
-    private val soundLeadMs: Int get() = audioDelayMs + clickLeadMs
+    /** How much earlier clicks are played than the beat: the [audioDelayMs]. */
+    private val soundLeadMs: Int get() = audioDelayMs
 
     private var cueScheduler: CueScheduler? = null
 
@@ -1169,8 +1165,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * Finds the BPM and the beat phase in the waveform (see [BeatAlign.detectTempo]) and uses them
-     * for the first tempo: the BPM rounded like tap tempo, the offset on the music's hits.
+     * Finds the tempo in the waveform ([TempoDetection]): the BPM rounded like tap tempo, the
+     * offset on the music's hits and any tempo changes. When it finds changes, the whole tempo map
+     * is replaced; otherwise only the first tempo is set.
      */
     fun detectTempo() {
         val w = waveform ?: return
@@ -1178,16 +1175,16 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         detectingTempo = true
         viewModelScope.launch {
             try {
-                val found = withContext(Dispatchers.Default) { BeatAlign.detectTempo(w) }
+                val found = withContext(Dispatchers.Default) { TempoDetection.detect(w) }
                 val t = playfield?.timing
                 if (found == null || t == null) {
                     detectedTempo = "No steady beat found: tap the tempo instead."
                     return@launch
                 }
-                val bpm = TapTempo.roundBpm(found.bpm)
+                val bpm = found.timing.bpm
                 if (loaded?.offsetBakedIn == true && audioOffsetMs == 0) {
-                    // A chart.bundle's notes are on the beats of its BPM from 0: keep them there,
-                    // then find the offset the export moved them by.
+                    // A chart.bundle's notes are on the beats of its BPM from 0 (the game has one
+                    // BPM per song): keep them there, then find the offset the export moved them by.
                     setTiming(SongTiming(bpm, 0.0, t.changes), notesKeepTime = false)
                     bakedOffsetChecked = false
                     recoverBakedOffset()
@@ -1195,11 +1192,17 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                     detectedTempo = "Found ${formatBpm(bpm)} BPM, offset $audioOffsetMs ms"
                     return@launch
                 }
-                val offset = BeatAlign.offsetNear(w, bpm, found.offsetSeconds, toSeconds = minOf(w.seconds, firstChangeSeconds(t)))
-                    ?: found.offsetSeconds
-                setTiming(TempoEdits.setBpm(t, 0, bpm, offsetSeconds = Math.round(offset * 1000) / 1000.0), notesKeepTime)
+                val changes = found.timing.changes.size
+                if (changes > 0) {
+                    setTiming(found.timing, notesKeepTime)
+                } else {
+                    val offset = BeatAlign.offsetNear(w, bpm, found.timing.offsetSeconds, toSeconds = minOf(w.seconds, firstChangeSeconds(t)))
+                        ?: found.timing.offsetSeconds
+                    setTiming(TempoEdits.setBpm(t, 0, bpm, offsetSeconds = Math.round(offset * 1000) / 1000.0), notesKeepTime)
+                }
                 tempoSource = TempoSource.Detected
                 detectedTempo = "Found ${formatBpm(bpm)} BPM, offset $audioOffsetMs ms" +
+                    (if (changes > 0) ", $changes tempo change${if (changes > 1) "s" else ""}" else "") +
                     if (found.strength < 0.3) " (the beat is not very clear: check it)" else ""
             } finally {
                 detectingTempo = false
@@ -1228,10 +1231,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         barStartBeat = Math.floorMod(barStartBeat + beats, BEATS_PER_BAR)
     }
 
-    fun changeClickLead(ms: Int) {
-        clickLeadMs = ms.coerceIn(-150, 150)
-        prefs.edit().putInt(PREF_CLICK_LEAD, clickLeadMs).apply()
-    }
 
 
     /** Sets the BPM of the tempo playing now, typed or nudged. */
@@ -2095,7 +2094,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         /** Used until the tempo page sets the real tempo. */
         const val PLACEHOLDER_BPM = 120.0
         // A new key: the old setting compensated a delay that the click player now handles itself.
-        private const val PREF_CLICK_LEAD = "clickTrimMs"
         private const val PREF_SCRUB_SOUND = "scrubSound"
         private const val PREF_VIBRATE_METRONOME = "vibrateMetronome"
         private const val PREF_VIBRATE_NOTES = "vibrateNotes"

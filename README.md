@@ -170,7 +170,7 @@ A project folder holds:
 | `artwork.*` | A copy of the cover picked in Project settings. |
 | `history/` | Earlier versions of the project (see **History** below), one `v-<time>-<kind>.json` file each. |
 
-The audio delay, the tap delay and the metronome timing are not in the project: they depend on the
+The audio delay and the tap delay are not in the project: they depend on the
 phone and the headphones, so they stay app settings. The audio delay is kept for each output device
 (the phone's speaker, wired headphones, each Bluetooth device).
 
@@ -194,11 +194,15 @@ The tempo page opens after loading when the tempo is missing, and from the edito
 lines), a close-up **beat view** of 3 seconds around now with the beat grid over the waveform (bars
 brighter: the lines should sit on the loud hits), play and pause, and the **metronome**.
 
-1. **Find the tempo in the music** (with music): the app looks for the song's steady beat in the
+1. **Find the tempo in the music** (with music): the app looks for the song's beat in the
    waveform (autocorrelation of the attacks, then the BPM whose grid fits all of them best, to 0.005
-   BPM) and sets the BPM and the offset. It runs by itself when the page opens for a chart without
-   tempo. Tap tempo is the fallback for songs without a clear beat.
-2. **Or tap the tempo**: press the big button on every beat (the music starts on the first tap; at least
+   BPM) and sets the BPM and the offset. The same is done on 12-second windows across the song: where
+   the tempo moves and stays away (and the part's own tempo differs), a tempo change is added, on the
+   beat where the two grids best fit the music's hits. Without changes, existing tempo changes are
+   kept; with changes, the whole tempo map is replaced. It runs by itself when the page opens for a
+   chart without tempo. Tap tempo is the fallback for songs without a clear beat.
+2. **Or tap the tempo**: with an uncalibrated wireless audio device, a note links to the audio delay
+   calibration first, since taps follow what is heard. Press the big button on every beat (the music starts on the first tap; at least
    4 taps; skipped beats are fine). It shows the BPM with its uncertainty and how far the grid would
    drift from the music over 3 minutes: a small BPM error adds up over a song (0.15 BPM at 128 BPM is
    about 200 ms after 3 minutes), and snapping then moves notes off the music. Keep tapping until the
@@ -209,8 +213,7 @@ brighter: the lines should sit on the loud hits), play and pause, and the **metr
    if the clicks drift away over time, and move the **audio offset** if they are always early or late.
    **Put the grid on the music's hits** finds the attacks in the waveform and moves the offset onto
    them (by less than half a beat); tapping does the same when the hits are close to the taps, since
-   taps come a little late. The beat view is exact; if the metronome is still ahead of the music, the
-   metronome timing is off on this phone: adjust **Metronome timing**. The **audio delay** (see the
+   taps come a little late. The **audio delay** (see the
    editor settings) is here too, with **Calibrate**.
    **First beat of the bar** ◀ ▶ moves the metronome's loud click and the thick grid lines by one
    beat, for songs whose bars do not start on beat 0. It changes neither the tempo nor the notes, and
