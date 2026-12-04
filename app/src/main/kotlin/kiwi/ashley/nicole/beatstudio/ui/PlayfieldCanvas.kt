@@ -20,10 +20,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
@@ -354,6 +354,7 @@ fun PlayfieldCanvas(
     // What each tap must make room for (see [TapRoom]). The notes being recorded or edited change
     // without recomposing, so it is looked up while drawing.
     val tapRoomCache = remember { TapRoom() }
+    val tiles = remember { TileSprites() }
     // Marker lines and labels, and the chart note each single-note timing outline goes around:
     // worked out once per chart, not every frame.
     val allMarkers = remember(playfield.chart) { playfield.chart.markers() }
@@ -584,7 +585,7 @@ fun PlayfieldCanvas(
             if (acceptInput && done) continue
             if (!acceptInput && !keepPassed && songSeconds > playfield.timing.secondsAt(note.endBeat) + 0.05) continue
             when (note) {
-                is Note.Tap -> drawTile(laneX(note.lane.toDouble()), yOf(note.beat), tileW, tapHeight(note), note.swipe, tileH)
+                is Note.Tap -> tiles.draw(this, laneX(note.lane.toDouble()), yOf(note.beat), tileW, tapHeight(note), note.swipe, tileH)
                 // A hold looks like a rail that stays in one lane.
                 is Note.Hold -> drawRail(
                     Note.Rail(listOf(note.start, NotePoint(note.endBeat, note.lane)), note.lane, note.swipe),
@@ -769,6 +770,46 @@ private fun DrawScope.drawTile(cx: Float, cy: Float, w: Float, h: Float, swipe: 
     )
     if (swipe == null) drawNoteLine(Offset(cx, cy), w * 0.3f, base, Color.White, Palette.tileGlow)
     else drawArrow(Offset(cx, cy), base * 0.34f, swipe, Color.White, glow = Palette.tileGlow)
+}
+
+/**
+ * Tap tiles drawn once into pictures ([drawTile]), then placed with one image draw per note each
+ * frame instead of a dozen shapes, gradients and strokes. Kept by size (height to the pixel), swipe
+ * and glow colour; the least recently used go first.
+ */
+private class TileSprites {
+    private data class Key(val w: Float, val h: Int, val base: Float, val swipe: Swipe?, val glow: Color)
+
+    private val sprites = object : LinkedHashMap<Key, ImageBitmap>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Key, ImageBitmap>?) = size > MAX_SPRITES
+    }
+
+    /** Draws a tap tile as [drawTile] does, centred on ([cx], [cy]). */
+    fun draw(scope: DrawScope, cx: Float, cy: Float, w: Float, h: Float, swipe: Swipe?, base: Float) {
+        val key = Key(w, Math.round(h), base, swipe, Palette.tileGlow)
+        val sprite = sprites.getOrPut(key) { render(scope, key) }
+        // Whole pixels, so the tile stays as sharp as when it was drawn.
+        val left = Math.round(cx - sprite.width / 2f).toFloat()
+        val top = Math.round(cy - sprite.height / 2f).toFloat()
+        scope.translate(left, top) { drawImage(sprite) }
+    }
+
+    private fun render(scope: DrawScope, key: Key): ImageBitmap {
+        // Room around the tile for its shadow and glow.
+        val pad = ceil(key.base * 0.25f).toInt()
+        val width = ceil(key.w).toInt() + pad * 2
+        val height = key.h + pad * 2
+        val image = ImageBitmap(width, height)
+        CanvasDrawScope().draw(scope, scope.layoutDirection, androidx.compose.ui.graphics.Canvas(image), Size(width.toFloat(), height.toFloat())) {
+            drawTile(width / 2f, height / 2f, key.w, key.h.toFloat(), key.swipe, key.base)
+        }
+        return image
+    }
+
+    private companion object {
+        /** Enough for every tap height and swipe on screen at once (each picture is at most a few hundred KB). */
+        const val MAX_SPRITES = 32
+    }
 }
 
 /**
@@ -1018,6 +1059,39 @@ private fun distanceToPolyline(p: Offset, points: List<Offset>): Float {
     return best
 }
 
+/**
+ * Continues a path running along a horizontal cut (in the x direction [travel]) past a tile corner
+ * at ([cx], [cy]), where (sx, sy) point from the corner into the tile. When [rounded], it leaves out
+ * the wedge outside a quarter circle of radius [r] in the corner: the same shape as a rounded
+ * rectangle's corner, cut out of the area the path encloses.
+ */
+private fun Path.cornerAlongCut(cx: Float, cy: Float, sx: Float, sy: Float, r: Float, travel: Float, rounded: Boolean) {
+    if (!rounded) return
+    val centre = Offset(cx + sx * r, cy + sy * r)
+    val oval = androidx.compose.ui.geometry.Rect(centre, r)
+    // Where the quarter circle meets the cut, and where it meets the tile's side.
+    val onCut = Offset(cx + sx * r, cy)
+    val onSide = Offset(cx, cy + sy * r)
+    fun angle(p: Offset) = Math.toDegrees(kotlin.math.atan2((p.y - centre.y).toDouble(), (p.x - centre.x).toDouble())).toFloat()
+    fun arc(from: Offset, to: Offset) {
+        var sweep = angle(to) - angle(from)
+        if (sweep > 180f) sweep -= 360f
+        if (sweep < -180f) sweep += 360f
+        arcTo(oval, angle(from), sweep, forceMoveTo = false)
+    }
+    if (sx == travel) {
+        // The wedge lies ahead: down (or up) the tile's side, round the arc, back onto the cut.
+        lineTo(cx, cy)
+        lineTo(onSide.x, onSide.y)
+        arc(onSide, onCut)
+    } else {
+        // The wedge lies behind the corner: round the arc onto the side, then out to the corner.
+        lineTo(onCut.x, onCut.y)
+        arc(onCut, onSide)
+        lineTo(cx, cy)
+    }
+}
+
 /** [points] without points closer than half a pixel to the one before. */
 private fun distinct(points: List<Offset>): List<Offset> =
     points.fold(mutableListOf()) { out, p -> if (out.isEmpty() || (p - out.last()).getDistance() > 0.5f) out += p; out }
@@ -1120,29 +1194,29 @@ private fun DrawScope.drawRail(
     val corner = tileH * 0.16f
     fun tilePart(width: Float, below: Float, above: Float, color: Color, dy: Float = 0f, radius: Float = corner) {
         // Cut flat at both ends, with rounded corners like a tap's: everything between the two cuts,
-        // less a small wedge outside a quarter circle at each of the four end corners.
+        // less a small wedge outside a quarter circle at each of the four end corners. The outline is
+        // traced directly (no path operations: this runs for every rail, every frame).
         val top = tail.y - above + dy
         val bottom = head.y + below + dy
         val r = radius.coerceAtMost((bottom - top) / 4).coerceAtLeast(0f)
-        var ends = Path().apply { addRect(androidx.compose.ui.geometry.Rect(0f, top, size.width, bottom)) }
-        fun cutCorner(cx: Float, cy: Float, sx: Float, sy: Float) {
-            // The corner at (cx, cy); (sx, sy) point from it into the tile. No corner where the rail
-            // carries on sideways past the cut (a slant leaving the end): rounding there would notch it.
-            if (r <= 0f) return
-            val outside = Offset(cx - sx * 2f, cy + sy * r - dy)
-            if (distanceToPolyline(outside, outline) < width / 2) return
-            val box = androidx.compose.ui.geometry.Rect(minOf(cx, cx + sx * r), minOf(cy, cy + sy * r), maxOf(cx, cx + sx * r), maxOf(cy, cy + sy * r))
-            val wedge = Path.combine(
-                PathOperation.Difference,
-                Path().apply { addRect(box) },
-                Path().apply { addOval(androidx.compose.ui.geometry.Rect(Offset(cx + sx * r, cy + sy * r), r)) },
-            )
-            ends = Path.combine(PathOperation.Difference, ends, wedge)
+        /** Whether the corner at (cx, cy) is rounded; (sx, sy) point from it into the tile. */
+        fun rounded(cx: Float, cy: Float, sx: Float, sy: Float): Boolean {
+            // No corner where the rail carries on sideways past the cut (a slant leaving the end):
+            // rounding there would notch it.
+            if (r <= 0f) return false
+            return distanceToPolyline(Offset(cx - sx * 2f, cy + sy * r - dy), outline) >= width / 2
         }
-        cutCorner(head.x - width / 2, bottom, 1f, -1f)
-        cutCorner(head.x + width / 2, bottom, -1f, -1f)
-        cutCorner(tail.x - width / 2, top, 1f, 1f)
-        cutCorner(tail.x + width / 2, top, -1f, 1f)
+        val ends = Path()
+        ends.moveTo(0f, top)
+        // Along the top cut, left to right, then down and back along the bottom cut, right to left.
+        ends.cornerAlongCut(tail.x - width / 2, top, 1f, 1f, r, travel = 1f, rounded(tail.x - width / 2, top, 1f, 1f))
+        ends.cornerAlongCut(tail.x + width / 2, top, -1f, 1f, r, travel = 1f, rounded(tail.x + width / 2, top, -1f, 1f))
+        ends.lineTo(size.width, top)
+        ends.lineTo(size.width, bottom)
+        ends.cornerAlongCut(head.x + width / 2, bottom, -1f, -1f, r, travel = -1f, rounded(head.x + width / 2, bottom, -1f, -1f))
+        ends.cornerAlongCut(head.x - width / 2, bottom, 1f, -1f, r, travel = -1f, rounded(head.x - width / 2, bottom, 1f, -1f))
+        ends.lineTo(0f, bottom)
+        ends.close()
         clipPath(ends) {
             translate(top = dy) {
                 drawPath(outlinePath, color, style = Stroke(width, cap = StrokeCap.Butt, join = StrokeJoin.Round))
