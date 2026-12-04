@@ -1,0 +1,37 @@
+# Dependency update PRs (native CMake libraries: see workflows/native-deps.yml). Weekly and grouped, because every PR runs the full APK build (CI minutes).
+# Minor and patch updates share one PR per ecosystem; major updates get their own PRs.
+version: 2
+
+registries:
+  # NewPipe Extractor is only published on JitPack (see settings.gradle.kts).
+  jitpack:
+    type: maven-repository
+    url: https://jitpack.io
+
+updates:
+  # Version catalog (gradle/libs.versions.toml) and the Gradle wrapper.
+  - package-ecosystem: gradle
+    directory: /
+    registries:
+      - jitpack
+    schedule:
+      interval: weekly
+      day: monday
+      time: "07:00"
+      timezone: Pacific/Auckland
+    open-pull-requests-limit: 5
+    groups:
+      gradle-minor-patch:
+        update-types: [minor, patch]
+
+  # Actions in .github/workflows (pinned by SHA; Dependabot updates the SHA and the version comment).
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "07:00"
+      timezone: Pacific/Auckland
+    groups:
+      actions:
+        update-types: [minor, patch]

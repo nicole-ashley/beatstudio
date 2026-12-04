@@ -26,9 +26,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kiwi.ashley.nicole.beatstudio.R
+import kiwi.ashley.nicole.beatstudio.core.reflowText
 
 private const val SOURCE_URL = "https://github.com/nicole-ashley/beatstudio"
 
@@ -105,14 +106,25 @@ private fun AboutPage(onBack: () -> Unit, onOpen: (title: String, file: String) 
 private fun LicenceText(title: String, file: String, onBack: () -> Unit) {
     BackHandler { onBack() }
     val context = LocalContext.current
-    val text = remember(file) { context.assets.open("licenses/$file").bufferedReader().use { it.readText() } }
+    val blocks = remember(file) { reflowText(context.assets.open("licenses/$file").bufferedReader().use { it.readText() }) }
     Column(Modifier.fillMaxSize().background(Palette.backdrop)) {
         PageHeader(title, onBack)
-        Text(
-            text,
-            style = MaterialTheme.typography.bodySmall,
-            fontFamily = FontFamily.Monospace,
-            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
-        )
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            for (block in blocks) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    for (line in block) {
+                        Text(
+                            line.text,
+                            style = MaterialTheme.typography.bodySmall,
+                            textAlign = if (line.centred) TextAlign.Center else TextAlign.Start,
+                            modifier = Modifier.fillMaxWidth().padding(start = (line.level * 12).dp),
+                        )
+                    }
+                }
+            }
+        }
     }
 }
