@@ -91,6 +91,9 @@ private fun trackGeometry(height: Float, topInset: Float, bottomInset: Float, hi
 /** A move counts as a swipe only if it covers the swipe distance within this time. */
 private const val FLICK_MS = 120L
 
+/** In Test, a drag this many lane widths long is a swipe. */
+private const val PLAY_SWIPE_LANES = 0.2f
+
 /** Touches in record mode, in lane and track coordinates (see [PlayfieldCanvas]). */
 interface ComposeInput {
     fun down(pointer: Long, laneX: Double, position: Double)
@@ -181,33 +184,42 @@ fun PlayfieldCanvas(
     val trails = remember { HashMap<PointerId, ArrayDeque<Pair<Long, Offset>>>() }
 
     val input = if (acceptInput && session != null) {
-        Modifier.pointerInput(session, playfield, allowDiagonals) {
+        Modifier.pointerInput(session, playfield) {
             awaitPointerEventScope {
                 while (true) {
                     val event = awaitPointerEvent()
                     val laneWidth = size.width.toFloat() / playfield.laneCount
-                    val swipeDistance = laneWidth * 0.35f
+                    // Short, so a quick flick counts; the session decides if it points the right way.
+                    val swipeDistance = laneWidth * PLAY_SWIPE_LANES
                     for (change in event.changes) {
                         val id = change.id
                         val laneX = change.position.x / laneWidth + 0.5
                         val t = now()
+                        /** Sends the drag since the last swipe as a swipe once it is long enough. */
+                        fun flick() {
+                            val d = change.position - (anchors[id] ?: change.position)
+                            if (d.getDistance() >= swipeDistance) {
+                                session.swipe(id.value, d.x, d.y, t)
+                                anchors[id] = change.position
+                            }
+                        }
                         when {
                             change.changedToDown() -> {
                                 anchors[id] = change.position
                                 session.pointerDown(id.value, laneX, t)
                             }
                             change.changedToUp() -> {
+                                // A fast flick can cover most of its distance in the lift itself.
+                                if (change.positionChanged()) {
+                                    session.pointerMove(id.value, laneX, t)
+                                    flick()
+                                }
                                 anchors.remove(id)
                                 session.pointerUp(id.value, t)
                             }
                             change.positionChanged() -> {
                                 session.pointerMove(id.value, laneX, t)
-                                val anchor = anchors[id] ?: change.position
-                                val d = change.position - anchor
-                                classifySwipe(d.x, d.y, swipeDistance, allowDiagonals)?.let { dir ->
-                                    session.swipe(id.value, dir, t)
-                                    anchors[id] = change.position
-                                }
+                                flick()
                             }
                         }
                         change.consume()
@@ -234,7 +246,14 @@ fun PlayfieldCanvas(
                                 composeInput.down(id.value, laneX, position.toDouble())
                             }
                             change.changedToUp() -> {
-                                trails.remove(id)
+                                // A fast flick can cover most of its distance in the lift itself.
+                                val trail = trails.remove(id)
+                                if (trail != null && change.positionChanged()) {
+                                    composeInput.move(id.value, laneX)
+                                    while (trail.size > 1 && change.uptimeMillis - trail.first().first > FLICK_MS) trail.removeFirst()
+                                    val d = change.position - trail.first().second
+                                    classifySwipe(d.x, d.y, swipeDistance, allowDiagonals)?.let { composeInput.swipe(id.value, it) }
+                                }
                                 composeInput.up(id.value)
                             }
                             change.positionChanged() -> {
