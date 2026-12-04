@@ -201,8 +201,8 @@ brighter: the lines should sit on the loud hits), play and pause, and the **metr
    beat where the two grids best fit the music's hits. Without changes, existing tempo changes are
    kept; with changes, the whole tempo map is replaced. It runs by itself when the page opens for a
    chart without tempo. Tap tempo is the fallback for songs without a clear beat.
-2. **Or tap the tempo**: the **audio delay** (see the editor settings) comes first, with **Calibrate**,
-   since taps follow what is heard. Then press the big button on every beat (the music starts on the first tap; at least
+2. **Or tap the tempo**: with an uncalibrated wireless audio device, a note links to the audio delay
+   calibration first, since taps follow what is heard. Press the big button on every beat (the music starts on the first tap; at least
    4 taps; skipped beats are fine). It shows the BPM with its uncertainty and how far the grid would
    drift from the music over 3 minutes: a small BPM error adds up over a song (0.15 BPM at 128 BPM is
    about 200 ms after 3 minutes), and snapping then moves notes off the music. Keep tapping until the
@@ -214,7 +214,8 @@ brighter: the lines should sit on the loud hits), play and pause, and the **metr
    **Put the grid on the music's hits** finds the attacks in the waveform and moves the offset onto
    them (by less than half a beat); tapping does the same when the hits are close to the taps, since
    taps come a little late. The beat view is exact; if the metronome is still ahead of the music, the
-   metronome timing is off on this phone: adjust **Metronome timing**.
+   metronome timing is off on this phone: adjust **Metronome timing**. The **audio delay** (see the
+   editor settings) is here too, with **Calibrate**.
    **First beat of the bar** ◀ ▶ moves the metronome's loud click and the thick grid lines by one
    beat, for songs whose bars do not start on beat 0. It changes neither the tempo nor the notes, and
    is not saved with the chart (Beatstar has no bars).

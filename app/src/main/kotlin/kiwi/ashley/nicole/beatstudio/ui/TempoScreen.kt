@@ -52,7 +52,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kiwi.ashley.nicole.beatstudio.core.audio.Waveform
@@ -186,19 +192,24 @@ fun TempoScreen(
 
             // 2. Tap tempo
             StepTitle(if (hasMusic) "2. Or tap the tempo" else "1. Tempo")
-            // Taps are heard late by the audio delay: set it before tapping.
+            // Taps follow what is heard, so an uncalibrated wireless delay puts them late.
             if (vm.outputDevice.bluetooth && !vm.audioDelaySet) {
-                Text("Audio delay not calibrated for ${vm.outputDevice.name}.", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    buildAnnotatedString {
+                        append("You're connected to a wireless audio device: make sure you've ")
+                        withLink(LinkAnnotation.Clickable("calibrate", TextLinkStyles(SpanStyle(color = Palette.accent, textDecoration = TextDecoration.Underline))) { onCalibrate() }) {
+                            append("calibrated the audio delay")
+                        }
+                        append(".")
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                )
             }
-            AudioDelaySetting(vm, onCalibrate)
             if (hasMusic) {
                 Text(
-                    "Tap on every beat, 20 taps or more." + if (timing.hasChanges) " Sets the tempo playing now." else "",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                // Like the result, above the button so the tapping finger does not cover it.
-                Text(
-                    "Keep tapping until the drift is under 30 ms. A 2 s pause starts again.",
+                    "Tap the button on every beat of the music. The music starts on your first tap. Tap where the beat is " +
+                        "steady, at least 20 times, until the drift shown is under 30 ms. To start again, stop tapping for " +
+                        "2 seconds." + if (timing.hasChanges) " Tap during the tempo you want to set." else "",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 // The result sits above the button, so the tapping finger does not cover it.
@@ -275,6 +286,7 @@ fun TempoScreen(
                 "The loud click and thick lines. Does not change the tempo or notes.",
                 style = MaterialTheme.typography.bodySmall,
             )
+            AudioDelaySetting(vm, onCalibrate)
             Text("Metronome timing: ${vm.clickLeadMs} ms early", style = MaterialTheme.typography.labelLarge)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = { vm.changeClickLead(vm.clickLeadMs - 10) }) { Text("−10") }
