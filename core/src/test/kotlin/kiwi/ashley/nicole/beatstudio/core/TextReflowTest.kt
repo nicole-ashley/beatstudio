@@ -64,7 +64,7 @@ class TextReflowTest {
     @Test
     fun `hanging indents join into one item`() {
         val text = """
-            |1.5. "Incompatible With Secondary Licenses"
+            |1.5. "Incompatible"
             |    means
             |
             |    (a) that the initial Contributor has attached the notice described
@@ -73,7 +73,7 @@ class TextReflowTest {
         val blocks = reflowText(text)
         assertEquals(
             listOf(
-                listOf("1.5. \"Incompatible With Secondary Licenses\"", "means"),
+                listOf("1.5. \"Incompatible\"", "means"),
                 listOf("(a) that the initial Contributor has attached the notice described in Exhibit B to the Covered Software; or"),
             ),
             texts(blocks),
