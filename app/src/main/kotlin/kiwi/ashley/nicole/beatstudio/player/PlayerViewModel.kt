@@ -48,6 +48,7 @@ import kiwi.ashley.nicole.beatstudio.core.moonscraper.RailMode
 import kiwi.ashley.nicole.beatstudio.core.moonscraper.SongMeta
 import kiwi.ashley.nicole.beatstudio.core.play.Cues
 import kiwi.ashley.nicole.beatstudio.core.audio.BeatAlign
+import kiwi.ashley.nicole.beatstudio.core.audio.PlaybackClock
 import kiwi.ashley.nicole.beatstudio.core.audio.ScrubAudio
 import kiwi.ashley.nicole.beatstudio.core.audio.Waveform
 import kiwi.ashley.nicole.beatstudio.core.compose.ChartCheck
@@ -459,10 +460,16 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * The song clock: the music player's position, or the system clock without music. What is
-     * heard late (Bluetooth) is made up for by running [audioDelayMs] behind the music player.
+     * The song time being heard now, in ms: the music player's position less [audioDelayMs]. Every
+     * use of the player's position goes through here, so the delay applies from the first frame.
      */
-    private fun songClock(p: ExoPlayer?) = PlaybackClock(p?.let { exo -> { exo.currentPosition - audioDelayMs } })
+    private fun heardMs(p: ExoPlayer): Long = p.currentPosition - audioDelayMs
+
+    /**
+     * The song clock: the music as heard (see [heardMs]), or the system clock without music. On a
+     * start or a seek it waits until the music is heard from there (see [PlaybackClock]).
+     */
+    private fun songClock(p: ExoPlayer?) = PlaybackClock(p?.let { exo -> { heardMs(exo) } })
 
     /** Gives the open player new music, keeping the position. */
     private fun swapPlayerAudio(uri: Uri) {
@@ -963,7 +970,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             soundLeadMs = soundLeadMs,
         )
         // The player's own position is exact to the millisecond; the smoothed clock can lag it a little.
-        val exact = { player?.let { (it.currentPosition - audioDelayMs) / 1000.0 } ?: now }
+        val exact = { player?.let { heardMs(it) / 1000.0 } ?: now }
         scheduler.update(cueFinder, isPlaying, now, exact, rate, options)
     }
 
