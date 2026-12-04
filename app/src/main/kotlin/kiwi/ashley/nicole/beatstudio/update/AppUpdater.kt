@@ -95,6 +95,11 @@ class AppUpdater private constructor(private val app: Context) {
 
     fun dismissNotice() { notice = null }
 
+    /** Checks when nothing has checked yet (the startup check was skipped), so the About page always has a status. */
+    fun checkIfIdle() {
+        if (state == UpdateState.Idle) check()
+    }
+
     fun check(fromStartup: Boolean = false) {
         job?.cancel()
         state = UpdateState.Checking
@@ -113,7 +118,8 @@ class AppUpdater private constructor(private val app: Context) {
             } catch (e: CancellationException) {
                 throw e // a newer check replaced this one
             } catch (_: Exception) {
-                if (fromStartup) UpdateState.Idle else UpdateState.Failed("Could not check for updates")
+                // Shown on the About page; the startup check never shows a dialog for it.
+                UpdateState.Failed("Could not check for updates")
             }
         }
     }
