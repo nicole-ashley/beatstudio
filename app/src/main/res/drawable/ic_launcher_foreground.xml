@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Launcher icon foreground: one note tile as the track draws it (dark tile, glowing white line)
-  on the glowing hit line, inside the 66dp safe zone. The launcher picks the icon's shape.
+  Launcher icon foreground: one note tile on the glowing hit line, light as the track draws
+  a pressed note, inside the 66dp safe zone. The launcher picks the icon's shape.
 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt"
@@ -13,25 +13,7 @@
     <path android:fillColor="#8066D9FF" android:pathData="M0,51.5h108v5h-108z" />
     <path android:fillColor="#FFFFFFFF" android:pathData="M0,53.2h108v1.6h-108z" />
     <path android:fillColor="#59000000" android:pathData="M38.76,40.62h30.49a4.76,4.76 0,0 1,4.76 4.76v20.22a4.76,4.76 0,0 1,-4.76 4.76h-30.49a4.76,4.76 0,0 1,-4.76 -4.76v-20.22a4.76,4.76 0,0 1,4.76 -4.76z" />
-    <path android:pathData="M38.76,39.14h30.49a4.76,4.76 0,0 1,4.76 4.76v20.22a4.76,4.76 0,0 1,-4.76 4.76h-30.49a4.76,4.76 0,0 1,-4.76 -4.76v-20.22a4.76,4.76 0,0 1,4.76 -4.76z">
-        <aapt:attr name="android:fillColor">
-            <gradient android:type="linear" android:startX="0" android:startY="39.14" android:endX="0" android:endY="68.86">
-                <item android:offset="0" android:color="#FF8A96A0" />
-                <item android:offset="1" android:color="#FF3C464E" />
-            </gradient>
-        </aapt:attr>
-    </path>
-    <path android:pathData="M39.29,40.62h29.42a3.81,3.81 0,0 1,3.81 3.81v18.55a3.81,3.81 0,0 1,-3.81 3.81h-29.42a3.81,3.81 0,0 1,-3.81 -3.81v-18.55a3.81,3.81 0,0 1,3.81 -3.81z">
-        <aapt:attr name="android:fillColor">
-            <gradient android:type="linear" android:startX="0" android:startY="39.14" android:endX="0" android:endY="68.86">
-                <item android:offset="0" android:color="#FF232E31" />
-                <item android:offset="1" android:color="#FF151C1E" />
-            </gradient>
-        </aapt:attr>
-    </path>
-    <path android:strokeColor="#2BFFB878" android:strokeWidth="7.73" android:strokeLineCap="round" android:pathData="M42.00,54.00H66.00" />
-    <path android:strokeColor="#2BFFB878" android:strokeWidth="6.54" android:strokeLineCap="round" android:pathData="M42.00,54.00H66.00" />
-    <path android:strokeColor="#2BFFB878" android:strokeWidth="5.35" android:strokeLineCap="round" android:pathData="M42.00,54.00H66.00" />
-    <path android:strokeColor="#2BFFB878" android:strokeWidth="4.16" android:strokeLineCap="round" android:pathData="M42.00,54.00H66.00" />
-    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="2.97" android:strokeLineCap="round" android:pathData="M42.00,54.00H66.00" />
+    <path android:fillColor="#FFC9CED6" android:pathData="M38.76,39.14h30.49a4.76,4.76 0,0 1,4.76 4.76v20.22a4.76,4.76 0,0 1,-4.76 4.76h-30.49a4.76,4.76 0,0 1,-4.76 -4.76v-20.22a4.76,4.76 0,0 1,4.76 -4.76z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M39.29,40.62h29.42a3.81,3.81 0,0 1,3.81 3.81v18.55a3.81,3.81 0,0 1,-3.81 3.81h-29.42a3.81,3.81 0,0 1,-3.81 -3.81v-18.55a3.81,3.81 0,0 1,3.81 -3.81z" />
+    <path android:strokeColor="#FF000000" android:strokeWidth="2.97" android:strokeLineCap="round" android:pathData="M42.00,54.00H66.00" />
 </vector>
