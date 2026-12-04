@@ -53,7 +53,8 @@ internal fun UpdateSection(
             }
         }
         // Every state fills the same three slots (one line of text, the progress bar, the button),
-        // so the page does not move when the state changes.
+        // so the page does not move when the state changes. The app checks at startup, so
+        // the status line always has a state.
         val status = when (s) {
             UpdateState.Idle -> ""
             UpdateState.Checking -> "Checking"

@@ -61,8 +61,8 @@ build, so it always goes up.
 
 The app updates itself from these GitHub releases (About page): the Stable channel sees only `vX.Y.Z`
 releases, Beta sees the betas too. Installing a beta sets the channel to Beta; installing a stable release
-sets Stable only when no channel was chosen yet. At startup it checks by itself, unless a store or app
-manager (Google Play, F-Droid, Obtainium, ...) installed it. PR and development builds have no channel and never update.
+sets Stable only when no channel was chosen yet. It checks at startup and offers a newer version in a dialog, unless a store
+or app manager (Google Play, F-Droid, Obtainium, ...) installed it. PR and development builds have no channel and never update.
 
 Builds reuse the previous build's state (Gradle task history, Kotlin incremental data, the native build)
 through the Actions cache; each PR starts from `main`'s and its entries are deleted when it closes. Tagged
