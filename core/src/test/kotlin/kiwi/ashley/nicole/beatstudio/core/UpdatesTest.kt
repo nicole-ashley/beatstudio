@@ -25,7 +25,7 @@ class UpdatesTest {
 
     private val releasesJson = """
         [
-          {"tag_name": "v0.2.0-beta.3", "draft": false, "prerelease": true, "assets": [
+          {"tag_name": "v0.2.0-beta.3", "draft": false, "prerelease": true, "body": "Beta built from abc.", "assets": [
             {"name": "beatstudio-0.2.0-beta.3-arm64-v8a.apk", "size": 100, "browser_download_url": "https://x/b3-arm64.apk"},
             {"name": "beatstudio-0.2.0-beta.3-universal.apk", "size": 300, "browser_download_url": "https://x/b3-universal.apk"}
           ]},
@@ -81,5 +81,13 @@ class UpdatesTest {
         assertTrue(Updates.installedByManager("dev.imranr.obtainium"))
         assertFalse(Updates.installedByManager("com.google.android.packageinstaller"))
         assertFalse(Updates.installedByManager(null))
+    }
+
+    @Test
+    fun `release notes become plain text`() {
+        assertEquals("Beta built from abc.", Updates.parseReleases(releasesJson)[0].notes)
+        assertEquals("", Updates.parseReleases(releasesJson)[1].notes)
+        val md = "<!-- Release notes -->\r\n## What's Changed\r\n* **Faster** `track` by @someone in [#42](https://x/42)\r\n  - nested\r\n\r\n\r\n\r\nFull list"
+        assertEquals("What's Changed\n• Faster track by @someone in #42\n  • nested\n\nFull list", Updates.plainNotes(md))
     }
 }

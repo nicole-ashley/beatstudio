@@ -3,6 +3,8 @@ package kiwi.ashley.nicole.beatstudio.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
@@ -81,7 +83,12 @@ internal fun UpdateNotice(updater: AppUpdater, onInstall: () -> Unit) {
     AlertDialog(
         onDismissRequest = { updater.dismissNotice() },
         title = { Text("Update available") },
-        text = { Text("Version ${release.version}", style = MaterialTheme.typography.bodyMedium) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Version ${release.version}", style = MaterialTheme.typography.bodyMedium)
+                if (release.notes.isNotEmpty()) Text(release.notes, style = MaterialTheme.typography.bodySmall)
+            }
+        },
         confirmButton = {
             TextButton(onClick = {
                 updater.install()

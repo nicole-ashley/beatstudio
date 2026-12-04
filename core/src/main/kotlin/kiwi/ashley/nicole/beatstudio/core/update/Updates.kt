@@ -63,8 +63,8 @@ class AppVersion private constructor(
 /** An APK attached to a release. */
 data class ReleaseApk(val name: String, val url: String, val size: Long)
 
-/** A published GitHub release of the app. */
-data class AppRelease(val version: AppVersion, val prerelease: Boolean, val apks: List<ReleaseApk>) {
+/** A published GitHub release of the app. [notes] is plain text, empty when it has none. */
+data class AppRelease(val version: AppVersion, val prerelease: Boolean, val apks: List<ReleaseApk>, val notes: String = "") {
     /**
      * The APK for the first of [abis] (the device's ABIs, most preferred first) that has one,
      * else the universal APK. CI names them `beatstudio-<version>-<abi>.apk`.
@@ -92,8 +92,30 @@ object Updates {
                 if (!name.endsWith(".apk")) return@mapNotNull null
                 ReleaseApk(name, url, (asset["size"] as? Double)?.toLong() ?: -1L)
             }
-            AppRelease(version, prerelease = r["prerelease"] == true || version.isPrerelease, apks)
+            AppRelease(version, prerelease = r["prerelease"] == true || version.isPrerelease, apks, plainNotes(r["body"] as? String))
         }
+    }
+
+    /**
+     * Release notes (GitHub Markdown) as plain text: no heading marks, emphasis or HTML comments,
+     * list items as bullets, links as their text.
+     */
+    fun plainNotes(markdown: String?): String {
+        if (markdown.isNullOrBlank()) return ""
+        return markdown
+            .replace("\r\n", "\n")
+            .replace(Regex("<!--.*?-->", RegexOption.DOT_MATCHES_ALL), "")
+            .lines()
+            .joinToString("\n") { line ->
+                line.trimEnd()
+                    .replace(Regex("^#{1,6}\\s+"), "")
+                    .replace(Regex("^(\\s*)[*+-]\\s+"), "$1• ")
+                    .replace(Regex("\\[([^\\]]+)]\\([^)]+\\)"), "$1")
+                    .replace(Regex("(\\*\\*|__)(.+?)\\1"), "$2")
+                    .replace("`", "")
+            }
+            .replace(Regex("\n{3,}"), "\n\n")
+            .trim()
     }
 
     /** The newest release on [channel]: Stable sees only stable releases, Beta sees all of them. */
