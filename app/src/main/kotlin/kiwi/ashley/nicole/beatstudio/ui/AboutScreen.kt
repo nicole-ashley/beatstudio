@@ -30,6 +30,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kiwi.ashley.nicole.beatstudio.R
 import kiwi.ashley.nicole.beatstudio.core.reflowText
+import kiwi.ashley.nicole.beatstudio.update.AppUpdater
 
 private const val SOURCE_URL = "https://github.com/nicole-ashley/beatstudio"
 
@@ -54,7 +55,7 @@ private val notices = listOf(
     Notice("desugar_jdk_libs (OpenJDK)", "GPL-2.0 with Classpath Exception", "desugar_jdk_libs.txt"),
 )
 
-/** About: version, copyright, the app's licence and the third-party licences. */
+/** About: version, copyright, the app's licence, updates and the third-party licences. */
 @Composable
 fun AboutScreen(onBack: () -> Unit) {
     // A licence text open over the list: (title, file).
@@ -63,15 +64,21 @@ fun AboutScreen(onBack: () -> Unit) {
     if (shown != null) {
         LicenceText(shown.first, shown.second, onBack = { open = null })
     } else {
-        AboutPage(onBack, onOpen = { title, file -> open = title to file })
+        val context = LocalContext.current
+        val updater = remember { AppUpdater.get(context) }
+        AboutPage(updater.installedVersion, updates = if (updater.updatable) ({ UpdateSection(updater) }) else null, onBack, onOpen = { title, file -> open = title to file })
     }
 }
 
 @Composable
-private fun AboutPage(onBack: () -> Unit, onOpen: (title: String, file: String) -> Unit) {
+internal fun AboutPage(
+    version: String,
+    /** The updates section; null for builds that never update. */
+    updates: (@Composable () -> Unit)?,
+    onBack: () -> Unit,
+    onOpen: (title: String, file: String) -> Unit,
+) {
     BackHandler { onBack() }
-    val context = LocalContext.current
-    val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
     val uriHandler = LocalUriHandler.current
     Column(Modifier.fillMaxSize().background(Palette.backdrop)) {
         PageHeader("About", onBack)
@@ -88,6 +95,10 @@ private fun AboutPage(onBack: () -> Unit, onOpen: (title: String, file: String) 
             Row {
                 TextButton(onClick = { onOpen("GNU GPL v3", APP_LICENCE) }) { Text("Licence") }
                 TextButton(onClick = { uriHandler.openUri(SOURCE_URL) }) { Text("Source code") }
+            }
+            if (updates != null) {
+                Spacer(Modifier.height(8.dp))
+                updates()
             }
             Spacer(Modifier.height(8.dp))
             Text("Third-party licences", style = MaterialTheme.typography.titleMedium)

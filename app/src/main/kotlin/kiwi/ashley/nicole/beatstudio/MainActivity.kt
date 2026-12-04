@@ -12,6 +12,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -37,6 +38,8 @@ import kiwi.ashley.nicole.beatstudio.ui.Palette
 import kiwi.ashley.nicole.beatstudio.ui.PlayerScreen
 import kiwi.ashley.nicole.beatstudio.ui.ProjectScreen
 import kiwi.ashley.nicole.beatstudio.ui.TempoScreen
+import kiwi.ashley.nicole.beatstudio.ui.UpdateNotice
+import kiwi.ashley.nicole.beatstudio.update.AppUpdater
 import kiwi.ashley.nicole.beatstudio.ui.YouTubeScreen
 
 /** The app's pages, in the order of the guided flow. */
@@ -92,6 +95,11 @@ class MainActivity : ComponentActivity() {
                                 page = Page.Choose
                             }
                         }
+
+                        // A newer version, found by the check at startup.
+                        val updater = remember { AppUpdater.get(applicationContext) }
+                        LaunchedEffect(Unit) { updater.checkAtStartup() }
+                        UpdateNotice(updater, onInstall = { page = Page.About })
 
                         // Reading a chart, song folder or project: a popup, so the page does not move.
                         if (vm.opening) BusyDialog("Loading")
