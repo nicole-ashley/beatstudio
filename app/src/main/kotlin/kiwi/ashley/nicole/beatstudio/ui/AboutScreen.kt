@@ -29,6 +29,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import kiwi.ashley.nicole.beatstudio.R
+import kiwi.ashley.nicole.beatstudio.update.AppUpdater
 
 private const val SOURCE_URL = "https://github.com/nicole-ashley/beatstudio"
 
@@ -53,7 +54,7 @@ private val notices = listOf(
     Notice("desugar_jdk_libs (OpenJDK)", "GPL-2.0 with Classpath Exception", "desugar_jdk_libs.txt"),
 )
 
-/** About: version, copyright, the app's licence and the third-party licences. */
+/** About: version, copyright, the app's licence, updates and the third-party licences. */
 @Composable
 fun AboutScreen(onBack: () -> Unit) {
     // A licence text open over the list: (title, file).
@@ -70,7 +71,7 @@ fun AboutScreen(onBack: () -> Unit) {
 private fun AboutPage(onBack: () -> Unit, onOpen: (title: String, file: String) -> Unit) {
     BackHandler { onBack() }
     val context = LocalContext.current
-    val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
+    val updater = remember { AppUpdater.get(context) }
     val uriHandler = LocalUriHandler.current
     Column(Modifier.fillMaxSize().background(Palette.backdrop)) {
         PageHeader("About", onBack)
@@ -78,7 +79,7 @@ private fun AboutPage(onBack: () -> Unit, onOpen: (title: String, file: String) 
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Text("${stringResource(R.string.app_name)} $version", style = MaterialTheme.typography.titleMedium)
+            Text("${stringResource(R.string.app_name)} ${updater.installedVersion}", style = MaterialTheme.typography.titleMedium)
             Text("Copyright © 2026 Nicole Ashley", style = MaterialTheme.typography.bodyMedium)
             Text(
                 "Free software under the GNU General Public License, version 3 or later. It comes with no warranty.",
@@ -88,6 +89,8 @@ private fun AboutPage(onBack: () -> Unit, onOpen: (title: String, file: String) 
                 TextButton(onClick = { onOpen("GNU GPL v3", APP_LICENCE) }) { Text("Licence") }
                 TextButton(onClick = { uriHandler.openUri(SOURCE_URL) }) { Text("Source code") }
             }
+            Spacer(Modifier.height(8.dp))
+            UpdateSection(updater)
             Spacer(Modifier.height(8.dp))
             Text("Third-party licences", style = MaterialTheme.typography.titleMedium)
             for (n in notices) {
