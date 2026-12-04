@@ -80,13 +80,14 @@ internal fun UpdateNotice(updater: AppUpdater, onInstall: () -> Unit) {
     val release = updater.notice ?: return
     AlertDialog(
         onDismissRequest = { updater.dismissNotice() },
-        title = { Text("Install version ${release.version}?") },
+        title = { Text("Update available") },
+        text = { Text("Version ${release.version}", style = MaterialTheme.typography.bodyMedium) },
         confirmButton = {
             TextButton(onClick = {
                 updater.install()
                 onInstall()
             }) { Text("Install") }
         },
-        dismissButton = { TextButton(onClick = { updater.dismissNotice() }) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = { updater.dismissNotice() }) { Text("Later") } },
     )
 }
