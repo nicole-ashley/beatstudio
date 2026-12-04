@@ -69,8 +69,31 @@ class PlaySessionTest {
         val s = PlaySession(chart(Note.Tap(1.0, 1, Swipe.Up), Note.Tap(2.0, 1, Swipe.Left)), timing)
         s.pointerDown(1, 1.0, 1.0); s.swipe(1, Swipe.Up, 1.05)
         assertEquals(Judgement.PerfectPlus, last(s))
+        // The wrong way is ignored; the note is missed once the finger lifts without the right swipe.
         s.pointerDown(2, 1.0, 2.0); s.swipe(2, Swipe.Right, 2.05)
+        assertEquals(1, s.judgedCount)
+        s.pointerUp(2, 2.1)
         assertEquals(Judgement.Miss, last(s))
+    }
+
+    @Test
+    fun `swipes are as forgiving as in the game`() {
+        val s = PlaySession(
+            chart(Note.Tap(1.0, 1, Swipe.Up), Note.Tap(2.0, 1, Swipe.UpRight), Note.Tap(3.0, 1, Swipe.Left), Note.Tap(4.0, 1, Swipe.Down)),
+            timing,
+        )
+        // Up, 40 degrees off: still up.
+        s.pointerDown(1, 1.0, 1.0); s.swipe(1, 0.64f, -0.77f, 1.05)
+        assertEquals(Judgement.PerfectPlus, last(s))
+        // A wobble to the side first, then the right way.
+        s.pointerDown(2, 1.0, 2.0); s.swipe(2, -1f, 0f, 2.02); s.swipe(2, 1f, -0.2f, 2.05)
+        assertEquals(Judgement.PerfectPlus, last(s))
+        // Down early, held, then swiped on time: judged by the swipe.
+        s.pointerDown(3, 1.0, 2.6); s.swipe(3, -1f, 0f, 3.01)
+        assertEquals(Judgement.PerfectPlus, last(s))
+        // The same, swiping in another lane: nothing.
+        s.pointerDown(4, 2.0, 3.6); s.swipe(4, 0f, 1f, 4.0)
+        assertEquals(3, s.judgedCount)
     }
 
     @Test

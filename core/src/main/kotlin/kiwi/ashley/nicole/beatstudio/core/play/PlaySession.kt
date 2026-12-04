@@ -30,6 +30,12 @@ data class HitWindows(
     val railTolerance: Double = 0.37,
     /** How far from a note a touch that misses it still counts as meant for it (for timing only, see [StrayTouch]). */
     val stray: Double = 0.35,
+    /**
+     * How far (degrees) a swipe may point from a note's arrow and still count, either way. 45 is as
+     * loose as it can be with no two straight directions overlapping; a swipe pointing elsewhere is
+     * ignored (the finger can still swipe the right way before the note is missed).
+     */
+    val swipeAngle: Double = 45.0,
 ) {
     fun judge(errorSeconds: Double, perfectSize: Double): Judgement {
         val e = abs(errorSeconds)
@@ -141,6 +147,8 @@ class PlaySession(
     private val pointerNotes = HashMap<Long, Int>()
     /** Where each finger is, in lanes (see the class comment). */
     private val pointerX = HashMap<Long, Double>()
+    /** The lane each finger came down in. */
+    private val pointerLane = HashMap<Long, Int>()
     /** Beat lines of each hold or rail already passed and scored; see [holdBeats]. */
     private val beatsPassed = IntArray(notes.size)
     /** Up to which beat each hold or rail has been followed (NaN: not yet). */
@@ -227,6 +235,7 @@ class PlaySession(
     fun pointerDown(pointer: Long, x: Double, t: Double) {
         pointerX[pointer] = x
         val lane = x.roundToInt()
+        pointerLane[pointer] = lane
         var best = -1
         var bestError = Double.MAX_VALUE
         for (i in firstOpen until notes.size) {
@@ -270,6 +279,7 @@ class PlaySession(
         val i = pointerNotes.remove(pointer)
         if (i == null) {
             pointerX.remove(pointer)
+            pointerLane.remove(pointer)
             return
         }
         when (val s = states[i]) {
@@ -284,6 +294,7 @@ class PlaySession(
             else -> Unit
         }
         pointerX.remove(pointer)
+        pointerLane.remove(pointer)
     }
 
     /**
@@ -355,22 +366,43 @@ class PlaySession(
         followedTo[i] = to
     }
 
-    fun swipe(pointer: Long, direction: Swipe, t: Double) {
-        val i = pointerNotes[pointer] ?: return
-        val note = notes[i]
+    /** A swipe exactly in [direction] (see the other [swipe]). */
+    fun swipe(pointer: Long, direction: Swipe, t: Double) = swipe(pointer, direction.dx.toFloat(), direction.dy.toFloat(), t)
+
+    /**
+     * A finger flicked by [dx], [dy] (screen axes, any unit) at song time [t]. It counts for a swipe
+     * pointing within [HitWindows.swipeAngle] of the drag; other swipes are ignored, so a wobble or
+     * a wrong flick can still be followed by the right one before the note is missed.
+     * A finger that came down too early for the swipe tap in its lane (or with no note) can still
+     * swipe it, judged by the time of the swipe.
+     */
+    fun swipe(pointer: Long, dx: Float, dy: Float, t: Double) {
+        fun matches(i: Int) = notes[i].swipe?.let { it.angleTo(dx, dy) <= windows.swipeAngle + 1e-6 } == true
+        val i = pointerNotes[pointer] ?: return swipeUnclaimed(pointer, t, ::matches)
+        if (!matches(i)) return
         when (val s = states[i]) {
-            is State.AwaitingSwipe -> {
-                val j = if (direction == note.swipe) windows.judge(s.downError, perfectSizeAt(t)) else Judgement.Miss
-                finish(i, j, t, s.downError, touched = true)
-            }
-            is State.Holding -> if (note.swipe != null && t >= ends[i] - windows.great) {
+            is State.AwaitingSwipe -> finish(i, windows.judge(s.downError, perfectSizeAt(t)), t, s.downError)
+            is State.Holding -> if (t >= ends[i] - windows.great) {
                 scoreBeats(i, s.pointer, t)
-                val j = if (direction == note.swipe) windows.judge(t - ends[i], perfectSizeAt(t)) else Judgement.Miss
-                judgePart(i, j, t, t - ends[i])
+                judgePart(i, windows.judge(t - ends[i], perfectSizeAt(t)), t, t - ends[i])
                 close(i, s.startJudgement)
             }
             else -> Unit
         }
+    }
+
+    /** A swipe by a finger with no note: hits the closest pending swipe tap in its lane that it [matches], timed by the swipe. */
+    private fun swipeUnclaimed(pointer: Long, t: Double, matches: (Int) -> Boolean) {
+        val lane = pointerLane[pointer] ?: return
+        var best = -1
+        for (i in firstOpen until notes.size) {
+            if (starts[i] - t > windows.great) break
+            if (states[i] != State.Pending || notes[i] !is Note.Tap || notes[i].lane != lane || !matches(i)) continue
+            if (abs(t - starts[i]) <= windows.great && (best < 0 || abs(t - starts[i]) < abs(t - starts[best]))) best = i
+        }
+        if (best < 0) return
+        val err = t - starts[best]
+        finish(best, windows.judge(err, perfectSizeAt(t)), t, err)
     }
 
     /** Marks missed notes and completes holds still held at their end. */
@@ -379,7 +411,7 @@ class PlaySession(
             if (starts[i] - t > windows.great) break
             when (val s = states[i]) {
                 State.Pending -> if (t - starts[i] > windows.great) finish(i, Judgement.Miss, t)
-                is State.AwaitingSwipe -> if (t - starts[i] > windows.great * 2) finish(i, Judgement.Miss, t)
+                is State.AwaitingSwipe -> if (t - starts[i] > windows.great * 2) finish(i, Judgement.Miss, t, s.downError, touched = true)
                 is State.Holding -> {
                     scoreBeats(i, s.pointer, t)
                     when {

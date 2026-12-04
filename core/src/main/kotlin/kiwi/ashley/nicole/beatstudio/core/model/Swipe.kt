@@ -16,6 +16,13 @@ enum class Swipe(val protoValue: Int, val code: String, val dx: Int, val dy: Int
 
     val isDiagonal: Boolean get() = dx != 0 && dy != 0
 
+    /** Angle in degrees (0..180) between this direction and a drag of [x], [y] (screen axes: y grows downwards). */
+    fun angleTo(x: Float, y: Float): Double {
+        val diff = Math.toDegrees(kotlin.math.atan2(y.toDouble(), x.toDouble()) - kotlin.math.atan2(dy.toDouble(), dx.toDouble()))
+        val a = ((diff % 360) + 360) % 360
+        return if (a > 180) 360 - a else a
+    }
+
     companion object {
         fun fromProto(value: Int): Swipe? = entries.firstOrNull { it.protoValue == value }
         fun fromCode(code: String): Swipe? = entries.firstOrNull { it.code == code }
