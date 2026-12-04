@@ -64,6 +64,12 @@ class MainActivity : ComponentActivity() {
                         var tempoBackTo by rememberSaveable { mutableStateOf(Page.Choose) }
                         // Where the audio delay calibration returns to.
                         var calibrationBackTo by rememberSaveable { mutableStateOf(Page.EditorSettings) }
+                        // The page left under the "Loading" popup while the music of a song folder or project is prepared.
+                        var preparingOver by rememberSaveable { mutableStateOf(Page.Choose) }
+                        val prepareFrom = { from: Page ->
+                            preparingOver = from
+                            page = Page.Preparing
+                        }
                         val openCalibration = { from: Page ->
                             calibrationBackTo = from
                             page = Page.AudioDelay
@@ -101,9 +107,6 @@ class MainActivity : ComponentActivity() {
                         LaunchedEffect(Unit) { updater.checkAtStartup() }
                         UpdateNotice(updater, onInstall = { page = Page.About })
 
-                        // Reading a chart, song folder or project: a popup, so the page does not move.
-                        if (vm.opening) BusyDialog("Loading")
-
                         // Leaving the app (or the phone locking) writes the open project, editor position included.
                         LifecycleEventEffect(Lifecycle.Event.ON_START) { vm.setStarted(true) }
                         LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
@@ -126,17 +129,25 @@ class MainActivity : ComponentActivity() {
                             else -> page
                         }
 
-                        when (current) {
+                        // Preparing the music, or about to move on by itself: the page stays as it was under the popup.
+                        // The preparing page shows only when it does not move on (the music could not be read).
+                        val waiting = current == Page.Preparing && (vm.audioConverting || (vm.error == null && vm.canStart))
+                        val shown = if (waiting) preparingOver else current
+
+                        // Reading a chart, song folder or project: a popup, so the page does not move.
+                        if (vm.opening || waiting) BusyDialog("Loading")
+
+                        when (shown) {
                             Page.Choose, Page.Music, Page.Preparing -> LoadScreen(
                                 vm,
-                                step = when (current) {
+                                step = when (shown) {
                                     Page.Music -> LoadStep.Music
                                     Page.Preparing -> LoadStep.Preparing
                                     else -> LoadStep.Choose
                                 },
                                 onAskMusic = { page = Page.Music },
-                                onFolderOpened = { page = Page.Preparing },
-                                onContinue = { openChart(backTo = if (current == Page.Music) Page.Music else Page.Choose) },
+                                onFolderOpened = { prepareFrom(Page.Choose) },
+                                onContinue = { openChart(backTo = if (shown == Page.Music) Page.Music else Page.Choose) },
                                 onBack = { page = Page.Choose },
                                 onSearchYouTube = { page = Page.YouTube },
                                 onAbout = { page = Page.About },
@@ -152,7 +163,7 @@ class MainActivity : ComponentActivity() {
                                         cover = video.cover?.let(Uri::fromFile),
                                     )
                                     // Like a song folder: wait for the music, then the tempo page.
-                                    page = Page.Preparing
+                                    prepareFrom(Page.YouTube)
                                 },
                                 onBack = { page = Page.Choose },
                             )
