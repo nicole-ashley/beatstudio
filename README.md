@@ -170,7 +170,7 @@ A project folder holds:
 | `artwork.*` | A copy of the cover picked in Project settings. |
 | `history/` | Earlier versions of the project (see **History** below), one `v-<time>-<kind>.json` file each. |
 
-The audio delay, the tap delay and the metronome timing are not in the project: they depend on the
+The audio delay and the tap delay are not in the project: they depend on the
 phone and the headphones, so they stay app settings. The audio delay is kept for each output device
 (the phone's speaker, wired headphones, each Bluetooth device).
 
@@ -213,8 +213,7 @@ brighter: the lines should sit on the loud hits), play and pause, and the **metr
    if the clicks drift away over time, and move the **audio offset** if they are always early or late.
    **Put the grid on the music's hits** finds the attacks in the waveform and moves the offset onto
    them (by less than half a beat); tapping does the same when the hits are close to the taps, since
-   taps come a little late. The beat view is exact; if the metronome is still ahead of the music, the
-   metronome timing is off on this phone: adjust **Metronome timing**. The **audio delay** (see the
+   taps come a little late. The **audio delay** (see the
    editor settings) is here too, with **Calibrate**.
    **First beat of the bar** ◀ ▶ moves the metronome's loud click and the thick grid lines by one
    beat, for songs whose bars do not start on beat 0. It changes neither the tempo nor the notes, and

@@ -149,11 +149,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** The metronome clicks (see [vibrateMetronome] for its vibration; both can be on). */
     var metronome by mutableStateOf(false)
     private val prefs = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
-    /**
-     * A fine correction of the metronome and hit sounds, in ms earlier. Clicks are already timed
-     * to come out of the speaker on the beat; this is for phones that report their delay wrongly.
-     */
-    var clickLeadMs by mutableIntStateOf(prefs.getInt(PREF_CLICK_LEAD, 0)); private set
     /** Notes play a hit sound (see [vibrateNotes] for their vibration; both can be on). */
     var hitSounds by mutableStateOf(false)
     /** The metronome vibrates on each beat, stronger on the first of a bar (see [Buzzer]). */
@@ -946,8 +941,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun tapNow(): Double = now() - tapDelayMs / 1000.0
 
-    /** How much earlier clicks are played than the beat: the [audioDelayMs] and the [clickLeadMs] correction. */
-    private val soundLeadMs: Int get() = audioDelayMs + clickLeadMs
+    /** How much earlier clicks are played than the beat: the [audioDelayMs]. */
+    private val soundLeadMs: Int get() = audioDelayMs
 
     private var cueScheduler: CueScheduler? = null
 
@@ -1236,10 +1231,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         barStartBeat = Math.floorMod(barStartBeat + beats, BEATS_PER_BAR)
     }
 
-    fun changeClickLead(ms: Int) {
-        clickLeadMs = ms.coerceIn(-150, 150)
-        prefs.edit().putInt(PREF_CLICK_LEAD, clickLeadMs).apply()
-    }
 
 
     /** Sets the BPM of the tempo playing now, typed or nudged. */
@@ -2103,7 +2094,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         /** Used until the tempo page sets the real tempo. */
         const val PLACEHOLDER_BPM = 120.0
         // A new key: the old setting compensated a delay that the click player now handles itself.
-        private const val PREF_CLICK_LEAD = "clickTrimMs"
         private const val PREF_SCRUB_SOUND = "scrubSound"
         private const val PREF_VIBRATE_METRONOME = "vibrateMetronome"
         private const val PREF_VIBRATE_NOTES = "vibrateNotes"

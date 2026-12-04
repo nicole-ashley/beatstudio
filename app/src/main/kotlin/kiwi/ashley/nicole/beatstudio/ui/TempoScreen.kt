@@ -287,21 +287,6 @@ fun TempoScreen(
                 style = MaterialTheme.typography.bodySmall,
             )
             AudioDelaySetting(vm, onCalibrate)
-            Text("Metronome timing: ${vm.clickLeadMs} ms early", style = MaterialTheme.typography.labelLarge)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { vm.changeClickLead(vm.clickLeadMs - 10) }) { Text("−10") }
-                Slider(
-                    value = vm.clickLeadMs.toFloat(),
-                    onValueChange = { vm.changeClickLead(it.roundToInt()) },
-                    valueRange = -150f..150f,
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(onClick = { vm.changeClickLead(vm.clickLeadMs + 10) }) { Text("+10") }
-            }
-            Text(
-                "Normally 0. Clicks after the line: raise. Before: lower.",
-                style = MaterialTheme.typography.bodySmall,
-            )
             TextButton(onClick = { pickInfo.launch(arrayOf("application/json", "*/*")) }) { Text("Read the BPM from an info.json") }
 
             // 3. Tempo changes
