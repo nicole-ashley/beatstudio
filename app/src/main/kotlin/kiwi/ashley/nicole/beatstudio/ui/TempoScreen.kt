@@ -59,6 +59,7 @@ import kiwi.ashley.nicole.beatstudio.core.audio.Waveform
 import kiwi.ashley.nicole.beatstudio.core.play.Cues
 import kiwi.ashley.nicole.beatstudio.core.play.SongTiming
 import kiwi.ashley.nicole.beatstudio.player.PlayerViewModel
+import kiwi.ashley.nicole.beatstudio.player.TempoSource
 import kotlinx.coroutines.delay
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -153,10 +154,20 @@ fun TempoScreen(
                     TextButton(onClick = onCalibrate) { Text("Calibrate") }
                 }
             }
-            if (vm.needsTempo) {
+            if (vm.needsTempo && vm.tempoSource != TempoSource.Typed) {
                 Text(
-                    "This chart has no tempo yet (${vm.bpmText} BPM is only a placeholder). Find it here: the tempo " +
-                        "places the beat grid on the music, so notes snap to the beat.",
+                    when (vm.tempoSource) {
+                        TempoSource.Placeholder ->
+                            "This chart has no tempo yet (${vm.bpmText} BPM is only a placeholder). Find it here: the tempo " +
+                                "places the beat grid on the music, so notes snap to the beat."
+                        TempoSource.Detected ->
+                            "${vm.bpmText} BPM was detected in the music but may not be correct. Check it with the beat view " +
+                                "and the metronome."
+                        TempoSource.Tapped ->
+                            "${vm.bpmText} BPM was set from your taps but may not be correct. Check it with the beat view " +
+                                "and the metronome."
+                        TempoSource.Typed -> ""
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = Palette.great,
                 )

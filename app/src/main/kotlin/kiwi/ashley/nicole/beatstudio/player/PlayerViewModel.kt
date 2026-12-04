@@ -91,6 +91,9 @@ import kotlinx.coroutines.sync.withLock
 /** Edit: the manual editor, and playing there only listens. Test: judged play, as in the game. Record: live recording. */
 enum class PlayMode { Edit, Test, Record }
 
+/** Where an unconfirmed tempo ([PlayerViewModel.needsTempo]) came from, for the tempo page's notice. */
+enum class TempoSource { Placeholder, Detected, Tapped, Typed }
+
 class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private val loader = SongLoader(app)
 
@@ -119,10 +122,16 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
      * the tempo page opens first, and [bpmText] is only a placeholder until it is set.
      */
     var needsTempo by mutableStateOf(false); private set
+    /** Where the first tempo came from while [needsTempo]: the placeholder until it is detected, tapped or typed (or read from info.json). */
+    var tempoSource by mutableStateOf(TempoSource.Placeholder); private set
     /** On the tempo page: tempo edits move notes with their song time instead of their beat. */
     var notesKeepTime by mutableStateOf(false)
     /** The tempo page is open: tap tempo starts the music, and it plays on past the chart's end. */
     private var onTempoPage = false
+    /** The editor's position while the tempo page is open: the tempo page has its own. */
+    private var editorSeconds: Double? = null
+    /** Where the tempo page was left, for the next time it opens (the song's start at first). */
+    private var tempoPageSeconds = 0.0
     var railMode by mutableStateOf(RailMode.StartLane)
     var error by mutableStateOf<String?>(null)
 
@@ -304,6 +313,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         song = info.settings.or(song)
         info.bpm?.let {
             setTiming(SongTiming(it, 0.0), notesKeepTime = false)
+            tempoSource = TempoSource.Typed
             bakedOffsetChecked = false
             recoverBakedOffset()
         }
@@ -554,6 +564,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             songId = chart.song.songId ?: song.songId,
         )
         needsTempo = chart.needsTempo
+        tempoSource = TempoSource.Placeholder
         // Without a tempo, a placeholder lets the player (and the tempo page) open.
         bpmText = formatBpm(chart.bpm ?: PLACEHOLDER_BPM)
         audioOffsetMs = Math.round((chart.offsetSeconds ?: 0.0) * 1000).toInt()
@@ -563,6 +574,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         resetTempoTaps()
         autoDetected = false
         detectedTempo = null
+        tempoPageSeconds = 0.0
         bakedOffsetChecked = false
         error = null
     }
@@ -1050,7 +1062,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             tapTempo.reset()
             play()
         }
-        if (tapTempo.tapCount == 0 || tapsBeforeTiming == null) tapsBeforeTiming = playfield?.timing
+        if (tapTempo.tapCount == 0 || tapsBeforeTiming == null) {
+            tapsBeforeTiming = playfield?.timing
+            tapsBeforeSource = tempoSource
+        }
         tempoEstimate = tapTempo.tap(tapNow())
         tempoTapCount = tapTempo.tapCount
         // The grid follows the taps live.
@@ -1059,10 +1074,14 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The tempo before the taps, for [undoTempoTaps]. */
     private var tapsBeforeTiming: SongTiming? = null
+    private var tapsBeforeSource = TempoSource.Placeholder
 
     /** Forgets the taps and puts the tempo back as it was before them. */
     fun undoTempoTaps() {
-        tapsBeforeTiming?.let { setTiming(it, notesKeepTime) }
+        tapsBeforeTiming?.let {
+            setTiming(it, notesKeepTime)
+            tempoSource = tapsBeforeSource
+        }
         resetTempoTaps()
         message = "Taps undone"
     }
@@ -1099,6 +1118,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             TempoEdits.setBpm(t, index, bpm)
         }
         setTiming(new, notesKeepTime)
+        tempoSource = TempoSource.Tapped
     }
 
     private fun firstChangeSeconds(t: SongTiming): Double =
@@ -1164,12 +1184,14 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                     setTiming(SongTiming(bpm, 0.0, t.changes), notesKeepTime = false)
                     bakedOffsetChecked = false
                     recoverBakedOffset()
+                    tempoSource = TempoSource.Detected
                     detectedTempo = "Found ${formatBpm(bpm)} BPM, offset $audioOffsetMs ms"
                     return@launch
                 }
                 val offset = BeatAlign.offsetNear(w, bpm, found.offsetSeconds, toSeconds = minOf(w.seconds, firstChangeSeconds(t)))
                     ?: found.offsetSeconds
                 setTiming(TempoEdits.setBpm(t, 0, bpm, offsetSeconds = Math.round(offset * 1000) / 1000.0), notesKeepTime)
+                tempoSource = TempoSource.Detected
                 detectedTempo = "Found ${formatBpm(bpm)} BPM, offset $audioOffsetMs ms" +
                     if (found.strength < 0.3) " (the beat is not very clear: check it)" else ""
             } finally {
@@ -1210,6 +1232,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val t = playfield?.timing ?: return
         if (bpm !in 10.0..1000.0 || index !in t.segments.indices) return
         setTiming(TempoEdits.setBpm(t, index, Math.round(bpm * 1000) / 1000.0), notesKeepTime)
+        if (index == 0) tempoSource = TempoSource.Typed
     }
 
     /** Adds a tempo change on the beat nearest to the current position. */
@@ -1244,6 +1267,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         selectMode(PlayMode.Edit)
         editor?.cancel()
         onTempoPage = true
+        editorSeconds = songSeconds
+        seekTo(tempoPageSeconds)
         resetTempoTaps()
     }
 
@@ -1251,6 +1276,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun leaveTempoPage(confirmed: Boolean) {
         if (isPlaying) pause()
         onTempoPage = false
+        tempoPageSeconds = songSeconds
+        editorSeconds?.let(::seekTo)
+        editorSeconds = null
         if (confirmed) needsTempo = false
         resetTempoTaps()
     }
@@ -1829,7 +1857,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The editor state now, for the project. */
     private fun editorState() = EditorState(
-        positionSeconds = Math.round(songSeconds * 1000) / 1000.0,
+        positionSeconds = Math.round((editorSeconds ?: songSeconds) * 1000) / 1000.0,
         mode = mode.name,
         snap = snap.name,
         tool = editTool.name,
