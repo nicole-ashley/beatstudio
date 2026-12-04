@@ -21,6 +21,6 @@
         </aapt:attr>
     </path>
     <!-- Lane dividers either side of the tile's lane -->
-    <path android:fillColor="#33D9CCFF" android:pathData="M33,0h1v108h-1z" />
-    <path android:fillColor="#33D9CCFF" android:pathData="M74,0h1v108h-1z" />
+    <path android:fillColor="#33D9CCFF" android:pathData="M26.47,0h1v108h-1z" />
+    <path android:fillColor="#33D9CCFF" android:pathData="M80.53,0h1v108h-1z" />
 </vector>

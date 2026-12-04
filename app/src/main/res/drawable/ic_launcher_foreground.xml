@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Launcher icon foreground: one glowing note tile on the glowing hit line,
-  inside the 66dp safe zone. The launcher picks the icon's shape.
+  Launcher icon foreground: one note tile on the glowing hit line, light as the track draws
+  a pressed note, inside the 66dp safe zone. The launcher picks the icon's shape.
 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt"
@@ -9,27 +9,11 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Hit line: soft cyan glow, then a bright core -->
     <path android:fillColor="#3366D9FF" android:pathData="M0,49h108v10h-108z" />
     <path android:fillColor="#8066D9FF" android:pathData="M0,51.5h108v5h-108z" />
     <path android:fillColor="#FFFFFFFF" android:pathData="M0,53.2h108v1.6h-108z" />
-    <!-- Tile: violet glow, white-to-lavender body, shine and tap mark -->
-    <path android:fillColor="#2EA56BFF" android:pathData="M42,37h24a12,12 0,0 1,12 12v10a12,12 0,0 1,-12 12h-24a12,12 0,0 1,-12 -12v-10a12,12 0,0 1,12 -12z" />
-    <path android:fillColor="#4DA56BFF" android:pathData="M42,40h24a9,9 0,0 1,9 9v10a9,9 0,0 1,-9 9h-24a9,9 0,0 1,-9 -9v-10a9,9 0,0 1,9 -9z" />
-    <path android:pathData="M42,43h24a6,6 0,0 1,6 6v10a6,6 0,0 1,-6 6h-24a6,6 0,0 1,-6 -6v-10a6,6 0,0 1,6 -6z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:type="linear"
-                android:startX="54"
-                android:startY="43"
-                android:endX="54"
-                android:endY="65">
-                <item android:offset="0" android:color="#FFFFFFFF" />
-                <item android:offset="0.45" android:color="#FFFFFFFF" />
-                <item android:offset="1" android:color="#FFD8CCFF" />
-            </gradient>
-        </aapt:attr>
-    </path>
-    <path android:fillColor="#8CFFFFFF" android:pathData="M42.0,45h24.0a3.5,3.5 0,0 1,3.5 3.5v0.0a3.5,3.5 0,0 1,-3.5 3.5h-24.0a3.5,3.5 0,0 1,-3.5 -3.5v-0.0a3.5,3.5 0,0 1,3.5 -3.5z" />
-    <path android:fillColor="#FF5A2BB8" android:pathData="M47,52h14a2,2 0,0 1,2 2v0a2,2 0,0 1,-2 2h-14a2,2 0,0 1,-2 -2v-0a2,2 0,0 1,2 -2z" />
+    <path android:fillColor="#59000000" android:pathData="M38.76,40.62h30.49a4.76,4.76 0,0 1,4.76 4.76v20.22a4.76,4.76 0,0 1,-4.76 4.76h-30.49a4.76,4.76 0,0 1,-4.76 -4.76v-20.22a4.76,4.76 0,0 1,4.76 -4.76z" />
+    <path android:fillColor="#FFC9CED6" android:pathData="M38.76,39.14h30.49a4.76,4.76 0,0 1,4.76 4.76v20.22a4.76,4.76 0,0 1,-4.76 4.76h-30.49a4.76,4.76 0,0 1,-4.76 -4.76v-20.22a4.76,4.76 0,0 1,4.76 -4.76z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M39.29,40.62h29.42a3.81,3.81 0,0 1,3.81 3.81v18.55a3.81,3.81 0,0 1,-3.81 3.81h-29.42a3.81,3.81 0,0 1,-3.81 -3.81v-18.55a3.81,3.81 0,0 1,3.81 -3.81z" />
+    <path android:strokeColor="#FF000000" android:strokeWidth="2.97" android:strokeLineCap="round" android:pathData="M42.00,54.00H66.00" />
 </vector>
