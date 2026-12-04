@@ -15,6 +15,7 @@ import kiwi.ashley.nicole.beatstudio.core.update.ReleaseApk
 import kiwi.ashley.nicole.beatstudio.core.update.ReleaseChannel
 import kiwi.ashley.nicole.beatstudio.core.update.Updates
 import kiwi.ashley.nicole.beatstudio.online.HttpDownloader
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -113,8 +114,10 @@ class AppUpdater private constructor(private val app: Context) {
                     if (fromStartup) notice = release
                     UpdateState.Available(release, apk)
                 }
-            } catch (e: Exception) {
-                if (fromStartup) UpdateState.Idle else UpdateState.Failed(e.message ?: "Could not check for updates")
+            } catch (e: CancellationException) {
+                throw e // a newer check replaced this one
+            } catch (_: Exception) {
+                if (fromStartup) UpdateState.Idle else UpdateState.Failed("Could not check for updates")
             }
         }
     }
@@ -141,8 +144,10 @@ class AppUpdater private constructor(private val app: Context) {
             try {
                 withContext(Dispatchers.IO) { download(available) }
                 state = UpdateState.Installing(available.release)
-            } catch (e: Exception) {
-                state = UpdateState.Failed(e.message ?: "Download failed")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                state = UpdateState.Failed("Download failed")
             }
         }
     }
@@ -198,7 +203,7 @@ class AppUpdater private constructor(private val app: Context) {
     }
 
     /** The install session's result, from [InstallReceiver]. */
-    internal fun onInstallResult(status: Int, message: String?) {
+    internal fun onInstallResult(status: Int) {
         val release = (state as? UpdateState.Installing)?.release
         state = when {
             status == PackageInstaller.STATUS_SUCCESS -> UpdateState.UpToDate
@@ -206,7 +211,7 @@ class AppUpdater private constructor(private val app: Context) {
                 // Cancelled: offer it again.
                 release.apkFor(Build.SUPPORTED_ABIS.toList())?.let { UpdateState.Available(release, it) } ?: UpdateState.Idle
             }
-            else -> UpdateState.Failed(message ?: "Install failed")
+            else -> UpdateState.Failed("Install failed")
         }
     }
 

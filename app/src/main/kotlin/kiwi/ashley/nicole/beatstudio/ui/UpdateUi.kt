@@ -14,6 +14,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kiwi.ashley.nicole.beatstudio.core.update.ReleaseChannel
 import kiwi.ashley.nicole.beatstudio.update.AppUpdater
@@ -35,52 +38,56 @@ internal fun UpdateSection(updater: AppUpdater) {
                 ) { Text(c.name) }
             }
         }
-        when (val s = updater.state) {
-            UpdateState.Idle -> TextButton(onClick = { updater.check() }) { Text("Check for updates") }
-            UpdateState.Checking -> {
-                Text("Checking", style = MaterialTheme.typography.bodyMedium)
-                LinearProgressIndicator(Modifier.fillMaxWidth())
-            }
-            UpdateState.UpToDate -> {
-                Text("Up to date", style = MaterialTheme.typography.bodyMedium)
-                TextButton(onClick = { updater.check() }) { Text("Check again") }
-            }
-            is UpdateState.Available -> {
-                Text("Version ${s.release.version} is available", style = MaterialTheme.typography.bodyMedium)
-                TextButton(onClick = { updater.install() }) { Text("Download and install") }
-            }
-            is UpdateState.Downloading -> {
-                Text("Downloading ${s.release.version}", style = MaterialTheme.typography.bodyMedium)
-                val progress = s.progress
-                if (progress != null) {
-                    LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
-                } else {
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
-                }
-            }
-            is UpdateState.Installing -> Text("Installing ${s.release.version}", style = MaterialTheme.typography.bodyMedium)
-            is UpdateState.Failed -> {
-                Text(s.message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
-                TextButton(onClick = { updater.check() }) { Text("Check again") }
-            }
+        // Every state fills the same three slots (one line of text, the progress bar, the button),
+        // so the page does not move when the state changes.
+        val s = updater.state
+        val status = when (s) {
+            UpdateState.Idle -> ""
+            UpdateState.Checking -> "Checking"
+            UpdateState.UpToDate -> "Up to date"
+            is UpdateState.Available -> "Version ${s.release.version} is available"
+            is UpdateState.Downloading -> "Downloading ${s.release.version}"
+            is UpdateState.Installing -> "Installing ${s.release.version}"
+            is UpdateState.Failed -> s.message
         }
+        Text(
+            status,
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (s is UpdateState.Failed) MaterialTheme.colorScheme.error else Color.Unspecified,
+            minLines = 1,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        val progress = (s as? UpdateState.Downloading)?.progress
+        val busy = s is UpdateState.Checking || s is UpdateState.Downloading || s is UpdateState.Installing
+        val barModifier = Modifier.fillMaxWidth().alpha(if (busy) 1f else 0f)
+        if (progress != null) {
+            LinearProgressIndicator(progress = { progress }, modifier = barModifier)
+        } else {
+            LinearProgressIndicator(barModifier)
+        }
+        val available = s is UpdateState.Available
+        TextButton(
+            onClick = { if (available) updater.install() else updater.check() },
+            enabled = !busy,
+        ) { Text(if (available) "Download and install" else "Check for updates") }
     }
 }
 
-/** The startup check found a newer version: install it (on the About page) or not now. */
+/** The startup check found a newer version: install it (progress on the About page) or not now. */
 @Composable
 internal fun UpdateNotice(updater: AppUpdater, onInstall: () -> Unit) {
     val release = updater.notice ?: return
     AlertDialog(
         onDismissRequest = { updater.dismissNotice() },
-        title = { Text("Update available") },
-        text = { Text("Version ${release.version}", style = MaterialTheme.typography.bodyMedium) },
+        title = { Text("Install version ${release.version}?") },
+        text = { Text("It downloads from GitHub, then Android asks you to confirm the install.") },
         confirmButton = {
             TextButton(onClick = {
                 updater.install()
                 onInstall()
             }) { Text("Install") }
         },
-        dismissButton = { TextButton(onClick = { updater.dismissNotice() }) { Text("Later") } },
+        dismissButton = { TextButton(onClick = { updater.dismissNotice() }) { Text("Cancel") } },
     )
 }

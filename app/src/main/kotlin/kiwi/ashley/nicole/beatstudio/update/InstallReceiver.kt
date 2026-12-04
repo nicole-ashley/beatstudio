@@ -19,6 +19,6 @@ class InstallReceiver : BroadcastReceiver() {
             confirm?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)?.let(context::startActivity)
             return
         }
-        AppUpdater.get(context).onInstallResult(status, intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE))
+        AppUpdater.get(context).onInstallResult(status)
     }
 }
