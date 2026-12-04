@@ -81,7 +81,6 @@ internal fun UpdateNotice(updater: AppUpdater, onInstall: () -> Unit) {
     AlertDialog(
         onDismissRequest = { updater.dismissNotice() },
         title = { Text("Install version ${release.version}?") },
-        text = { Text("It downloads from GitHub, then Android asks you to confirm the install.") },
         confirmButton = {
             TextButton(onClick = {
                 updater.install()
