@@ -1,0 +1,23 @@
+name: Native library updates
+
+# Dependabot does not read CMake files, so the FetchContent libraries are checked here. This job
+# only calls the GitHub API (no build), so it takes a few seconds a week.
+on:
+  schedule:
+    - cron: '0 18 * * 0'  # Monday morning in New Zealand
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - run: |
+          tools/ci/native_deps.py > "$RUNNER_TEMP/report.md"
+          cat "$RUNNER_TEMP/report.md"
+          tools/ci/native_deps_issue.sh "$RUNNER_TEMP/report.md"
