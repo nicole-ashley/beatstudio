@@ -66,14 +66,15 @@ fun AboutScreen(onBack: () -> Unit) {
     } else {
         val context = LocalContext.current
         val updater = remember { AppUpdater.get(context) }
-        AboutPage(updater.installedVersion, updates = { UpdateSection(updater) }, onBack, onOpen = { title, file -> open = title to file })
+        AboutPage(updater.installedVersion, updates = if (updater.updatable) ({ UpdateSection(updater) }) else null, onBack, onOpen = { title, file -> open = title to file })
     }
 }
 
 @Composable
 internal fun AboutPage(
     version: String,
-    updates: @Composable () -> Unit,
+    /** The updates section; null for builds that never update. */
+    updates: (@Composable () -> Unit)?,
     onBack: () -> Unit,
     onOpen: (title: String, file: String) -> Unit,
 ) {
@@ -95,8 +96,10 @@ internal fun AboutPage(
                 TextButton(onClick = { onOpen("GNU GPL v3", APP_LICENCE) }) { Text("Licence") }
                 TextButton(onClick = { uriHandler.openUri(SOURCE_URL) }) { Text("Source code") }
             }
-            Spacer(Modifier.height(8.dp))
-            updates()
+            if (updates != null) {
+                Spacer(Modifier.height(8.dp))
+                updates()
+            }
             Spacer(Modifier.height(8.dp))
             Text("Third-party licences", style = MaterialTheme.typography.titleMedium)
             for (n in notices) {

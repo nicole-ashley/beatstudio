@@ -23,12 +23,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/**
- * For testing the update flow: the newest release on the channel is offered even when it is not
- * newer than the installed version. Set to false before release.
- */
-private const val PRETEND_NEWER = true
-
 /** Where an update stands. */
 sealed interface UpdateState {
     data object Idle : UpdateState
@@ -53,6 +47,8 @@ class AppUpdater private constructor(private val app: Context) {
     private var startupChecked = false
 
     val installedVersion: String
+    /** False for builds with no channel (PR previews, development builds): they never update. */
+    val updatable: Boolean
     var channel by mutableStateOf(ReleaseChannel.Stable); private set
     var state by mutableStateOf<UpdateState>(UpdateState.Idle); private set
     /** A release found by the startup check, until the startup notice is dismissed. */
@@ -63,11 +59,11 @@ class AppUpdater private constructor(private val app: Context) {
         installedVersion = info.versionName.orEmpty()
         val versionCode = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else @Suppress("DEPRECATION") info.versionCode.toLong()
         val stored = prefs.getString(PREF_CHANNEL, null)?.let { name -> ReleaseChannel.entries.firstOrNull { it.name == name } }
+        val inferred = Updates.channelAfterInstall(stored, installedVersion)
+        updatable = inferred != null
         // First start after an install or update: the installed build may set the channel.
-        channel = if (prefs.getLong(PREF_SEEN_VERSION_CODE, -1) != versionCode) {
-            Updates.channelAfterInstall(stored, installedVersion).also {
-                prefs.edit().putString(PREF_CHANNEL, it.name).putLong(PREF_SEEN_VERSION_CODE, versionCode).apply()
-            }
+        channel = if (inferred != null && prefs.getLong(PREF_SEEN_VERSION_CODE, -1) != versionCode) {
+            inferred.also { prefs.edit().putString(PREF_CHANNEL, it.name).putLong(PREF_SEEN_VERSION_CODE, versionCode).apply() }
         } else {
             stored ?: ReleaseChannel.Stable
         }
@@ -84,7 +80,7 @@ class AppUpdater private constructor(private val app: Context) {
 
     /** Checks once per process at startup, unless a store or app manager keeps the app up to date. */
     fun checkAtStartup() {
-        if (startupChecked) return
+        if (startupChecked || !updatable) return
         startupChecked = true
         if (Updates.installedByManager(installer())) return
         check(fromStartup = true)
@@ -106,7 +102,7 @@ class AppUpdater private constructor(private val app: Context) {
             state = try {
                 val releases = withContext(Dispatchers.IO) { Updates.parseReleases(fetchReleases()) }
                 val latest = Updates.latest(releases, channel)
-                val release = if (PRETEND_NEWER) latest else Updates.newer(installedVersion, latest)
+                val release = Updates.newer(installedVersion, latest)
                 val apk = release?.apkFor(Build.SUPPORTED_ABIS.toList())
                 if (release == null || apk == null) {
                     UpdateState.UpToDate

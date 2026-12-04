@@ -18,6 +18,14 @@ class AppVersion private constructor(
     /** A beta, PR or development build. */
     val isPrerelease: Boolean get() = pre.isNotEmpty()
 
+    /** The release channel this build was published on: none for PR (preview) and development builds. */
+    val channel: ReleaseChannel?
+        get() = when {
+            pre.isEmpty() -> ReleaseChannel.Stable
+            pre[0] == "beta" -> ReleaseChannel.Beta
+            else -> null
+        }
+
     override fun compareTo(other: AppVersion): Int {
         for (i in 0 until 3) {
             val c = core[i].compareTo(other.core[i])
@@ -132,9 +140,14 @@ object Updates {
     /**
      * The channel after the app was installed or updated to [installed]: a beta always sets Beta;
      * a stable release keeps the chosen channel, and sets Stable only when none was chosen yet.
+     * Null for a build with no channel (PR and development builds), which never updates.
      */
-    fun channelAfterInstall(stored: ReleaseChannel?, installed: String): ReleaseChannel =
-        if (AppVersion.parse(installed)?.isPrerelease == true) ReleaseChannel.Beta else stored ?: ReleaseChannel.Stable
+    fun channelAfterInstall(stored: ReleaseChannel?, installed: String): ReleaseChannel? =
+        when (AppVersion.parse(installed)?.channel) {
+            ReleaseChannel.Beta -> ReleaseChannel.Beta
+            ReleaseChannel.Stable -> stored ?: ReleaseChannel.Stable
+            null -> null
+        }
 
     /**
      * Stores and app managers that keep their apps up to date. When one of them installed the app,

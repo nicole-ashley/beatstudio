@@ -76,6 +76,15 @@ class UpdatesTest {
     }
 
     @Test
+    fun `preview and development builds have no channel`() {
+        assertNull(Updates.channelAfterInstall(ReleaseChannel.Beta, "0.2.0-pr49.335"))
+        assertNull(Updates.channelAfterInstall(null, "0.1.0-dev"))
+        assertNull(Updates.channelAfterInstall(ReleaseChannel.Stable, "nonsense"))
+        assertEquals(ReleaseChannel.Beta, v("0.2.0-beta.3").channel)
+        assertEquals(ReleaseChannel.Stable, v("0.2.0").channel)
+    }
+
+    @Test
     fun `stores and app managers turn the startup check off`() {
         assertTrue(Updates.installedByManager("com.android.vending"))
         assertTrue(Updates.installedByManager("dev.imranr.obtainium"))
