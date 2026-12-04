@@ -42,7 +42,7 @@ jobs:
           java-version: 17
 
       # Dependencies and the Gradle build cache; written on main only.
-      - uses: gradle/actions/setup-gradle@ac638b010cf58a27ee6c972d7336334ccaf61c96 # v4.4.1
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
       # The project's own build state (task history, Kotlin incremental data, native build), so
       # the next build only redoes what changed. Each PR has its own entries and starts from main's.
