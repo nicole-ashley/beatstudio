@@ -26,24 +26,34 @@ import kiwi.ashley.nicole.beatstudio.update.AppUpdater
 import kiwi.ashley.nicole.beatstudio.update.UpdateState
 
 /** The About page's updates: the release channel, where the update stands, and its action. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun UpdateSection(updater: AppUpdater) {
+    UpdateSection(updater.channel, updater.state, updater::changeChannel, onCheck = { updater.check() }, onInstall = updater::install)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun UpdateSection(
+    channel: ReleaseChannel,
+    s: UpdateState,
+    onChannel: (ReleaseChannel) -> Unit,
+    onCheck: () -> Unit,
+    onInstall: () -> Unit,
+) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("Updates", style = MaterialTheme.typography.titleMedium)
         val channels = ReleaseChannel.entries
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
             channels.forEachIndexed { i, c ->
                 SegmentedButton(
-                    selected = updater.channel == c,
-                    onClick = { updater.changeChannel(c) },
+                    selected = channel == c,
+                    onClick = { onChannel(c) },
                     shape = SegmentedButtonDefaults.itemShape(i, channels.size),
                 ) { Text(c.name) }
             }
         }
         // Every state fills the same three slots (one line of text, the progress bar, the button),
         // so the page does not move when the state changes.
-        val s = updater.state
         val status = when (s) {
             UpdateState.Idle -> ""
             UpdateState.Checking -> "Checking"
@@ -69,18 +79,18 @@ internal fun UpdateSection(updater: AppUpdater) {
         } else {
             LinearProgressIndicator(barModifier)
         }
-        val available = s is UpdateState.Available
-        TextButton(
-            onClick = { if (available) updater.install() else updater.check() },
-            enabled = !busy,
-        ) { Text(if (available) "Download and install" else "Check for updates") }
-        // Below the button, so the controls above stay where they are.
+        // The release being offered, downloaded or installed.
         val release = when (s) {
             is UpdateState.Available -> s.release
             is UpdateState.Downloading -> s.release
             is UpdateState.Installing -> s.release
             else -> null
         }
+        TextButton(
+            onClick = if (release != null) onInstall else onCheck,
+            enabled = !busy,
+        ) { Text(if (release != null) "Download and install" else "Check for updates") }
+        // Below the button, so the controls above stay where they are.
         if (release != null) ReleaseNotes(release)
     }
 }
@@ -95,8 +105,20 @@ private fun ReleaseNotes(release: AppRelease) {
 @Composable
 internal fun UpdateNotice(updater: AppUpdater, onInstall: () -> Unit) {
     val release = updater.notice ?: return
+    UpdateDialog(
+        release,
+        onInstall = {
+            updater.install()
+            onInstall()
+        },
+        onLater = updater::dismissNotice,
+    )
+}
+
+@Composable
+internal fun UpdateDialog(release: AppRelease, onInstall: () -> Unit, onLater: () -> Unit) {
     AlertDialog(
-        onDismissRequest = { updater.dismissNotice() },
+        onDismissRequest = onLater,
         title = { Text("Update available") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -105,11 +127,8 @@ internal fun UpdateNotice(updater: AppUpdater, onInstall: () -> Unit) {
             }
         },
         confirmButton = {
-            TextButton(onClick = {
-                updater.install()
-                onInstall()
-            }) { Text("Install") }
+            TextButton(onClick = onInstall) { Text("Install") }
         },
-        dismissButton = { TextButton(onClick = { updater.dismissNotice() }) { Text("Later") } },
+        dismissButton = { TextButton(onClick = onLater) { Text("Later") } },
     )
 }

@@ -64,15 +64,20 @@ fun AboutScreen(onBack: () -> Unit) {
     if (shown != null) {
         LicenceText(shown.first, shown.second, onBack = { open = null })
     } else {
-        AboutPage(onBack, onOpen = { title, file -> open = title to file })
+        val context = LocalContext.current
+        val updater = remember { AppUpdater.get(context) }
+        AboutPage(updater.installedVersion, updates = { UpdateSection(updater) }, onBack, onOpen = { title, file -> open = title to file })
     }
 }
 
 @Composable
-private fun AboutPage(onBack: () -> Unit, onOpen: (title: String, file: String) -> Unit) {
+internal fun AboutPage(
+    version: String,
+    updates: @Composable () -> Unit,
+    onBack: () -> Unit,
+    onOpen: (title: String, file: String) -> Unit,
+) {
     BackHandler { onBack() }
-    val context = LocalContext.current
-    val updater = remember { AppUpdater.get(context) }
     val uriHandler = LocalUriHandler.current
     Column(Modifier.fillMaxSize().background(Palette.backdrop)) {
         PageHeader("About", onBack)
@@ -80,7 +85,7 @@ private fun AboutPage(onBack: () -> Unit, onOpen: (title: String, file: String) 
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Text("${stringResource(R.string.app_name)} ${updater.installedVersion}", style = MaterialTheme.typography.titleMedium)
+            Text("${stringResource(R.string.app_name)} $version", style = MaterialTheme.typography.titleMedium)
             Text("Copyright © 2026 Nicole Ashley", style = MaterialTheme.typography.bodyMedium)
             Text(
                 "Free software under the GNU General Public License, version 3 or later. It comes with no warranty.",
@@ -91,7 +96,7 @@ private fun AboutPage(onBack: () -> Unit, onOpen: (title: String, file: String) 
                 TextButton(onClick = { uriHandler.openUri(SOURCE_URL) }) { Text("Source code") }
             }
             Spacer(Modifier.height(8.dp))
-            UpdateSection(updater)
+            updates()
             Spacer(Modifier.height(8.dp))
             Text("Third-party licences", style = MaterialTheme.typography.titleMedium)
             for (n in notices) {
