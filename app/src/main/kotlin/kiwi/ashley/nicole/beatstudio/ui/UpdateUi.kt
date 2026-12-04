@@ -15,7 +15,6 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
@@ -29,7 +28,6 @@ import kiwi.ashley.nicole.beatstudio.update.UpdateState
 /** The About page's updates: the release channel, where the update stands, and its action. */
 @Composable
 internal fun UpdateSection(updater: AppUpdater) {
-    LaunchedEffect(updater) { updater.checkIfIdle() }
     UpdateSection(updater.channel, updater.state, updater::changeChannel, onCheck = { updater.check() }, onInstall = updater::install)
 }
 
@@ -55,8 +53,8 @@ internal fun UpdateSection(
             }
         }
         // Every state fills the same three slots (one line of text, the progress bar, the button),
-        // so the page does not move when the state changes. The page checks when it opens, so the
-        // status line is empty only for that moment.
+        // so the page does not move when the state changes. The app checks at startup, so
+        // the status line always has a state.
         val status = when (s) {
             UpdateState.Idle -> ""
             UpdateState.Checking -> "Checking"

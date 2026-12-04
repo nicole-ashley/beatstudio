@@ -78,12 +78,14 @@ class AppUpdater private constructor(private val app: Context) {
         }
     }.getOrNull()
 
-    /** Checks once per process at startup, unless a store or app manager keeps the app up to date. */
+    /**
+     * Checks once per process at startup. A newer version shows the startup dialog, unless a store
+     * or app manager keeps the app up to date; the About page shows it either way.
+     */
     fun checkAtStartup() {
         if (startupChecked || !updatable) return
         startupChecked = true
-        if (Updates.installedByManager(installer())) return
-        check(fromStartup = true)
+        check(notify = !Updates.installedByManager(installer()))
     }
 
     fun changeChannel(to: ReleaseChannel) {
@@ -95,12 +97,7 @@ class AppUpdater private constructor(private val app: Context) {
 
     fun dismissNotice() { notice = null }
 
-    /** Checks when nothing has checked yet (the startup check was skipped), so the About page always has a status. */
-    fun checkIfIdle() {
-        if (state == UpdateState.Idle) check()
-    }
-
-    fun check(fromStartup: Boolean = false) {
+    fun check(notify: Boolean = false) {
         job?.cancel()
         state = UpdateState.Checking
         job = scope.launch {
@@ -112,13 +109,13 @@ class AppUpdater private constructor(private val app: Context) {
                 if (release == null || apk == null) {
                     UpdateState.UpToDate
                 } else {
-                    if (fromStartup) notice = release
+                    if (notify) notice = release
                     UpdateState.Available(release, apk)
                 }
             } catch (e: CancellationException) {
                 throw e // a newer check replaced this one
             } catch (_: Exception) {
-                // Shown on the About page; the startup check never shows a dialog for it.
+                // Shown on the About page only.
                 UpdateState.Failed("Could not check for updates")
             }
         }
