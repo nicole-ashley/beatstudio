@@ -20,6 +20,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kiwi.ashley.nicole.beatstudio.core.update.AppRelease
 import kiwi.ashley.nicole.beatstudio.core.update.ReleaseChannel
 import kiwi.ashley.nicole.beatstudio.update.AppUpdater
 import kiwi.ashley.nicole.beatstudio.update.UpdateState
@@ -73,7 +74,21 @@ internal fun UpdateSection(updater: AppUpdater) {
             onClick = { if (available) updater.install() else updater.check() },
             enabled = !busy,
         ) { Text(if (available) "Download and install" else "Check for updates") }
+        // Below the button, so the controls above stay where they are.
+        val release = when (s) {
+            is UpdateState.Available -> s.release
+            is UpdateState.Downloading -> s.release
+            is UpdateState.Installing -> s.release
+            else -> null
+        }
+        if (release != null) ReleaseNotes(release)
     }
+}
+
+/** A release's notes, when it has any. */
+@Composable
+private fun ReleaseNotes(release: AppRelease) {
+    if (release.notes.isNotEmpty()) Text(release.notes, style = MaterialTheme.typography.bodySmall)
 }
 
 /** The startup check found a newer version: install it (progress on the About page) or not now. */
@@ -86,7 +101,7 @@ internal fun UpdateNotice(updater: AppUpdater, onInstall: () -> Unit) {
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Version ${release.version}", style = MaterialTheme.typography.bodyMedium)
-                if (release.notes.isNotEmpty()) Text(release.notes, style = MaterialTheme.typography.bodySmall)
+                ReleaseNotes(release)
             }
         },
         confirmButton = {
