@@ -50,6 +50,7 @@ import kiwi.ashley.nicole.beatstudio.core.play.Cues
 import kiwi.ashley.nicole.beatstudio.core.audio.BeatAlign
 import kiwi.ashley.nicole.beatstudio.core.audio.PlaybackClock
 import kiwi.ashley.nicole.beatstudio.core.audio.ScrubAudio
+import kiwi.ashley.nicole.beatstudio.core.audio.TempoDetection
 import kiwi.ashley.nicole.beatstudio.core.audio.Waveform
 import kiwi.ashley.nicole.beatstudio.core.compose.ChartCheck
 import kiwi.ashley.nicole.beatstudio.core.compose.ChartStats
@@ -1169,25 +1170,29 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * Finds the BPM and the beat phase in the waveform (see [BeatAlign.detectTempo]) and uses them
-     * for the first tempo: the BPM rounded like tap tempo, the offset on the music's hits.
+     * Finds the tempo map in the music: aubio hears the beats ([AubioBeats]), then
+     * [TempoDetection] makes the BPM (rounded like tap tempo), the offset on the music's hits and
+     * a tempo change wherever the tempo changes. It replaces the whole tempo map.
      */
     fun detectTempo() {
         val w = waveform ?: return
+        val audio = scrubAudio ?: return
         if (detectingTempo) return
         detectingTempo = true
         viewModelScope.launch {
             try {
-                val found = withContext(Dispatchers.Default) { BeatAlign.detectTempo(w) }
+                val found = withContext(Dispatchers.Default) {
+                    AubioBeats.beats(audio)?.let { TempoDetection.fromBeats(it, w) }
+                }
                 val t = playfield?.timing
                 if (found == null || t == null) {
                     detectedTempo = "No steady beat found: tap the tempo instead."
                     return@launch
                 }
-                val bpm = TapTempo.roundBpm(found.bpm)
+                val bpm = found.timing.bpm
                 if (loaded?.offsetBakedIn == true && audioOffsetMs == 0) {
-                    // A chart.bundle's notes are on the beats of its BPM from 0: keep them there,
-                    // then find the offset the export moved them by.
+                    // A chart.bundle's notes are on the beats of its BPM from 0 (the game has one
+                    // BPM per song): keep them there, then find the offset the export moved them by.
                     setTiming(SongTiming(bpm, 0.0, t.changes), notesKeepTime = false)
                     bakedOffsetChecked = false
                     recoverBakedOffset()
@@ -1195,12 +1200,12 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                     detectedTempo = "Found ${formatBpm(bpm)} BPM, offset $audioOffsetMs ms"
                     return@launch
                 }
-                val offset = BeatAlign.offsetNear(w, bpm, found.offsetSeconds, toSeconds = minOf(w.seconds, firstChangeSeconds(t)))
-                    ?: found.offsetSeconds
-                setTiming(TempoEdits.setBpm(t, 0, bpm, offsetSeconds = Math.round(offset * 1000) / 1000.0), notesKeepTime)
+                setTiming(found.timing, notesKeepTime)
                 tempoSource = TempoSource.Detected
+                val changes = found.timing.segments.size - 1
                 detectedTempo = "Found ${formatBpm(bpm)} BPM, offset $audioOffsetMs ms" +
-                    if (found.strength < 0.3) " (the beat is not very clear: check it)" else ""
+                    (if (changes > 0) ", $changes tempo change${if (changes > 1) "s" else ""}" else "") +
+                    if (found.strength < 0.5) " (the beat is not very clear: check it)" else ""
             } finally {
                 detectingTempo = false
             }

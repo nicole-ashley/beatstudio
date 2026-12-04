@@ -189,10 +189,13 @@ The tempo page opens after loading when the tempo is missing, and from the edito
 lines), a close-up **beat view** of 3 seconds around now with the beat grid over the waveform (bars
 brighter: the lines should sit on the loud hits), play and pause, and the **metronome**.
 
-1. **Find the tempo in the music** (with music): the app looks for the song's steady beat in the
-   waveform (autocorrelation of the attacks, then the BPM whose grid fits all of them best, to 0.005
-   BPM) and sets the BPM and the offset. It runs by itself when the page opens for a chart without
-   tempo. Tap tempo is the fallback for songs without a clear beat.
+1. **Find the tempo in the music** (with music): [aubio](https://aubio.org)'s beat tracker (GPL 3,
+   built from source by CMake) finds the beats of the whole song. The BPM between beats is smoothed
+   and split into sections of steady tempo; each section's BPM is fitted through its beats like tap
+   tempo. The first sets the BPM and the offset (on the waveform's hits), the others become tempo
+   changes, each on the beat where the two grids best fit the waveform's hits. It replaces the whole
+   tempo map, and runs by itself when the page opens for a chart without tempo. Tap tempo is the
+   fallback for songs without a clear beat.
 2. **Or tap the tempo**: press the big button on every beat (the music starts on the first tap; at least
    4 taps; skipped beats are fine). It shows the BPM with its uncertainty and how far the grid would
    drift from the music over 3 minutes: a small BPM error adds up over a song (0.15 BPM at 128 BPM is

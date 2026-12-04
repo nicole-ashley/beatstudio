@@ -178,8 +178,8 @@ fun TempoScreen(
             if (hasMusic) {
                 StepTitle("1. Find the tempo in the music")
                 Text(
-                    "The app listens to the whole song for its steady beat and sets the BPM and the offset. It works best " +
-                        "on songs with a clear, steady beat. Check the result with the beat view and the metronome.",
+                    "The app listens to the whole song for its beat and sets the BPM, the offset and any tempo changes. It " +
+                        "works best on songs with a clear beat. Check the result with the beat view and the metronome.",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Button(
