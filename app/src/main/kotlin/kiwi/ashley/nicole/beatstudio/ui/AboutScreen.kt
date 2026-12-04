@@ -48,7 +48,6 @@ private val notices = listOf(
     Notice("JSR 305 annotations", "Apache-2.0", "Apache-2.0.txt"),
     Notice("libogg", "BSD-3-Clause", "libogg.txt"),
     Notice("libvorbis", "BSD-3-Clause", "libvorbis.txt"),
-    Notice("aubio", "GPL-3.0", "GPL-3.0.txt"),
     Notice("ww2ogg", "BSD-3-Clause", "ww2ogg.txt"),
     Notice("AndroidX, Jetpack Compose, Media3", "Apache-2.0", "Apache-2.0.txt"),
     Notice("Kotlin, kotlinx.coroutines", "Apache-2.0", "Apache-2.0.txt"),

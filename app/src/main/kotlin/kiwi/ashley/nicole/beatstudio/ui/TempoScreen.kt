@@ -144,28 +144,15 @@ fun TempoScreen(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (vm.outputDevice.bluetooth && !vm.audioDelaySet) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        "Audio delay not calibrated for ${vm.outputDevice.name}.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(onClick = onCalibrate) { Text("Calibrate") }
-                }
-            }
             if (vm.needsTempo && vm.tempoSource != TempoSource.Typed) {
                 Text(
                     when (vm.tempoSource) {
                         TempoSource.Placeholder ->
-                            "This chart has no tempo yet (${vm.bpmText} BPM is only a placeholder). Find it here: the tempo " +
-                                "places the beat grid on the music, so notes snap to the beat."
+                            "No tempo yet (${vm.bpmText} BPM is a placeholder)."
                         TempoSource.Detected ->
-                            "${vm.bpmText} BPM was detected in the music but may not be correct. Check it with the beat view " +
-                                "and the metronome."
+                            "${vm.bpmText} BPM detected: may not be correct."
                         TempoSource.Tapped ->
-                            "${vm.bpmText} BPM was set from your taps but may not be correct. Check it with the beat view " +
-                                "and the metronome."
+                            "${vm.bpmText} BPM from taps: may not be correct."
                         TempoSource.Typed -> ""
                     },
                     style = MaterialTheme.typography.bodyMedium,
@@ -178,8 +165,7 @@ fun TempoScreen(
             if (hasMusic) {
                 StepTitle("1. Find the tempo in the music")
                 Text(
-                    "The app listens to the whole song for its beat and sets the BPM, the offset and any tempo changes. It " +
-                        "works best on songs with a clear beat. Check the result with the beat view and the metronome.",
+                    "Sets the BPM, offset and tempo changes. Needs a clear beat.",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Button(
@@ -200,17 +186,19 @@ fun TempoScreen(
 
             // 2. Tap tempo
             StepTitle(if (hasMusic) "2. Or tap the tempo" else "1. Tempo")
+            // Taps are heard late by the audio delay: set it before tapping.
+            if (vm.outputDevice.bluetooth && !vm.audioDelaySet) {
+                Text("Audio delay not calibrated for ${vm.outputDevice.name}.", style = MaterialTheme.typography.bodyMedium)
+            }
+            AudioDelaySetting(vm, onCalibrate)
             if (hasMusic) {
                 Text(
-                    "Press the button on every beat of the music (it starts playing on the first tap). Tap where the beat " +
-                        "is steady, for 20 taps or more." + if (timing.hasChanges) " The result goes to the tempo playing now." else "",
+                    "Tap on every beat, 20 taps or more." + if (timing.hasChanges) " Sets the tempo playing now." else "",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 // Like the result, above the button so the tapping finger does not cover it.
                 Text(
-                    "From the 4th tap, the BPM and (for the first tempo) the offset follow your taps live: watch the grid " +
-                        "lines settle on the music. Keep tapping until the drift is small (under 30 ms). A pause of more " +
-                        "than 2 seconds starts a new series; Undo taps puts the tempo back as it was before tapping.",
+                    "Keep tapping until the drift is under 30 ms. A 2 s pause starts again.",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 // The result sits above the button, so the tapping finger does not cover it.
@@ -232,8 +220,7 @@ fun TempoScreen(
                 }
             } else {
                 Text(
-                    "There is no music, so there is nothing to tap along to: type the BPM you want below. " +
-                        "The metronome plays it.",
+                    "No music: type the BPM below.",
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
@@ -241,9 +228,7 @@ fun TempoScreen(
             // 2. Check and fine-tune
             StepTitle(if (hasMusic) "3. Check and fine-tune" else "2. Check and fine-tune")
             Text(
-                "Play and watch the beat view: the lines should sit on the loud hits. If they drift away over time, " +
-                    "change the BPM a little. If they are always a bit early or late, change the offset. The beat view " +
-                    "is exact; the metronome can be off because of the phone (see Metronome timing below).",
+                "The lines should sit on the loud hits. Drifting: change the BPM. Always early or late: change the offset.",
                 style = MaterialTheme.typography.bodySmall,
             )
             BpmEditor(
@@ -256,8 +241,7 @@ fun TempoScreen(
                     Text("Put the grid on the music's hits")
                 }
                 Text(
-                    "Finds the loud hits in the waveform and moves the offset so the grid lines sit on them " +
-                        "(by less than half a beat). Set the BPM first. Tapping already does this when the hits are close to your taps.",
+                    "Moves the offset by less than half a beat. Set the BPM first.",
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
@@ -273,8 +257,7 @@ fun TempoScreen(
                 TextButton(onClick = { vm.changeAudioOffset(vm.audioOffsetMs + 10) }) { Text("+10") }
             }
             Text(
-                "The offset is where beat 0 is in the music. If the clicks come before the music's beats, raise it; " +
-                    "if they come after, lower it.",
+                "Clicks early: raise. Clicks late: lower.",
                 style = MaterialTheme.typography.bodySmall,
             )
             Text("First beat of the bar: beat ${vm.barStartBeat + 1}", style = MaterialTheme.typography.labelLarge)
@@ -289,12 +272,9 @@ fun TempoScreen(
                 TextButton(onClick = { vm.shiftBarStart(1) }) { Text("▶") }
             }
             Text(
-                "The metronome's loud click and the thick grid lines mark the first beat of each bar. If the loud " +
-                    "click is not on the song's strong beat (the \"1\" of \"1, 2, 3, 4\"), move it by one beat " +
-                    "with ◀ ▶. It changes neither the tempo nor the notes.",
+                "The loud click and thick lines. Does not change the tempo or notes.",
                 style = MaterialTheme.typography.bodySmall,
             )
-            AudioDelaySetting(vm, onCalibrate)
             Text("Metronome timing: ${vm.clickLeadMs} ms early", style = MaterialTheme.typography.labelLarge)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = { vm.changeClickLead(vm.clickLeadMs - 10) }) { Text("−10") }
@@ -307,8 +287,7 @@ fun TempoScreen(
                 TextButton(onClick = { vm.changeClickLead(vm.clickLeadMs + 10) }) { Text("+10") }
             }
             Text(
-                "Clicks are timed to come out of the speaker on the beat, so this is normally 0. If on your phone " +
-                    "they still sound after the lines pass the white line, raise it; if before, lower it. Kept for next time.",
+                "Normally 0. Clicks after the line: raise. Before: lower.",
                 style = MaterialTheme.typography.bodySmall,
             )
             TextButton(onClick = { pickInfo.launch(arrayOf("application/json", "*/*")) }) { Text("Read the BPM from an info.json") }
@@ -316,8 +295,7 @@ fun TempoScreen(
             // 3. Tempo changes
             StepTitle(if (hasMusic) "4. Tempo changes" else "3. Tempo changes")
             Text(
-                "If the song speeds up or slows down, pause on the first beat of the new tempo and add a change there. " +
-                    "Then tap or type its BPM while it plays. A change sits on a whole beat; ◀ ▶ move it by one beat.",
+                "Pause on the first beat of the new tempo, add a change, then set its BPM.",
                 style = MaterialTheme.typography.bodySmall,
             )
             for (i in timing.segments.indices) {
@@ -334,7 +312,7 @@ fun TempoScreen(
             }
             if (timing.hasChanges) {
                 Text(
-                    "Beatstar uses one BPM per song: the export keeps every note at its time in the song.",
+                    "Beatstar uses one BPM: the export keeps notes at their time.",
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
@@ -346,8 +324,7 @@ fun TempoScreen(
                     FilterChip(selected = vm.notesKeepTime, onClick = { vm.notesKeepTime = true }, label = { Text("Stay at their time") })
                 }
                 Text(
-                    "On their beats: for a chart made for this song (the notes follow the grid). At their time: for notes " +
-                        "recorded before the tempo was right (they stay where they are in the music).",
+                    "Beats: chart made for this song. Time: notes recorded before the tempo was right.",
                     style = MaterialTheme.typography.bodySmall,
                 )
             }

@@ -1170,20 +1170,17 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * Finds the tempo map in the music: aubio hears the beats ([AubioBeats]), then
-     * [TempoDetection] makes the BPM (rounded like tap tempo), the offset on the music's hits and
-     * a tempo change wherever the tempo changes. It replaces the whole tempo map.
+     * Finds the tempo in the waveform ([TempoDetection]): the BPM rounded like tap tempo, the
+     * offset on the music's hits and any tempo changes. When it finds changes, the whole tempo map
+     * is replaced; otherwise only the first tempo is set.
      */
     fun detectTempo() {
         val w = waveform ?: return
-        val audio = scrubAudio ?: return
         if (detectingTempo) return
         detectingTempo = true
         viewModelScope.launch {
             try {
-                val found = withContext(Dispatchers.Default) {
-                    AubioBeats.beats(audio)?.let { TempoDetection.fromBeats(it, w) }
-                }
+                val found = withContext(Dispatchers.Default) { TempoDetection.detect(w) }
                 val t = playfield?.timing
                 if (found == null || t == null) {
                     detectedTempo = "No steady beat found: tap the tempo instead."
@@ -1200,12 +1197,18 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                     detectedTempo = "Found ${formatBpm(bpm)} BPM, offset $audioOffsetMs ms"
                     return@launch
                 }
-                setTiming(found.timing, notesKeepTime)
+                val changes = found.timing.changes.size
+                if (changes > 0) {
+                    setTiming(found.timing, notesKeepTime)
+                } else {
+                    val offset = BeatAlign.offsetNear(w, bpm, found.timing.offsetSeconds, toSeconds = minOf(w.seconds, firstChangeSeconds(t)))
+                        ?: found.timing.offsetSeconds
+                    setTiming(TempoEdits.setBpm(t, 0, bpm, offsetSeconds = Math.round(offset * 1000) / 1000.0), notesKeepTime)
+                }
                 tempoSource = TempoSource.Detected
-                val changes = found.timing.segments.size - 1
                 detectedTempo = "Found ${formatBpm(bpm)} BPM, offset $audioOffsetMs ms" +
                     (if (changes > 0) ", $changes tempo change${if (changes > 1) "s" else ""}" else "") +
-                    if (found.strength < 0.5) " (the beat is not very clear: check it)" else ""
+                    if (found.strength < 0.3) " (the beat is not very clear: check it)" else ""
             } finally {
                 detectingTempo = false
             }
