@@ -351,9 +351,9 @@ fun PlayfieldCanvas(
         if (value == null && waveform != null) value = withContext(Dispatchers.Default) { WaveformImage.of(waveform) }
     }
 
-    // What each tap must make room for (see [TapRoom]). The notes being recorded or edited change
-    // without recomposing, so it is looked up while drawing.
-    val tapRoomCache = remember { TapRoom() }
+    // What each note's ends must make room for (see [TileRoom]). The notes being recorded or edited
+    // change without recomposing, so it is looked up while drawing.
+    val tileRoomCache = remember { TileRoom() }
     val tiles = remember { TileSprites() }
     // Marker lines and labels, and the chart note each single-note timing outline goes around:
     // worked out once per chart, not every frame.
@@ -371,7 +371,7 @@ fun PlayfieldCanvas(
         if (frame() < 0) return@Canvas // read the frame counter so every frame redraws
         val songSeconds = songTime()
         val preview = previewNotes()
-        val tapRoom = tapRoomCache.of(playfield.chart.notes, preview, editor?.previews, editor?.hidden, playfield.laneCount)
+        val tileRoom = tileRoomCache.of(playfield.chart.notes, preview, editor?.previews, editor?.hidden, playfield.laneCount)
         val laneCount = playfield.laneCount
         val laneW = size.width / laneCount
         val (hitY, unit) = trackGeometry(size.height, topInset, bottomInset, hitLine)
@@ -496,7 +496,8 @@ fun PlayfieldCanvas(
         // Notes, far ones first so near ones draw on top.
         val tileW = laneW * TILE_WIDTH
         val tileH = laneW * 0.55f
-        // Taps are tall like the game's, but shrink (down to tileH) when another note in the lane is close.
+        // Taps are tall like the game's, but shrink (down to tileH) when another note in the lane is
+        // close. Holds and rails reach as far past their head and tail.
         val tallH = laneW * 0.95f
         val visible = playfield.visibleNotes(songSeconds, behindSeconds = behind, aheadUnits = ahead)
         val hidden = editor?.hidden.orEmpty()
@@ -522,20 +523,30 @@ fun PlayfieldCanvas(
             if (bottom > top) drawRect(Palette.accent.copy(alpha = 0.12f), Offset(0f, top), Size(size.width, bottom - top))
             drawLine(Palette.accent, Offset(0f, y), Offset(size.width, y), 4f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(18f, 12f)))
         }
-        fun tapHeight(tap: Note.Tap): Float {
-            val y = yOf(tap.beat)
+        /**
+         * How far a tile reaches past a note's end at [beat] (a tap: half its height), clear of the
+         * [obstacles] around it: half a tall tap at most, [least] tile heights at least. An end shares
+         * the room with another end facing it, and keeps clear of a rail slanting through the lane.
+         */
+        fun reach(beat: Double, obstacles: List<Obstacle>, least: Float = END_REACH): Float {
+            val y = yOf(beat)
             var room = Float.MAX_VALUE
-            for (o in tapRoom[tap].orEmpty()) {
-                val near = minOf(yOf(o.start), yOf(o.end))
-                val far = maxOf(yOf(o.start), yOf(o.end))
-                val gap = if (y in near..far) 0f else minOf(abs(y - near), abs(y - far))
-                // A hold or rail also reaches a little past its ends.
-                room = minOf(room, if (o.tap) gap else 2 * (gap - tileH * 0.45f))
+            for (o in obstacles) {
+                val (edge, other) = when {
+                    beat < o.start -> o.start to o.startReach
+                    beat > o.end -> o.end to o.endReach
+                    else -> { room = 0f; break }
+                }
+                val gap = abs(y - yOf(edge))
+                room = minOf(room, if (other == null) gap else minOf(gap / 2, gap - other * tileH))
             }
-            return (room - laneW * 0.08f).coerceIn(tileH, tallH)
+            return (room - laneW * 0.04f).coerceIn(tileH * least, tallH / 2)
         }
+        fun tapHeight(tap: Note.Tap): Float = 2 * reach(tap.beat, tileRoom[tap]?.head.orEmpty())
+        fun headReach(n: Note): Float = reach(n.startBeat, tileRoom[n]?.head.orEmpty())
+        fun tailReach(n: Note): Float = reach(n.endBeat, tileRoom[n]?.tail.orEmpty(), leastTailReach(n))
         /** The height of a note's tile (a hold or rail: its head) as drawn, for outlines around it. */
-        fun drawnHeight(n: Note): Float = if (n is Note.Tap) tapHeight(n) else tileH * 0.9f
+        fun drawnHeight(n: Note): Float = if (n is Note.Tap) tapHeight(n) else 2 * headReach(n)
         /** An outline around a note's tile as drawn (a hold or rail: its head): selection, issues, timing. */
         fun outline(n: Note, colour: Color = Palette.accent) =
             drawOutline(laneX(n.lane.toDouble()), yOf(n.startBeat), tileW, drawnHeight(n), tileH, colour)
@@ -589,12 +600,14 @@ fun PlayfieldCanvas(
                 // A hold looks like a rail that stays in one lane.
                 is Note.Hold -> drawRail(
                     Note.Rail(listOf(note.start, NotePoint(note.endBeat, note.lane)), note.lane, note.swipe),
-                    ::laneX, ::yOf, tileW, tileH, if (keepPassed) Double.NEGATIVE_INFINITY else beatNow, hitY,
+                    ::laneX, ::yOf, tileW, tileH, headReach(note), tailReach(note),
+                    if (keepPassed) Double.NEGATIVE_INFINITY else beatNow, hitY,
                     heldColour, playing = session != null && acceptInput, holdHead = true,
                 )
                 // Passed notes kept (editor, record), rails are drawn whole (never clipped at the hit line).
                 is Note.Rail -> drawRail(
-                    note, ::laneX, ::yOf, tileW, tileH, if (keepPassed) Double.NEGATIVE_INFINITY else beatNow, hitY,
+                    note, ::laneX, ::yOf, tileW, tileH, headReach(note), tailReach(note),
+                    if (keepPassed) Double.NEGATIVE_INFINITY else beatNow, hitY,
                     heldColour, playing = session != null && acceptInput,
                 )
             }
@@ -947,89 +960,151 @@ private val TILE_BODY = listOf(Color(0xFF232E31), Color(0xFF151C1E))
 /** A tap tile's width, as a fraction of the lane width. Holds and rails are as wide. */
 private const val TILE_WIDTH = 0.74f
 
-/** Something a tap must keep clear of: another tap ([tap], one beat) or a stretch of a hold or rail in its lane. */
 /** The glassy lanes, alternating, fading out towards the top (they span the full height drawn). */
 private val LANE_BRUSHES = listOf(Palette.laneA, Palette.laneB).map { fill ->
     Brush.verticalGradient(0f to fill.copy(alpha = 0f), 0.35f to fill, 1f to fill)
 }
 
-private class Obstacle(val start: Double, val end: Double, val tap: Boolean)
+/**
+ * Something a tile end must keep clear of: a tap (one beat) or a stretch of a hold or rail that
+ * passes close enough to the lane to touch it, belonging to [note]. Where a side of it is a note's
+ * own end (a tap, a hold or rail's head or tail), [startReach] / [endReach] is the least that end
+ * reaches past it, in tile heights ([END_REACH] or more): the room between is shared. Null: a
+ * stretch's side where a rail just slants into or out of the lane, which does not give way.
+ */
+private class Obstacle(val start: Double, val end: Double, val startReach: Float?, val endReach: Float?, val note: Note)
 
 /**
- * What each tap must make room for, from the whole chart (not only the notes on screen, so a tap
- * keeps its height as notes scroll in and out): [tapObstacles], worked out again only when the
+ * What a note's ends must make room for: for a tap, the obstacles on both sides; for a hold or rail,
+ * those below its head ([head]) and above its tail ([tail]). See [tileEnds].
+ */
+private class EndRoom(val head: List<Obstacle>, val tail: List<Obstacle>)
+
+/** The least a tile reaches past a note's end (half a tap's normal height), in tile heights. */
+private const val END_REACH = 0.5f
+
+/** The least a hold or rail's tail reaches past its end when it carries a swipe arrow, in tile heights. */
+private const val SWIPE_TAIL_REACH = 0.8f
+
+/** The least [note]'s tail reaches past its end, in tile heights. */
+private fun leastTailReach(note: Note): Float = if (note !is Note.Tap && note.swipe != null) SWIPE_TAIL_REACH else END_REACH
+
+/**
+ * What each note's ends must make room for, from the whole chart (not only the notes on screen, so
+ * a tile keeps its height as notes scroll in and out): [tileEnds], worked out again only when the
  * notes change (while recording or dragging a note, that can be every frame).
  */
-private class TapRoom {
+private class TileRoom {
     private var chart: List<Note>? = null
     private var preview: List<Note> = emptyList()
     private var edited: List<Note>? = null
     private var hidden: Set<Note>? = null
     private var laneCount = 0
-    private var room: Map<Note.Tap, List<Obstacle>> = emptyMap()
+    private var room: Map<Note, EndRoom> = emptyMap()
 
-    fun of(chart: List<Note>, preview: List<Note>, edited: List<Note>?, hidden: Set<Note>?, laneCount: Int): Map<Note.Tap, List<Obstacle>> {
+    fun of(chart: List<Note>, preview: List<Note>, edited: List<Note>?, hidden: Set<Note>?, laneCount: Int): Map<Note, EndRoom> {
         if (chart !== this.chart || preview != this.preview || edited != this.edited || hidden != this.hidden || laneCount != this.laneCount) {
             this.chart = chart
             this.preview = preview
             this.edited = edited
             this.hidden = hidden
             this.laneCount = laneCount
-            room = tapObstacles((chart + preview + edited.orEmpty()).filter { hidden == null || it !in hidden }, laneCount)
+            room = tileEnds((chart + preview + edited.orEmpty()).filter { hidden == null || it !in hidden }, laneCount)
         }
         return room
     }
 }
 
 /**
- * For each tap, the nearest taps before and after it in its lane, and the nearest stretches of holds
- * and rails that pass close enough to its lane to touch it (rails cross other lanes on the way).
+ * For each note's ends (a tap's tile; a hold or rail's head and tail), the nearest taps and the
+ * nearest stretches of other holds and rails in that lane on the side the end reaches towards, and
+ * any stretch it sits in.
  */
-private fun tapObstacles(notes: List<Note>, laneCount: Int): Map<Note.Tap, List<Obstacle>> {
+private fun tileEnds(notes: List<Note>, laneCount: Int): Map<Note, EndRoom> {
     // Two tiles touch when their centres are less than a tile's width apart, in lanes.
     val touch = TILE_WIDTH.toDouble()
-    val spans = Array(laneCount) { ArrayList<Obstacle>() }
+    // Lanes are numbered from 1.
+    val spans = Array(laneCount + 1) { ArrayList<Obstacle>() }
+    val taps = Array(laneCount + 1) { ArrayList<Obstacle>() }
     for (n in notes) {
         val points = when (n) {
             is Note.Rail -> n.points
             is Note.Hold -> listOf(n.start, NotePoint(n.endBeat, n.lane))
-            else -> continue
+            is Note.Tap -> {
+                taps.getOrNull(n.lane)?.add(Obstacle(n.beat, n.beat, END_REACH, END_REACH, n))
+                continue
+            }
         }
-        for (i in 1 until points.size) {
+        val last = points.size - 1
+        for (i in 1..last) {
             val a = points[i - 1]; val b = points[i]
             val l0 = a.lane.toDouble(); val dl = b.lane - l0
-            for (lane in 0 until laneCount) {
+            for (lane in 1..laneCount) {
                 val (t0, t1) = if (dl == 0.0) {
                     if (abs(l0 - lane) < touch) 0.0 to 1.0 else 1.0 to 0.0
                 } else {
                     val u = (lane - touch - l0) / dl; val v = (lane + touch - l0) / dl
                     minOf(u, v).coerceAtLeast(0.0) to maxOf(u, v).coerceAtMost(1.0)
                 }
-                if (t0 < t1) spans[lane] += Obstacle(a.beat + (b.beat - a.beat) * t0, a.beat + (b.beat - a.beat) * t1, tap = false)
+                if (t0 >= t1) continue
+                // The note's own head or tail, where this stretch starts at the first point or ends at the last.
+                val startReach = if (i == 1 && t0 == 0.0) END_REACH else null
+                val endReach = if (i == last && t1 == 1.0) leastTailReach(n) else null
+                spans[lane] += Obstacle(a.beat + (b.beat - a.beat) * t0, a.beat + (b.beat - a.beat) * t1, startReach, endReach, n)
             }
         }
     }
-    val result = HashMap<Note.Tap, List<Obstacle>>()
-    for ((lane, taps) in notes.filterIsInstance<Note.Tap>().groupBy { it.lane }) {
-        val sorted = taps.sortedBy { it.beat }
-        // Sorted once per lane, so each tap finds its stretches by bisection (this runs every frame
-        // while a hold is recorded or a note dragged).
-        val laneSpans = spans.getOrNull(lane).orEmpty()
-        val byStart = laneSpans.sortedBy { it.start }
-        val byEnd = laneSpans.sortedBy { it.end }
-        val longest = laneSpans.maxOfOrNull { it.end - it.start } ?: 0.0
-        for ((i, tap) in sorted.withIndex()) {
-            val list = ArrayList<Obstacle>(4)
-            sorted.getOrNull(i - 1)?.let { list += Obstacle(it.beat, it.beat, tap = true) }
-            sorted.getOrNull(i + 1)?.let { list += Obstacle(it.beat, it.beat, tap = true) }
-            // The nearest stretch below, above, and any the tap sits in.
-            byEnd.getOrNull(firstIndex(byEnd) { it.end >= tap.beat } - 1)?.let { list += it }
-            val above = firstIndex(byStart) { it.start > tap.beat }
-            byStart.getOrNull(above)?.let { list += it }
-            for (j in firstIndex(byStart) { it.start >= tap.beat - longest } until above) {
-                if (byStart[j].end >= tap.beat) list += byStart[j]
-            }
-            result[tap] = list
+    // Sorted once per lane, so each end finds its neighbours by bisection (this runs every frame while
+    // a hold is recorded or a note dragged).
+    val byStart = spans.map { s -> s.sortedBy { it.start } }
+    val byEnd = spans.map { s -> s.sortedBy { it.end } }
+    val longest = spans.map { s -> s.maxOfOrNull { it.end - it.start } ?: 0.0 }
+    val sortedTaps = taps.map { t -> t.sortedBy { it.start } }
+
+    /** What an end of [self] at [beat] in [lane] must keep clear of, [below] it and/or [above] it. */
+    fun around(self: Note, lane: Int, beat: Double, below: Boolean, above: Boolean): List<Obstacle> {
+        if (lane !in 1..laneCount) return emptyList()
+        val list = ArrayList<Obstacle>(4)
+        val laneTaps = sortedTaps[lane]
+        val starts = byStart[lane]
+        val ends = byEnd[lane]
+        if (below) {
+            var j = firstIndex(laneTaps) { it.start > beat } - 1
+            while (j >= 0 && laneTaps[j].note === self) j--
+            laneTaps.getOrNull(j)?.let { list += it }
+            j = firstIndex(ends) { it.end >= beat } - 1
+            while (j >= 0 && ends[j].note === self) j--
+            ends.getOrNull(j)?.let { list += it }
+        }
+        if (above) {
+            var j = firstIndex(laneTaps) { it.start >= beat }
+            while (j < laneTaps.size && laneTaps[j].note === self) j++
+            laneTaps.getOrNull(j)?.let { list += it }
+            j = firstIndex(starts) { it.start > beat }
+            while (j < starts.size && starts[j].note === self) j++
+            starts.getOrNull(j)?.let { list += it }
+        }
+        // Any stretch the end sits in.
+        val after = firstIndex(starts) { it.start > beat }
+        for (j in firstIndex(starts) { it.start >= beat - longest[lane] } until after) {
+            val o = starts[j]
+            if (o.end >= beat && o.note !== self) list += o
+        }
+        return list
+    }
+
+    val result = HashMap<Note, EndRoom>()
+    for (n in notes) {
+        result[n] = when (n) {
+            is Note.Tap -> around(n, n.lane, n.beat, below = true, above = true).let { EndRoom(it, it) }
+            is Note.Hold -> EndRoom(
+                around(n, n.lane, n.startBeat, below = true, above = false),
+                around(n, n.lane, n.endBeat, below = false, above = true),
+            )
+            is Note.Rail -> EndRoom(
+                around(n, n.lane, n.startBeat, below = true, above = false),
+                around(n, n.points.last().lane, n.endBeat, below = false, above = true),
+            )
         }
     }
     return result
@@ -1149,6 +1224,9 @@ private fun DrawScope.drawRail(
     yOf: (Double) -> Float,
     tileW: Float,
     tileH: Float,
+    // How far the tile reaches below the head and above the tail (as far as a tap's would).
+    below: Float,
+    above: Float,
     beatNow: Double,
     hitY: Float,
     // While playing: the colour of the held glow, non-null while the rail is held (the glow itself is drawn first).
@@ -1177,16 +1255,15 @@ private fun DrawScope.drawRail(
             }
         },
     )
-    // The tile, bottom to top: a little below the head (towards the hit line), along the rail, and
-    // past the tail (further when a swipe arrow sits at the top). It keeps the tile's width throughout.
-    val tailRoom = if (note.swipe != null) tileH * 0.8f else tileH * 0.3f
+    // The tile, bottom to top: [below] the head (towards the hit line), along the rail, and [above]
+    // the tail. It keeps the tile's width throughout.
     val inset = maxOf(2f, tileH * 0.05f)
     val bend = tileW * 0.22f
     val glow = Palette.tileGlow
     // The tile: the rail's centre line stroked as wide as a tile, so it keeps its width along slants,
     // with round outer bends and sharp inner ones. Its ends run straight up and down past the head and
     // tail and are cut flat there, at [below] under the head and [above] over the tail.
-    val outline = distinct(listOf(Offset(head.x, head.y + tileH * 0.45f + tileW)) + centre + Offset(tail.x, tail.y - tailRoom - tileW))
+    val outline = distinct(listOf(Offset(head.x, head.y + below + tileW)) + centre + Offset(tail.x, tail.y - above - tileW))
     val outlinePath = Path().apply {
         moveTo(outline[0].x, outline[0].y)
         for (p in outline.drop(1)) lineTo(p.x, p.y)
@@ -1223,9 +1300,9 @@ private fun DrawScope.drawRail(
             }
         }
     }
-    tilePart(tileW, tileH * 0.45f, tailRoom, Color.Black.copy(alpha = 0.35f), dy = tileH * 0.05f)
-    tilePart(tileW, tileH * 0.45f, tailRoom, if (pressed) Color(0xFFC9CED6) else Color(0xFF6A7680))
-    tilePart(tileW - inset * 2, tileH * 0.45f - inset * 1.4f, tailRoom - inset, if (pressed) Color.White else Color(0xFF1B2426), radius = corner * 0.8f)
+    tilePart(tileW, below, above, Color.Black.copy(alpha = 0.35f), dy = tileH * 0.05f)
+    tilePart(tileW, below, above, if (pressed) Color(0xFFC9CED6) else Color(0xFF6A7680))
+    tilePart(tileW - inset * 2, below - inset * 1.4f, above - inset, if (pressed) Color.White else Color(0xFF1B2426), radius = corner * 0.8f)
     // The line along the rail: as thick as a tap's line. Its head (a line across for a hold, a dot
     // for a rail) is part of the same path, so the glow does not pile up where they meet.
     val thick = tileH * 0.1f
