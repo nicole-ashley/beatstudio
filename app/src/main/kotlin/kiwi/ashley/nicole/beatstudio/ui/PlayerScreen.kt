@@ -494,6 +494,12 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
                 }
             }
         }
+        if (vm.showSyncDiagnostics) Scoped {
+            vm.frame // refreshed with the track
+            Column(Modifier.align(Alignment.CenterStart).padding(8.dp).background(PANEL).padding(6.dp)) {
+                for (line in vm.syncDiagnostics()) Text(line, style = MaterialTheme.typography.labelSmall)
+            }
+        }
     }
 }
 
