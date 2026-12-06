@@ -63,15 +63,20 @@ jobs:
       # Fail if the device run found no tests, and list the counts in the job summary.
       - name: Device test summary
         run: |
-          files=$(find androidApp/build/outputs/androidTest-results -name 'TEST-*.xml')
-          total=0
-          for f in $files; do
-            n=$(grep -o '<testsuite [^>]*tests="[0-9]*"' "$f" | grep -o 'tests="[0-9]*"' | grep -o '[0-9]*')
-            echo "$(basename "$f"): $n tests" | tee -a "$GITHUB_STEP_SUMMARY"
-            total=$((total + n))
-          done
-          echo "Total: $total" | tee -a "$GITHUB_STEP_SUMMARY"
-          [ "$total" -gt 0 ]
+          python3 - <<'PY'
+          import glob, os, xml.etree.ElementTree as ET
+          total = 0
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+              for f in glob.glob("androidApp/build/outputs/androidTest-results/**/TEST-*.xml", recursive=True):
+                  for suite in ET.parse(f).getroot().iter("testsuite"):
+                      line = f"{suite.get('name')}: {suite.get('tests')} tests, {suite.get('failures')} failures, {suite.get('skipped')} skipped"
+                      print(line); summary.write(line + "\n")
+                      for case in suite.iter("testcase"):
+                          print("  " + case.get("classname", "") + " " + case.get("name", ""))
+                      total += int(suite.get("tests", "0"))
+              print(f"Total: {total}"); summary.write(f"Total: {total}\n")
+          raise SystemExit(0 if total > 0 else 1)
+          PY
 
       - name: Test reports
         if: always()
