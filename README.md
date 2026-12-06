@@ -28,12 +28,16 @@ Requirements: JDK 17 or newer, and the Android SDK for the app.
 
 ```sh
 ./gradlew :core:jvmTest :shared:jvmTest                            # tests, no Android SDK needed
+./gradlew koverXmlReport                # the same tests with coverage, in build/reports/kover/report.xml
 ./gradlew :core:compileKotlinIosArm64 :shared:compileKotlinIosArm64   # iOS compile check
 ./gradlew :androidApp:assembleDebug     # APKs in androidApp/build/outputs/apk/debug/
 ```
 
 `assembleDebug` builds one APK per ABI (`arm64-v8a`, `armeabi-v7a`, `x86_64`, `x86`) and a universal
 one. Without the Android SDK, set `BEATSTUDIO_CORE_ONLY=1` to build only `core` and `shared`.
+
+CI keeps the coverage report of each build of main as an artifact. On a pull request it comments the uncovered
+lines, instructions, branches and functions against main, and fails if the uncovered lines go up.
 
 The native Vorbis encoder (`androidApp/src/main/cpp`) downloads libogg 1.3.5 and libvorbis 1.3.7 on the first
 build, so that build needs internet.
