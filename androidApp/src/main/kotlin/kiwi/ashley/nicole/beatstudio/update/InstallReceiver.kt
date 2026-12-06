@@ -22,7 +22,7 @@ class InstallReceiver : BroadcastReceiver() {
             return
         }
         // The updater listens to the installer; make sure it exists after a process restart.
-        AppUpdater.get(context)
+        AndroidPlatform.updater(context)
         (AndroidPlatform.get(context).installer as? PackageAppInstaller)?.deliver(status)
     }
 }

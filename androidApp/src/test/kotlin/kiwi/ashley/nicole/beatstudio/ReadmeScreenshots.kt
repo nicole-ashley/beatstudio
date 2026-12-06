@@ -10,17 +10,21 @@ import androidx.compose.ui.test.performScrollToIndex
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.captureScreenRoboImage
-import kiwi.ashley.nicole.beatstudio.core.audio.WaveformBuilder
 import kiwi.ashley.nicole.beatstudio.core.export.SongColours
 import kiwi.ashley.nicole.beatstudio.core.model.Difficulty
 import kiwi.ashley.nicole.beatstudio.core.model.Note
 import kiwi.ashley.nicole.beatstudio.core.play.PlaySession
+import kiwi.ashley.nicole.beatstudio.platform.AndroidPlatform
+import kiwi.ashley.nicole.beatstudio.platform.PcmChunk
+import kiwi.ashley.nicole.beatstudio.platform.PcmEncoding
+import kiwi.ashley.nicole.beatstudio.platform.toDocRef
 import kiwi.ashley.nicole.beatstudio.player.PlayMode
 import kiwi.ashley.nicole.beatstudio.player.PlayerViewModel
 import kiwi.ashley.nicole.beatstudio.ui.AppSurface
 import kiwi.ashley.nicole.beatstudio.ui.BeatstudioTheme
 import kiwi.ashley.nicole.beatstudio.ui.ColourEditorScreen
 import kiwi.ashley.nicole.beatstudio.ui.PlayerScreen
+import kiwi.ashley.nicole.beatstudio.testing.FakeAudioDecoder
 import kiwi.ashley.nicole.beatstudio.ui.TempoScreen
 import org.junit.Rule
 import org.junit.Test
@@ -115,18 +119,14 @@ class ReadmeScreenshots {
         val music = File(app.cacheDir, "demo.wav")
         val samples = demoMusic()
         music.writeBytes(wav(samples))
-        val vm = PlayerViewModel(app)
-        vm.openChart(Uri.fromFile(chart))
+        val musicRef = Uri.fromFile(music).toDocRef()
+        // Android's decoder does not run here: the waveform is read from the same samples.
+        val decoder = FakeAudioDecoder().apply { songs[musicRef] = listOf(floatChunk(samples)) }
+        val vm = PlayerViewModel(AndroidPlatform.get(app).copy(audioDecoder = decoder))
+        vm.openChart(Uri.fromFile(chart).toDocRef())
         waitFor(vm) { vm.loaded != null }
-        vm.openAudio(Uri.fromFile(music))
-        waitFor(vm) { vm.audioUri != null }
-        // Android's decoder fails here, or now and then never finishes: wait a little for it, not more.
-        waitFor(vm, timeoutMs = 5_000, required = false) { !vm.waveformLoading }
-        // Android's decoder does not run here; the waveform is built from the same samples.
-        vm.waveform = WaveformBuilder().run {
-            addFloat(samples, samples.size, 1, RATE)
-            build()
-        }
+        vm.openAudio(musicRef)
+        waitFor(vm) { vm.audioUri != null && !vm.waveformLoading }
         vm.changeSongDifficulty(Difficulty.Hard)
         vm.startPlayer()
         check(vm.issues.isEmpty()) { "demo.chart has chart issues: " + vm.issues.joinToString { it.message } }
@@ -188,6 +188,12 @@ class ReadmeScreenshots {
     }
 
     /** A kick on every beat over a slowly swelling chord, louder from the drop (bar 8) on. */
+    /** [samples] as one decoded chunk, mono at [RATE]. */
+    private fun floatChunk(samples: FloatArray): PcmChunk {
+        val bytes = ByteBuffer.allocate(samples.size * 4).order(ByteOrder.LITTLE_ENDIAN).apply { samples.forEach(::putFloat) }.array()
+        return PcmChunk(bytes, bytes.size, PcmEncoding.Float, 1, RATE, 0.0, samples.size.toDouble() / RATE)
+    }
+
     private fun demoMusic(): FloatArray {
         val beat = 60.0 / BPM
         return FloatArray((SONG_SECONDS * RATE).toInt()) { i ->

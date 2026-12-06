@@ -1,5 +1,6 @@
 package kiwi.ashley.nicole.beatstudio.ui
 
+import kiwi.ashley.nicole.beatstudio.platform.toDocRef
 import kiwi.ashley.nicole.beatstudio.core.plainNumber
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.activity.compose.BackHandler
@@ -87,7 +88,7 @@ fun TempoScreen(
 ) {
     val playfield = vm.playfield ?: return
     val timing = playfield.timing
-    val pickInfo = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::openInfo) }
+    val pickInfo = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.openInfo(it.toDocRef()) } }
 
     BackHandler { onBack() }
     val view = LocalView.current

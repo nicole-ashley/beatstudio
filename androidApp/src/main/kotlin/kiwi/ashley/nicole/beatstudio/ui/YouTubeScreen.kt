@@ -1,5 +1,6 @@
 package kiwi.ashley.nicole.beatstudio.ui
 
+import kiwi.ashley.nicole.beatstudio.platform.toImageBitmap
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -37,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -185,8 +187,9 @@ private fun ResultRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val url = video.thumbnailUrl
-            val image by produceState(url?.let(vm::cachedThumbnail), url) {
-                if (value == null && url != null) value = vm.thumbnail(url)
+            val cached = remember(url) { url?.let(vm::cachedThumbnail)?.toImageBitmap() }
+            val image by produceState(cached, url) {
+                if (value == null && url != null) value = vm.thumbnail(url)?.toImageBitmap()
             }
             Box(Modifier.size(64.dp).clip(RoundedCornerShape(8.dp)).background(Palette.surfaceHigh), contentAlignment = Alignment.Center) {
                 image?.let {

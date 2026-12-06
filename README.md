@@ -15,7 +15,7 @@ for Beatstar mods.
 | Module | What it is |
 | --- | --- |
 | `core` | Kotlin Multiplatform common code, no Android or JVM APIs: chart model and formats (ChartProto, UnityFS bundles, Moonscraper `.chart`), Wwise audio, editing, tempo, checks, play logic, projects and export. Targets: JVM, and iOS (compile check only). |
-| `shared` | Kotlin Multiplatform code that uses the platform: the interfaces each platform implements (`platform/`: files, settings, audio decoding and output, Vorbis, HTTP, app install, video import) and the code built on them. Targets: JVM, and iOS (compile check only). |
+| `shared` | Kotlin Multiplatform code that uses the platform: the interfaces each platform implements (`platform/`: files, settings, pictures, audio decoding, playback and output, Vorbis, HTTP, app install, video import) and the code built on them: the ViewModels, projects and song loading. Targets: JVM, and iOS (compile check only). |
 | `shared-testing` | Fakes of the `shared` platform interfaces, for tests. |
 | `androidApp` | Jetpack Compose app, and the Android implementations of the `shared` interfaces (`platform/`). |
 

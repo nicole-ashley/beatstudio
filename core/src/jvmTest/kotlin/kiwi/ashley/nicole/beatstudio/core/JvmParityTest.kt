@@ -3,6 +3,7 @@ package kiwi.ashley.nicole.beatstudio.core
 import java.util.Locale
 import kotlin.random.Random
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 
 /** The common replacements for JVM formatting give exactly what the JVM gave. */
@@ -36,6 +37,15 @@ class JvmParityTest {
                 // Java takes the log and root with StrictMath: the last bit can differ.
                 assertEquals(theirs.nextGaussian(), ours.nextGaussian(), 1e-12)
             }
+        }
+    }
+
+    @Test
+    fun `sha256 matches MessageDigest`() {
+        val random = Random(7)
+        for (size in listOf(0, 1, 55, 56, 63, 64, 65, 119, 120, 1000, 100_000)) {
+            val data = ByteArray(size) { random.nextInt(256).toByte() }
+            assertContentEquals(java.security.MessageDigest.getInstance("SHA-256").digest(data), sha256(data), "size $size")
         }
     }
 

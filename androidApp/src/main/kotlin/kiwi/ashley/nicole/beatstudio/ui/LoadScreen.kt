@@ -1,5 +1,6 @@
 package kiwi.ashley.nicole.beatstudio.ui
 
+import kiwi.ashley.nicole.beatstudio.platform.toDocRef
 import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -104,15 +105,15 @@ private fun ChooseStep(
     onAbout: () -> Unit,
 ) {
     val pickChart = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) vm.openChart(uri, onAskMusic)
+        if (uri != null) vm.openChart(uri.toDocRef(), onAskMusic)
     }
     val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) vm.openSongFolder(uri, onFolderOpened)
+        if (uri != null) vm.openSongFolder(uri.toDocRef(), onFolderOpened)
     }
     // Like a song folder: wait for the music (and its tags), then the tempo page.
     val pickAudio = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
-            vm.newChartFromAudio(uri)
+            vm.newChartFromAudio(uri.toDocRef())
             onFolderOpened()
         }
     }
@@ -123,7 +124,7 @@ private fun ChooseStep(
         val start = pendingStart
         pendingStart = null
         if (uri != null) {
-            vm.chooseProjectsFolder(uri)
+            vm.chooseProjectsFolder(uri.toDocRef())
             start?.invoke()
         }
     }
@@ -134,7 +135,7 @@ private fun ChooseStep(
         }
     }
     val pickProject = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) vm.openProject(uri, direct = true, onOpened = onFolderOpened)
+        if (uri != null) vm.openProject(uri.toDocRef(), direct = true, onOpened = onFolderOpened)
     }
     LaunchedEffect(vm.projectsFolderName) { vm.refreshProjects() }
 
@@ -308,7 +309,7 @@ private fun Choice(
 
 @Composable
 private fun MusicStep(vm: PlayerViewModel, onContinue: () -> Unit, onBack: () -> Unit) {
-    val pickAudio = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.openAudio(it) } }
+    val pickAudio = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.openAudio(it.toDocRef()) } }
     BackHandler { onBack() }
 
     StepColumn {

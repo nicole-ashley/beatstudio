@@ -1,7 +1,6 @@
 package kiwi.ashley.nicole.beatstudio
 
 import android.os.Bundle
-import kiwi.ashley.nicole.beatstudio.platform.toUri
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -18,7 +17,6 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
-import android.net.Uri
 import kiwi.ashley.nicole.beatstudio.export.ExportViewModel
 import kiwi.ashley.nicole.beatstudio.online.YouTubeViewModel
 import kiwi.ashley.nicole.beatstudio.player.PlayerViewModel
@@ -37,7 +35,7 @@ import kiwi.ashley.nicole.beatstudio.ui.PlayerScreen
 import kiwi.ashley.nicole.beatstudio.ui.ProjectScreen
 import kiwi.ashley.nicole.beatstudio.ui.TempoScreen
 import kiwi.ashley.nicole.beatstudio.ui.UpdateNotice
-import kiwi.ashley.nicole.beatstudio.update.AppUpdater
+import kiwi.ashley.nicole.beatstudio.platform.AndroidPlatform
 import kiwi.ashley.nicole.beatstudio.ui.YouTubeScreen
 
 /** The app's pages, in the order of the guided flow. */
@@ -48,13 +46,14 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            val vm: PlayerViewModel = viewModel()
+            val platform = remember { AndroidPlatform.get(applicationContext) }
+            val vm: PlayerViewModel = viewModel { PlayerViewModel(platform) }
             // The app's palette follows the open project's colours.
             BeatstudioTheme(vm.songColours) {
                 AppSurface {
                     Box(Modifier.safeDrawingPadding()) {
-                        val exportVm: ExportViewModel = viewModel()
-                        val youTubeVm: YouTubeViewModel = viewModel()
+                        val exportVm: ExportViewModel = viewModel { ExportViewModel(platform) }
+                        val youTubeVm: YouTubeViewModel = viewModel { YouTubeViewModel(platform) }
                         var page by rememberSaveable { mutableStateOf(Page.Choose) }
                         // The tempo page was opened from the editor's settings (not the load flow).
                         var tempoFromSettings by rememberSaveable { mutableStateOf(false) }
@@ -101,7 +100,7 @@ class MainActivity : ComponentActivity() {
                         }
 
                         // A newer version, found by the check at startup.
-                        val updater = remember { AppUpdater.get(applicationContext) }
+                        val updater = remember { AndroidPlatform.updater(applicationContext) }
                         LaunchedEffect(Unit) { updater.checkAtStartup() }
                         UpdateNotice(updater, onInstall = { page = Page.About })
 
@@ -156,9 +155,9 @@ class MainActivity : ComponentActivity() {
                                     vm.newChartFromSong(
                                         title = video.song.title,
                                         artist = video.song.artist,
-                                        music = video.audio.toUri(),
+                                        music = video.audio,
                                         musicName = video.audioName,
-                                        cover = video.cover?.toUri(),
+                                        cover = video.cover,
                                     )
                                     // Like a song folder: wait for the music, then the tempo page.
                                     prepareFrom(Page.YouTube)

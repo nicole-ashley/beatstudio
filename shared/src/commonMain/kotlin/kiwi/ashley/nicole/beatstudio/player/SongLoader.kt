@@ -1,7 +1,5 @@
 package kiwi.ashley.nicole.beatstudio.player
 
-import android.content.Context
-import android.net.Uri
 import kiwi.ashley.nicole.beatstudio.core.export.SongColours
 import kiwi.ashley.nicole.beatstudio.core.export.SongSettings
 import kiwi.ashley.nicole.beatstudio.core.export.SongExport
@@ -20,7 +18,11 @@ import kiwi.ashley.nicole.beatstudio.core.moonscraper.RailMode
 import kiwi.ashley.nicole.beatstudio.core.play.TempoChange
 import kiwi.ashley.nicole.beatstudio.core.audio.PcmWem
 import kiwi.ashley.nicole.beatstudio.core.audio.WwiseVorbis
-import kiwi.ashley.nicole.beatstudio.storage.SafFiles
+import kiwi.ashley.nicole.beatstudio.core.hex
+import kiwi.ashley.nicole.beatstudio.core.sha256
+import kiwi.ashley.nicole.beatstudio.platform.DocRef
+import kiwi.ashley.nicole.beatstudio.platform.FileCache
+import kiwi.ashley.nicole.beatstudio.platform.Files
 
 /** A chart ready to play, with what we know about its song. */
 data class LoadedChart(
@@ -32,7 +34,7 @@ data class LoadedChart(
     val song: SongSettings = SongSettings(),
     val issues: List<ConversionIssue> = emptyList(),
     /** The song folder's audio.bundle, if any. Convert it with [SongLoader.prepareAudio]. */
-    val audioBundle: Uri? = null,
+    val audioBundle: DocRef? = null,
     /**
      * Audio offset in seconds: a `.chart` file's `Offset`, or 0 for a game song folder (its audio
      * starts on beat 0). Null when the source does not say.
@@ -52,20 +54,18 @@ data class LoadedChart(
     val needsTempo: Boolean get() = bpm == null || offsetSeconds == null
 }
 
-class SongLoader(private val context: Context) {
-    private val files = SafFiles(context)
+class SongLoader(private val files: Files, private val cache: FileCache) {
+    fun displayName(ref: DocRef): String = files.displayName(ref, fallback = "chart")
 
-    fun displayName(uri: Uri): String = files.displayName(uri, fallback = "chart")
-
-    private fun readBytes(uri: Uri): ByteArray = files.readBytes(uri)
+    private fun readBytes(ref: DocRef): ByteArray = files.readBytes(ref)
 
     /**
      * Loads a Moonscraper `.chart`, a Beatstar `chart.bundle`, or raw chart bytes.
      * The format is detected from the content, not the file name.
      */
-    fun loadChart(uri: Uri, railMode: RailMode = RailMode.StartLane): LoadedChart {
-        val name = displayName(uri)
-        val bytes = readBytes(uri)
+    fun loadChart(ref: DocRef, railMode: RailMode = RailMode.StartLane): LoadedChart {
+        val name = displayName(ref)
+        val bytes = readBytes(ref)
         return when {
             AudioFileKind.of(bytes) == AudioFileKind.UnityBundle -> LoadedChart(ChartBundle.readChart(bytes), name, bpm = null, offsetBakedIn = true)
             looksLikeMoonscraper(bytes) -> {
@@ -86,18 +86,18 @@ class SongLoader(private val context: Context) {
         }
     }
 
-    fun loadInfo(uri: Uri): SongInfo = SongInfo.parse(readBytes(uri).decodeToString())
+    fun loadInfo(ref: DocRef): SongInfo = SongInfo.parse(readBytes(ref).decodeToString())
 
     /** A mod song folder: info.json + chart.bundle (audio.bundle holds Wwise audio we cannot play yet). */
-    fun loadSongFolder(treeUri: Uri): LoadedChart {
-        val dir = files.list(treeUri)
+    fun loadSongFolder(folder: DocRef): LoadedChart {
+        val dir = files.list(folder)
         val chartFile = dir["chart.bundle"] ?: error("No chart.bundle in this folder")
-        val info = dir[SongExport.INFO_FILE]?.let { loadInfo(it.uri) }
-        val loaded = loadChart(chartFile.uri)
+        val info = dir[SongExport.INFO_FILE]?.let { loadInfo(it.ref) }
+        val loaded = loadChart(chartFile.ref)
         // A config.json that cannot be read only loses the colours, not the song.
-        val colours = dir["config.json"]?.let { f -> runCatching { SongColours.parseConfig(files.readText(f.uri)) }.getOrNull() }
-        val audioBundle = dir["audio.bundle"]?.uri
-        val folderName = files.folderName(treeUri)
+        val colours = dir["config.json"]?.let { f -> runCatching { SongColours.parseConfig(files.readText(f.ref)) }.getOrNull() }
+        val audioBundle = dir["audio.bundle"]?.ref
+        val folderName = files.folderName(folder)
         val song = (info?.settings ?: SongSettings()).copy(colours = colours).or(loaded.song)
         val bpm = info?.bpm
         val offset = info?.offset
@@ -126,42 +126,31 @@ class SongLoader(private val context: Context) {
     }
 
     /**
-     * Returns a Uri the player can play. Beatstar audio (an audio bundle, a game cache
-     * `__data` file or a raw Wwise .wem) is converted to Ogg Vorbis in the app's cache;
-     * anything else is played as it is. Slow for big files: call off the main thread.
+     * Returns a file the player can play. Beatstar audio (an audio bundle, a game cache `__data`
+     * file or a raw Wwise .wem) is converted to Ogg Vorbis in the app's cache; anything else is
+     * played as it is. Slow for big files: call off the main thread.
      */
-    fun prepareAudio(uri: Uri): Uri {
-        val kind = files.head(uri, AudioFileKind.HEAD_BYTES)?.let(AudioFileKind::of) ?: return uri
-        if (kind == AudioFileKind.Other) return uri
-        val bytes = readBytes(uri)
+    fun prepareAudio(ref: DocRef): DocRef {
+        val kind = files.head(ref, AudioFileKind.HEAD_BYTES)?.let(AudioFileKind::of) ?: return ref
+        if (kind == AudioFileKind.Other) return ref
+        val bytes = readBytes(ref)
         val fromBundle = kind == AudioFileKind.UnityBundle
         val wem = if (fromBundle) SoundBank.extractWem(bytes) else bytes
         // An ordinary WAV file is played as it is. A .wem (Wwise Vorbis, PCM with Wwise's extensible
-        // fmt chunk, ADPCM or Opus) is turned into an Ogg or a plain WAV that Android can play.
+        // fmt chunk, ADPCM or Opus) is turned into an Ogg or a plain WAV that the platform can play.
         val isPlainWav = !fromBundle && wem.size > 22 && wem[20].toInt() == 1 && wem[21].toInt() == 0
-        if (isPlainWav) return uri
+        if (isPlainWav) return ref
         val codec = WwiseBank.codecName(wem)
-        val dir = java.io.File(context.cacheDir, "audio").apply { mkdirs() }
-        val key = java.security.MessageDigest.getInstance("SHA-256").digest(wem).joinToString("") { "%02x".format(it) }.take(32)
-        dir.listFiles()?.firstOrNull { it.nameWithoutExtension == key }?.let { cached ->
-            cached.setLastModified(System.currentTimeMillis())
-            return Uri.fromFile(cached)
-        }
+        val key = sha256(wem).joinToString("") { hex(it.toInt() and 0xFF, 2) }.take(32)
+        cache.find(AUDIO_CACHE, key)?.let { return it }
         val (ext, playable) = WemAudio.toPlayable(wem)
-            ?: if (fromBundle) throw IllegalArgumentException("Unsupported .wem codec ($codec)") else return uri
-        val out = java.io.File(dir, "$key.$ext")
-        val tmp = java.io.File(dir, out.name + ".tmp")
-        tmp.writeBytes(playable)
-        if (!tmp.renameTo(out)) {
-            tmp.delete()
-            throw java.io.IOException("Could not save the converted audio")
-        }
+            ?: if (fromBundle) throw IllegalArgumentException("Unsupported .wem codec ($codec)") else return ref
         // Keep the most recently used conversions only.
-        dir.listFiles()?.sortedByDescending { it.lastModified() }?.drop(AUDIO_CACHE_FILES)?.forEach { it.delete() }
-        return Uri.fromFile(out)
+        return cache.put(AUDIO_CACHE, "$key.$ext", playable, keep = AUDIO_CACHE_FILES)
     }
 
     private companion object {
+        const val AUDIO_CACHE = "audio"
         const val AUDIO_CACHE_FILES = 12
     }
 

@@ -1,8 +1,8 @@
 package kiwi.ashley.nicole.beatstudio.ui
 
+import kiwi.ashley.nicole.beatstudio.platform.toDocRef
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyColumn
-import kiwi.ashley.nicole.beatstudio.player.coverColour
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -99,12 +99,7 @@ fun ColourEditorScreen(vm: PlayerViewModel, onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val pickConfig = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            val colours = runCatching {
-                context.contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() }?.let(SongColours::parseConfig)
-            }.getOrNull()
-            if (colours != null) vm.changeColours(colours) else vm.message = "No colours found in that file"
-        }
+        if (uri != null) vm.importColours(uri.toDocRef())
     }
     // The colour being picked: a title, its current value, whether it may be empty, and where it goes.
     var picking by remember { mutableStateOf<ColourPick?>(null) }
@@ -130,7 +125,7 @@ fun ColourEditorScreen(vm: PlayerViewModel, onBack: () -> Unit) {
                         vm.artworkUri?.let { cover ->
                             OutlinedButton(onClick = {
                                 scope.launch {
-                                    val base = withContext(Dispatchers.IO) { coverColour(context, cover) }
+                                    val base = vm.artworkColour(cover)
                                     if (base != null) vm.changeColours(SongColours.fromBase(base)) else vm.message = "Could not read the cover"
                                 }
                             }) { Text("The cover") }

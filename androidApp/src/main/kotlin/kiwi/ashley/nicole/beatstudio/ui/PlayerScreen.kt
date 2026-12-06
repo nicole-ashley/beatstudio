@@ -1,5 +1,8 @@
 package kiwi.ashley.nicole.beatstudio.ui
 
+import kiwi.ashley.nicole.beatstudio.platform.toDocRef
+import kiwi.ashley.nicole.beatstudio.platform.toUri
+import kiwi.ashley.nicole.beatstudio.platform.DocRef
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -110,7 +113,7 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
     val playfield = vm.playfield ?: return
     // Export > Chart: a Moonscraper .chart file of the chart and its tempo, for other tools.
     val saveChart = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
-        uri?.let(vm::saveChart)
+        uri?.let { vm.saveChart(it.toDocRef()) }
     }
     var showExportMenu by remember { mutableStateOf(false) }
     // Notes a .chart would not keep; while set, a warning shows before the file is picked.
@@ -1005,15 +1008,15 @@ private val RECORD_RED = Color(0xFFE53935)
 private fun ProjectSection(vm: PlayerViewModel, onOpenColours: () -> Unit) {
     val pickProjectsFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
-            vm.chooseProjectsFolder(uri)
+            vm.chooseProjectsFolder(uri.toDocRef())
             vm.ensureProject()
         }
     }
     val pickPicture = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) vm.changeCover(uri)
+        if (uri != null) vm.changeCover(uri.toDocRef())
     }
     val pickMusic = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) vm.changeMusic(uri)
+        if (uri != null) vm.changeMusic(uri.toDocRef())
     }
     if (vm.projectUri == null) {
         Text("Not saved: choose a projects folder, and the song becomes a project that saves by itself.", style = MaterialTheme.typography.bodySmall, color = Palette.miss)
@@ -1074,16 +1077,16 @@ private fun ProjectSection(vm: PlayerViewModel, onOpenColours: () -> Unit) {
 }
 
 /** The covers shown last, decoded at preview size. */
-private val coverPreviews = android.util.LruCache<android.net.Uri, ImageBitmap>(4)
+private val coverPreviews = android.util.LruCache<DocRef, ImageBitmap>(4)
 
 /** A small square preview of the cover picture, decoded in the background at about the size shown. */
 @Composable
-internal fun CoverPreview(uri: android.net.Uri, modifier: Modifier) {
+internal fun CoverPreview(uri: DocRef, modifier: Modifier) {
     val context = LocalContext.current
     // Kept for the next page that shows the same cover, so it is there at once.
     val image by produceState(coverPreviews.get(uri), uri) {
         if (value == null) {
-            value = withContext(Dispatchers.IO) { decodeSampled(context, uri, minSide = 256)?.asImageBitmap() }
+            value = withContext(Dispatchers.IO) { decodeSampled(context, uri.toUri(), minSide = 256)?.asImageBitmap() }
             value?.let { coverPreviews.put(uri, it) }
         }
     }
