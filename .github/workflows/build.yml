@@ -2,7 +2,8 @@ name: Build
 
 # One workflow for every build, so the run number (the versionCode) keeps going up.
 #   Pull request: APKs as artifacts, linked from one PR comment; own app ID and signing key per PR.
-#   Push to main: a beta pre-release (the newest 5 are kept).
+#                 Uncovered counts against main in a second PR comment; fails if uncovered lines go up.
+#   Push to main: a beta pre-release (the newest 5 are kept), and the coverage report as an artifact.
 #   Tag vX.Y.Z:   a release named after the tag, built without the warm cache.
 on:
   pull_request:
@@ -24,6 +25,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+      actions: read  # main's coverage artifact
     env:
       GH_TOKEN: ${{ github.token }}
       SAME_REPO: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
@@ -118,7 +120,7 @@ jobs:
             echo "ORG_GRADLE_PROJECT_beatstudioKeyPassword=$key_password"
           } >> "$GITHUB_ENV"
 
-      - name: Core tests, iOS compile check and APKs
+      - name: Unit tests with coverage, iOS compile check and APKs
         env:
           ORG_GRADLE_PROJECT_beatstudioVersionCode: ${{ steps.version.outputs.code }}
           ORG_GRADLE_PROJECT_beatstudioVersionName: ${{ steps.version.outputs.name }}
@@ -127,7 +129,7 @@ jobs:
           CLEAN: ${{ steps.version.outputs.kind == 'release' }}
         run: |
           build() {
-            ./gradlew :core:jvmTest :core:compileKotlinIosArm64 :core:compileTestKotlinIosArm64 :shared:jvmTest :shared:compileKotlinIosArm64 :shared:compileTestKotlinIosArm64 :shared-testing:compileKotlinIosArm64 :androidApp:assembleRelease $([[ "$CLEAN" == true ]] && echo --no-build-cache)
+            ./gradlew :koverXmlReport :core:compileKotlinIosArm64 :core:compileTestKotlinIosArm64 :shared:compileKotlinIosArm64 :shared:compileTestKotlinIosArm64 :shared-testing:compileKotlinIosArm64 :androidApp:assembleRelease $([[ "$CLEAN" == true ]] && echo --no-build-cache)
           }
           log="$RUNNER_TEMP/gradle.log"
           build 2>&1 | tee "$log" && exit 0
@@ -220,8 +222,34 @@ jobs:
           } > "$RUNNER_TEMP/comment.md"
           tools/ci/pr_comment.sh "$PR_NUMBER" "$RUNNER_TEMP/comment.md"
 
+      # :koverXmlReport ran the jvmTest tasks of :core and :shared (see build.gradle.kts).
+      - name: Coverage
+        id: coverage
+        if: steps.version.outputs.kind == 'pr'
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          main=$(tools/ci/main_coverage.sh "$RUNNER_TEMP/main-coverage")
+          status=0
+          tools/ci/coverage.py build/reports/kover/report.xml ${main:+"$RUNNER_TEMP/main-coverage/report.xml" "$main"} \
+            > "$RUNNER_TEMP/coverage.md" || status=$?
+          cat "$RUNNER_TEMP/coverage.md" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [[ "$SAME_REPO" == true ]]; then
+            tools/ci/pr_comment.sh "$PR_NUMBER" "$RUNNER_TEMP/coverage.md" coverage
+          fi
+          exit "$status"
+
+      - name: Coverage report
+        if: steps.version.outputs.kind == 'beta'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage
+          path: build/reports/kover/report.xml
+          retention-days: 90
+
+      # A coverage failure has its own comment, so the build comment keeps its APK links.
       - name: PR comment (failed)
-        if: failure() && github.event_name == 'pull_request' && env.SAME_REPO == 'true'
+        if: failure() && steps.coverage.outcome != 'failure' && github.event_name == 'pull_request' && env.SAME_REPO == 'true'
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           SHA: ${{ github.event.pull_request.head.sha }}

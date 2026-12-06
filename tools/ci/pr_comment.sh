@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Creates or updates the one build comment on a pull request.
-# Usage: pr_comment.sh <pr number> <body file>   (needs GH_TOKEN and GITHUB_REPOSITORY)
+# Creates or updates one sticky comment on a pull request, found again by its marker name.
+# Usage: pr_comment.sh <pr number> <body file> [<marker name>, default build]   (needs GH_TOKEN and GITHUB_REPOSITORY)
 set -euo pipefail
 
-pr="$1" marker="<!-- beatstudio-build -->"
+pr="$1" marker="<!-- beatstudio-${3:-build} -->"
 body="$marker"$'\n'"$(cat "$2")"
 
 id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$pr/comments" \

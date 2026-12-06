@@ -29,6 +29,7 @@ Requirements: JDK 17 or newer, and the Android SDK for the app.
 
 ```sh
 ./gradlew :core:jvmTest :shared:jvmTest                            # tests, no Android SDK needed
+./gradlew koverXmlReport                # the same tests with coverage, in build/reports/kover/report.xml
 ./gradlew :core:compileKotlinIosArm64 :shared:compileKotlinIosArm64   # iOS compile check
 ./gradlew :androidApp:assembleDebug     # APKs in androidApp/build/outputs/apk/debug/
 ```
@@ -90,6 +91,10 @@ override the version, app ID and app name.
 
 `<next>` is the minor version after the latest `vX.Y.Z` tag (`0.1.0` before the first), `<commits>` the
 commits since that tag. The versionCode is the workflow run number.
+
+The `core` and `shared` tests run with coverage (Kover). Each build of `main` keeps the report as the `coverage`
+artifact. On a pull request, a second comment lists the uncovered lines, instructions, branches and functions and
+their change against `main`, and the build fails if the uncovered lines go up.
 
 Repository secrets:
 

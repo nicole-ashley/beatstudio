@@ -3,6 +3,7 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
+    alias(libs.plugins.kover)
 }
 
 // The Wwise Vorbis codebooks (core/codebooks/*.bin) as Kotlin source, so common code needs no
