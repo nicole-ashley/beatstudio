@@ -1,6 +1,6 @@
 [versions]
 agp = "9.5.3"
-kotlin = "2.4.21"
+kotlin = "2.5.0"
 atomicfu = "0.33.0"
 kotlinxIo = "0.9.3"
 kotlinxCoroutines = "1.11.0"
@@ -11,7 +11,7 @@ lifecycle = "2.9.4"
 media3 = "1.8.0"
 documentfile = "1.1.0"
 materialIcons = "1.7.8"
-graphicsPath = "1.0.1"
+graphicsPath = "1.1.0"
 # From JitPack (as the NewPipe app uses it). GPL v3.
 newpipeExtractor = "v0.27.1"
 # NewPipe Extractor needs java.nio desugaring below API 33.
