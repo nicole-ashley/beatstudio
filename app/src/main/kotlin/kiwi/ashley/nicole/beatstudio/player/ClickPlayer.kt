@@ -4,8 +4,6 @@ import android.media.AudioAttributes
 import android.media.AudioTimestamp
 import android.media.AudioTrack
 import android.os.Process
-import kiwi.ashley.nicole.beatstudio.core.audio.ClockDrift
-import kiwi.ashley.nicole.beatstudio.core.audio.reportedOutputDelayMs
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
@@ -46,23 +44,6 @@ class ClickPlayer {
 
     /** Plays [sound] as soon as possible (a touch, a judged hit). */
     fun play(sound: Sound) = schedule(0L, sound)
-
-    /** The output delay the phone reports for this track, in ms (NaN: no timestamp yet). For the sync diagnostics. */
-    @Volatile
-    var reportedDelayMs = Double.NaN
-        private set
-
-    /** How far the output's own clock strays from the system clock, in ms (NaN: not measured yet). For the sync diagnostics. */
-    @Volatile
-    var outputDriftMs = Double.NaN
-        private set
-
-    /** Seconds over which [outputDriftMs] was measured. */
-    @Volatile
-    var outputDriftSeconds = 0.0
-        private set
-
-    private val outputDrift = ClockDrift()
 
     /** End of the output already mixed, as [System.nanoTime] of when it is heard. */
     @Volatile
@@ -108,7 +89,6 @@ class ClickPlayer {
             // When the first frame of this chunk will be heard.
             val now = System.nanoTime()
             val startNanos = if (track.getTimestamp(ts) && ts.nanoTime > 0) {
-                measure(ts, now)
                 ts.nanoTime + (written - ts.framePosition) * NANOS / sampleRate
             } else {
                 now + (written - (track.playbackHeadPosition.toLong() and 0xffffffffL)) * NANOS / sampleRate
@@ -141,15 +121,6 @@ class ClickPlayer {
             if (n < 0) break
             written += n
         }
-    }
-
-    /** Updates the sync diagnostics from a fresh timestamp [ts], taken at [now]. */
-    private fun measure(ts: AudioTimestamp, now: Long) {
-        val head = track.playbackHeadPosition.toLong() and 0xffffffffL
-        reportedDelayMs = reportedOutputDelayMs(head, ts.framePosition, ts.nanoTime, now, sampleRate)
-        outputDrift.update(ts.framePosition.toDouble() / sampleRate, ts.nanoTime)
-        outputDriftMs = outputDrift.driftMs
-        outputDriftSeconds = outputDrift.seconds
     }
 
     private fun tone(freq: Double, seconds: Double, volume: Double, noise: Double = 0.0): ShortArray {

@@ -49,7 +49,6 @@ import kiwi.ashley.nicole.beatstudio.core.moonscraper.RailMode
 import kiwi.ashley.nicole.beatstudio.core.moonscraper.SongMeta
 import kiwi.ashley.nicole.beatstudio.core.play.Cues
 import kiwi.ashley.nicole.beatstudio.core.audio.BeatAlign
-import kiwi.ashley.nicole.beatstudio.core.audio.ClockDrift
 import kiwi.ashley.nicole.beatstudio.core.audio.PlaybackClock
 import kiwi.ashley.nicole.beatstudio.core.audio.ScrubAudio
 import kiwi.ashley.nicole.beatstudio.core.audio.TempoDetection
@@ -162,10 +161,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     var vibrateNotes by mutableStateOf(prefs.getBoolean(PREF_VIBRATE_NOTES, true)); private set
     /** Moving the paused track or the scrub bar plays the music under it (see [ScrubPlayer]). */
     var scrubSound by mutableStateOf(prefs.getBoolean(PREF_SCRUB_SOUND, true)); private set
-    /** Shows what the phone reports about audio sync over the track (see [syncDiagnostics]). */
-    var showSyncDiagnostics by mutableStateOf(prefs.getBoolean(PREF_SYNC_DIAGNOSTICS, false)); private set
-    /** The music position against the system clock while it plays (see [syncDiagnostics]). */
-    private val musicDrift = ClockDrift()
     private var scrubber: ScrubPlayer? = null
     private var scrubAudio: ScrubAudio? = null
 
@@ -549,40 +544,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().putBoolean(PREF_VIBRATE_NOTES, value).apply()
     }
 
-    fun changeShowSyncDiagnostics(value: Boolean) {
-        showSyncDiagnostics = value
-        musicDrift.reset()
-        prefs.edit().putBoolean(PREF_SYNC_DIAGNOSTICS, value).apply()
-    }
-
-    /**
-     * What the phone reports about audio sync, one line each: the output delay of the click track,
-     * and how far the output's clock and the music position stray from the system clock. If these
-     * stay flat while the sound is heard drifting, the drift happens where the phone cannot see it.
-     */
-    fun syncDiagnostics(): List<String> {
-        val c = clicks
-        fun drift(ms: Double, seconds: Double) =
-            if (ms.isNaN()) "–" else "%+.1f ms in %.0f s".format(ms, seconds)
-        fun delay(ms: Double?) = if (ms == null || ms.isNaN()) "–" else "%.0f ms".format(ms)
-        return listOf(
-            "Reported output delay: ${delay(c?.reportedDelayMs)}",
-            "Output clock: ${if (c == null) "–" else drift(c.outputDriftMs, c.outputDriftSeconds)}",
-            "Music clock: ${drift(musicDrift.driftMs, musicDrift.seconds)}",
-            "Audio delay setting: $audioDelayMs ms",
-        )
-    }
-
-    /** Measures the music clock for [syncDiagnostics] while it plays; a pause starts again. */
-    private fun measureMusicDrift() {
-        val p = player
-        if (!showSyncDiagnostics || !isPlaying || p == null) {
-            musicDrift.reset()
-            return
-        }
-        musicDrift.update(p.currentPosition / 1000.0 / rate, System.nanoTime())
-    }
-
     fun changeScrubSound(value: Boolean) {
         scrubSound = value
         if (!value) scrubber?.stop()
@@ -906,7 +867,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         rate = newRate
         clock.rate = newRate
         player?.playbackParameters = PlaybackParameters(newRate.toFloat())
-        musicDrift.reset()
     }
 
     fun changeScrollScale(value: Double) {
@@ -965,7 +925,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
         if (isPlaying) playCues(lastFrameSeconds, t)
         scheduleCues(t)
-        measureMusicDrift()
         lastFrameSeconds = t
         val pf = playfield
         pf?.approachSecondsPerUnit = viewScale
@@ -1015,7 +974,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             barStart = barStartBeat,
             soundLeadMs = soundLeadMs,
         )
-        // The player's own position is exact to the millisecond; the smoothed clock can lag it a little.
         // The song clock, not the player's position: over Bluetooth that wanders (see PlaybackClock).
         val exact = { clock.now() }
         scheduler.update(cueFinder, isPlaying, now, exact, rate, options)
@@ -2149,7 +2107,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         private const val PREF_SCRUB_SOUND = "scrubSound"
         private const val PREF_VIBRATE_METRONOME = "vibrateMetronome"
         private const val PREF_VIBRATE_NOTES = "vibrateNotes"
-        private const val PREF_SYNC_DIAGNOSTICS = "syncDiagnostics"
         /** Followed by the output device's key (see [AudioOutput.Device.key]). */
         private const val PREF_AUDIO_DELAY = "audioDelayMs:"
         val AUDIO_DELAY_RANGE = -100..500

@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -60,11 +59,6 @@ internal fun AudioDelaySetting(vm: PlayerViewModel, onCalibrate: () -> Unit) {
     Text("Audio delay (${vm.outputDevice.name}): ${vm.audioDelayMs} ms", style = MaterialTheme.typography.labelLarge)
     DelaySlider(vm.audioDelayMs, PlayerViewModel.AUDIO_DELAY_RANGE, vm::changeAudioDelay)
     OutlinedButton(onClick = onCalibrate, modifier = Modifier.fillMaxWidth()) { Text("Calibrate") }
-    FilterChip(
-        selected = vm.showSyncDiagnostics,
-        onClick = { vm.changeShowSyncDiagnostics(!vm.showSyncDiagnostics) },
-        label = { Text("Sync diagnostics") },
-    )
 }
 
 /**
