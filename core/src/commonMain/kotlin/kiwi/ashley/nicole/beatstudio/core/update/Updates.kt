@@ -150,6 +150,43 @@ object Updates {
         }
 
     /**
+     * The channel when the app starts with version [installed] (version code [versionCode]).
+     * [stored] is the channel saved before and [seenVersionCode] the version code it was saved
+     * with (-1 for none). The first start after an install or update may set the channel (see
+     * [channelAfterInstall]); later starts keep the stored one.
+     */
+    fun startupChannel(stored: ReleaseChannel?, seenVersionCode: Long, installed: String, versionCode: Long): StartupChannel {
+        val inferred = channelAfterInstall(stored, installed)
+        return if (inferred != null && seenVersionCode != versionCode) {
+            StartupChannel(inferred, updatable = true, save = true)
+        } else {
+            StartupChannel(stored ?: ReleaseChannel.Stable, updatable = inferred != null, save = false)
+        }
+    }
+
+    /**
+     * The result of an update check: [releasesJson] is the answer from [RELEASES_URL], [abis] the
+     * device's ABIs, most preferred first. Available when [channel] has a release newer than
+     * [installed] with an APK for this device.
+     */
+    fun check(releasesJson: String, channel: ReleaseChannel, installed: String, abis: List<String>): UpdateState {
+        val release = newer(installed, latest(parseReleases(releasesJson), channel))
+        val apk = release?.apkFor(abis) ?: return UpdateState.UpToDate
+        return UpdateState.Available(release, apk)
+    }
+
+    /** The state after the install of the update in [state] ended with [result]: a cancelled install is offered again. */
+    fun afterInstall(state: UpdateState, result: InstallResult, abis: List<String>): UpdateState {
+        val release = (state as? UpdateState.Installing)?.release
+        return when {
+            result == InstallResult.Success -> UpdateState.UpToDate
+            result == InstallResult.Cancelled && release != null ->
+                release.apkFor(abis)?.let { UpdateState.Available(release, it) } ?: UpdateState.Idle
+            else -> UpdateState.Failed("Install failed")
+        }
+    }
+
+    /**
      * Stores and app managers that keep their apps up to date. When one of them installed the app,
      * it does not check for updates by itself.
      */

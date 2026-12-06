@@ -11,8 +11,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.io.IOException
 import kiwi.ashley.nicole.beatstudio.core.update.AppRelease
-import kiwi.ashley.nicole.beatstudio.core.update.ReleaseApk
+import kiwi.ashley.nicole.beatstudio.core.update.InstallResult
 import kiwi.ashley.nicole.beatstudio.core.update.ReleaseChannel
+import kiwi.ashley.nicole.beatstudio.core.update.UpdateState
 import kiwi.ashley.nicole.beatstudio.core.update.Updates
 import kiwi.ashley.nicole.beatstudio.online.HttpDownloader
 import kotlinx.coroutines.CancellationException
@@ -22,18 +23,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-/** Where an update stands. */
-sealed interface UpdateState {
-    data object Idle : UpdateState
-    data object Checking : UpdateState
-    data object UpToDate : UpdateState
-    data class Available(val release: AppRelease, val apk: ReleaseApk) : UpdateState
-    /** [progress] is 0..1, or null when the size is unknown. */
-    data class Downloading(val release: AppRelease, val progress: Float?) : UpdateState
-    data class Installing(val release: AppRelease) : UpdateState
-    data class Failed(val message: String) : UpdateState
-}
 
 /**
  * Checks GitHub Releases for a newer version on the chosen channel, then downloads the APK for
@@ -59,14 +48,10 @@ class AppUpdater private constructor(private val app: Context) {
         installedVersion = info.versionName.orEmpty()
         val versionCode = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else @Suppress("DEPRECATION") info.versionCode.toLong()
         val stored = prefs.getString(PREF_CHANNEL, null)?.let { name -> ReleaseChannel.entries.firstOrNull { it.name == name } }
-        val inferred = Updates.channelAfterInstall(stored, installedVersion)
-        updatable = inferred != null
-        // First start after an install or update: the installed build may set the channel.
-        channel = if (inferred != null && prefs.getLong(PREF_SEEN_VERSION_CODE, -1) != versionCode) {
-            inferred.also { prefs.edit().putString(PREF_CHANNEL, it.name).putLong(PREF_SEEN_VERSION_CODE, versionCode).apply() }
-        } else {
-            stored ?: ReleaseChannel.Stable
-        }
+        val startup = Updates.startupChannel(stored, prefs.getLong(PREF_SEEN_VERSION_CODE, -1), installedVersion, versionCode)
+        updatable = startup.updatable
+        channel = startup.channel
+        if (startup.save) prefs.edit().putString(PREF_CHANNEL, channel.name).putLong(PREF_SEEN_VERSION_CODE, versionCode).apply()
     }
 
     /** The package that installed the app, or null (adb, unknown). */
@@ -102,15 +87,11 @@ class AppUpdater private constructor(private val app: Context) {
         state = UpdateState.Checking
         job = scope.launch {
             state = try {
-                val releases = withContext(Dispatchers.IO) { Updates.parseReleases(fetchReleases()) }
-                val latest = Updates.latest(releases, channel)
-                val release = Updates.newer(installedVersion, latest)
-                val apk = release?.apkFor(Build.SUPPORTED_ABIS.toList())
-                if (release == null || apk == null) {
-                    UpdateState.UpToDate
-                } else {
-                    if (notify) notice = release
-                    UpdateState.Available(release, apk)
+                val channel = channel
+                withContext(Dispatchers.IO) {
+                    Updates.check(fetchReleases(), channel, installedVersion, Build.SUPPORTED_ABIS.toList())
+                }.also {
+                    if (notify && it is UpdateState.Available) notice = it.release
                 }
             } catch (e: CancellationException) {
                 throw e // a newer check replaced this one
@@ -203,15 +184,12 @@ class AppUpdater private constructor(private val app: Context) {
 
     /** The install session's result, from [InstallReceiver]. */
     internal fun onInstallResult(status: Int) {
-        val release = (state as? UpdateState.Installing)?.release
-        state = when {
-            status == PackageInstaller.STATUS_SUCCESS -> UpdateState.UpToDate
-            status == PackageInstaller.STATUS_FAILURE_ABORTED && release != null -> {
-                // Cancelled: offer it again.
-                release.apkFor(Build.SUPPORTED_ABIS.toList())?.let { UpdateState.Available(release, it) } ?: UpdateState.Idle
-            }
-            else -> UpdateState.Failed("Install failed")
+        val result = when (status) {
+            PackageInstaller.STATUS_SUCCESS -> InstallResult.Success
+            PackageInstaller.STATUS_FAILURE_ABORTED -> InstallResult.Cancelled
+            else -> InstallResult.Failed
         }
+        state = Updates.afterInstall(state, result, Build.SUPPORTED_ABIS.toList())
     }
 
     companion object {
