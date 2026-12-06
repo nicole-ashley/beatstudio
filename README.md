@@ -5,9 +5,14 @@ for the Beatstar replacement and Beatclone mods.
 
 <p>
   <img src="docs/screenshots/editor.png" width="250" alt="Editor">
-  <img src="docs/screenshots/tempo.png" width="250" alt="Tempo page">
   <img src="docs/screenshots/test.png" width="250" alt="Test mode">
+  <img src="docs/screenshots/colours.png" width="250" alt="Song colours">
 </p>
+
+<details>
+<summary>More screenshots</summary>
+<p><img src="docs/screenshots/tempo.png" width="250" alt="Tempo page"></p>
+</details>
 
 ## Modules
 

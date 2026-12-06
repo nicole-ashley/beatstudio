@@ -4,12 +4,15 @@ import android.app.Application
 import android.net.Uri
 import android.os.Looper
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.onRoot
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.captureRoboImage
 import kiwi.ashley.nicole.beatstudio.core.audio.WaveformBuilder
+import kiwi.ashley.nicole.beatstudio.core.export.SongColours
 import kiwi.ashley.nicole.beatstudio.core.model.Difficulty
 import kiwi.ashley.nicole.beatstudio.core.model.Note
 import kiwi.ashley.nicole.beatstudio.core.play.PlaySession
@@ -17,6 +20,7 @@ import kiwi.ashley.nicole.beatstudio.player.PlayMode
 import kiwi.ashley.nicole.beatstudio.player.PlayerViewModel
 import kiwi.ashley.nicole.beatstudio.ui.AppSurface
 import kiwi.ashley.nicole.beatstudio.ui.BeatstudioTheme
+import kiwi.ashley.nicole.beatstudio.ui.ColourEditorScreen
 import kiwi.ashley.nicole.beatstudio.ui.PlayerScreen
 import kiwi.ashley.nicole.beatstudio.ui.TempoScreen
 import org.junit.Rule
@@ -63,6 +67,14 @@ class ReadmeScreenshots {
     }) { vm -> EditorScreen(vm) }
 
     @Test
+    fun colours() = shoot("colours", setUp = { vm ->
+        vm.changeColours(SongColours.fromBase(0x26A69A))
+    }, after = {
+        // Past the menu card, so no cover art shows.
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(2)
+    }) { vm -> ColourEditorScreen(vm, onBack = {}) }
+
+    @Test
     fun tempo() = shoot("tempo", setUp = { vm ->
         vm.enterTempoPage()
         vm.seekTo(SHOT_SECONDS)
@@ -72,13 +84,20 @@ class ReadmeScreenshots {
     private fun EditorScreen(vm: PlayerViewModel) =
         PlayerScreen(vm, onBack = {}, onExport = {}, onOpenProject = {}, onOpenSettings = {})
 
-    /** Sets up the demo song with [setUp], then draws [page] into docs/screenshots/[name].png. */
-    private fun shoot(name: String, setUp: (PlayerViewModel) -> Unit, page: @Composable (PlayerViewModel) -> Unit) {
+    /** Sets up the demo song with [setUp], draws [page], runs [after] on it, and saves it to docs/screenshots/[name].png. */
+    private fun shoot(
+        name: String,
+        setUp: (PlayerViewModel) -> Unit,
+        after: () -> Unit = {},
+        page: @Composable (PlayerViewModel) -> Unit,
+    ) {
         val vm = demoSong()
         setUp(vm)
         // The editor draws every frame, so the clock is moved by hand.
         compose.mainClock.autoAdvance = false
         compose.setContent { BeatstudioTheme(vm.songColours) { AppSurface { page(vm) } } }
+        compose.mainClock.advanceTimeBy(1_000)
+        after()
         compose.mainClock.advanceTimeBy(1_000)
         compose.onRoot().captureRoboImage("../docs/screenshots/$name.png")
     }
