@@ -7,8 +7,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.performScrollToIndex
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.captureScreenRoboImage
@@ -65,14 +63,6 @@ class ReadmeScreenshots {
         vm.selectMode(PlayMode.Test)
         vm.seekTo(TEST_SECONDS)
         vm.session?.let { playUntil(it, TEST_SECONDS) }
-    }) { vm -> EditorScreen(vm) }
-
-    @Test
-    fun stats() = shoot("stats", setUp = { vm ->
-        vm.selectMode(PlayMode.Edit)
-        vm.seekTo(SHOT_SECONDS)
-    }, after = {
-        compose.onNodeWithText("notes · stats", substring = true).performClick()
     }) { vm -> EditorScreen(vm) }
 
     @Test
