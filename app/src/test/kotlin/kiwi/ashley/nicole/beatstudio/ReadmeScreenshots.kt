@@ -118,7 +118,9 @@ class ReadmeScreenshots {
         vm.openChart(Uri.fromFile(chart))
         waitFor(vm) { vm.loaded != null }
         vm.openAudio(Uri.fromFile(music))
-        waitFor(vm) { vm.audioUri != null && !vm.waveformLoading }
+        waitFor(vm) { vm.audioUri != null }
+        // Android's decoder fails here, or now and then never finishes: wait a little for it, not more.
+        waitFor(vm, timeoutMs = 5_000, required = false) { !vm.waveformLoading }
         // Android's decoder does not run here; the waveform is built from the same samples.
         vm.waveform = WaveformBuilder().run {
             addFloat(samples, samples.size, 1, RATE)
@@ -130,10 +132,13 @@ class ReadmeScreenshots {
         return vm
     }
 
-    private fun waitFor(vm: PlayerViewModel, done: () -> Boolean) {
-        val deadline = System.currentTimeMillis() + 60_000
+    private fun waitFor(vm: PlayerViewModel, timeoutMs: Long = 60_000, required: Boolean = true, done: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + timeoutMs
         while (!done()) {
-            check(System.currentTimeMillis() < deadline) { "Timed out: ${vm.error}" }
+            if (System.currentTimeMillis() >= deadline) {
+                check(!required) { "Timed out: ${vm.error}" }
+                return
+            }
             shadowOf(Looper.getMainLooper()).idle()
             Thread.sleep(10)
         }

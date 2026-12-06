@@ -620,13 +620,13 @@ fun PlayfieldCanvas(
                 is Note.Hold -> drawRail(
                     Note.Rail(listOf(note.start, NotePoint(note.endBeat, note.lane)), note.lane, note.swipe),
                     ::laneX, ::yOf, tileW, tileH, headReach(note), tailReach(note),
-                    if (keepPassed) Double.NEGATIVE_INFINITY else beatNow, hitY,
+                    if (keepPassed) Double.NEGATIVE_INFINITY else beatNow,
                     heldColour, playing = session != null && acceptInput, holdHead = true,
                 )
                 // Rails are drawn whole (never clipped at the hit line).
                 is Note.Rail -> drawRail(
                     note, ::laneX, ::yOf, tileW, tileH, headReach(note), tailReach(note),
-                    if (keepPassed) Double.NEGATIVE_INFINITY else beatNow, hitY,
+                    if (keepPassed) Double.NEGATIVE_INFINITY else beatNow,
                     heldColour, playing = session != null && acceptInput,
                 )
             }
@@ -1247,7 +1247,6 @@ private fun DrawScope.drawRail(
     below: Float,
     above: Float,
     beatNow: Double,
-    hitY: Float,
     // While playing: the colour of the held glow, non-null while the rail is held (the glow itself is drawn first).
     heldColour: Color? = null,
     // A hold (a rail that stays in its lane) starts with a line across instead of a dot.
@@ -1255,14 +1254,13 @@ private fun DrawScope.drawRail(
     // True while playing (a rail only turns white when it is held); false: it turns white at the hit line.
     playing: Boolean = false,
 ) {
-    // The rail is always drawn whole and keeps scrolling past the hit line; once it reaches the
-    // line, its dot (or a hold's line across) moves along the line with it.
+    // The rail is always drawn whole, its dot (or a hold's line across) at its start, and keeps
+    // scrolling past the hit line.
     val started = beatNow > note.startBeat
     // As in the game: a long dark tile with a light bevelled edge along the rail, a white line
     // glowing in the note colour down its middle and a glowing dot at the head. Once pressed it
     // turns white, with a black line and dot.
     val start = Offset(laneX(note.lane.toDouble()), yOf(note.startBeat))
-    val head = if (started) Offset(laneX(note.laneAt(beatNow)), hitY) else start
     val tail = Offset(laneX(note.points.last().lane.toDouble()), yOf(note.endBeat))
     val pressed = if (playing) heldColour != null else started
     // The rail's centre line: straight between its points, as in the game, with small rounded bends.
@@ -1333,17 +1331,17 @@ private fun DrawScope.drawRail(
         val glowPath = Path().apply {
             addPath(centrePath)
             if (holdHead) {
-                moveTo(head.x - tileW * 0.3f, head.y); lineTo(head.x + tileW * 0.3f, head.y)
+                moveTo(start.x - tileW * 0.3f, start.y); lineTo(start.x + tileW * 0.3f, start.y)
             } else {
                 val r = maxOf(dot - thick / 2, 0.5f)
-                addOval(androidx.compose.ui.geometry.Rect(head, r))
+                addOval(androidx.compose.ui.geometry.Rect(start, r))
             }
         }
         drawGlow(glowPath, thick, tileH, glow)
     }
     drawPath(centrePath, ink, style = Stroke(thick, cap = StrokeCap.Round, join = StrokeJoin.Round))
-    if (holdHead) drawLine(ink, Offset(head.x - tileW * 0.3f, head.y), Offset(head.x + tileW * 0.3f, head.y), thick, StrokeCap.Round)
-    else drawCircle(ink, dot, head)
+    if (holdHead) drawLine(ink, Offset(start.x - tileW * 0.3f, start.y), Offset(start.x + tileW * 0.3f, start.y), thick, StrokeCap.Round)
+    else drawCircle(ink, dot, start)
     note.swipe?.let {
         drawArrow(Offset(tail.x, tail.y - tileH * 0.4f), tileH * 0.34f, it, ink, glow = if (pressed) null else glow)
     }
