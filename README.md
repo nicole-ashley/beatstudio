@@ -101,7 +101,7 @@ A mod song folder in `beatstar/songs`, read by both mods:
 | --- | --- |
 | `info.json` | Song details, BPM, stage count, max score, type (`Regular` or `Promode`) |
 | `chart.bundle` | The chart (Unity 2019.4, uncompressed), byte for byte like the community converter's |
-| `audio.bundle` | A Wwise bank with one `.wem`: Beatstar audio (a `.wem` or audio bundle) is copied as it is; other music is encoded as Wwise Vorbis (48 kHz PCM if the native encoder is missing) |
+| `audio.bundle` | A Wwise bank with one Wwise Vorbis `.wem` |
 | `config.json` | Song colours (`SongTemplate` format) |
 | `artwork.bundle` | The cover, 512 x 512 ETC1 |
 
