@@ -44,9 +44,16 @@ jobs:
       # Dependencies and the Gradle build cache; written on main only.
       - uses: gradle/actions/setup-gradle@ac638b010cf58a27ee6c972d7336334ccaf61c96 # v4.4.1
 
+      # The Kotlin/Native compiler, which compiles core's common code for iOS (see core/build.gradle.kts).
+      - name: Kotlin/Native toolchain
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.konan
+          key: konan-${{ hashFiles('gradle/libs.versions.toml') }}
+
       # The project's own build state (task history, Kotlin incremental data, native build), so
       # the next build only redoes what changed. Each PR has its own entries and starts from main's.
-      # v2: the v1 state held absolute paths from the old checkout directory (beat-composer).
+      # v3: the app module moved from app/ to androidApp/.
       - name: Restore warm build state
         if: steps.version.outputs.kind != 'release'
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
@@ -54,13 +61,13 @@ jobs:
           path: |
             .gradle
             core/build
-            app/build
-            !app/build/outputs
-            app/.cxx
-          key: warm-v2-${{ github.ref }}-${{ github.sha }}
+            androidApp/build
+            !androidApp/build/outputs
+            androidApp/.cxx
+          key: warm-v3-${{ github.ref }}-${{ github.sha }}
           restore-keys: |
-            warm-v2-${{ github.ref }}-
-            warm-v2-refs/heads/main-
+            warm-v3-${{ github.ref }}-
+            warm-v3-refs/heads/main-
 
       - name: Signing key
         env:
@@ -108,7 +115,7 @@ jobs:
             echo "ORG_GRADLE_PROJECT_beatstudioKeyPassword=$key_password"
           } >> "$GITHUB_ENV"
 
-      - name: Core tests and APKs
+      - name: Core tests, iOS compile check and APKs
         env:
           ORG_GRADLE_PROJECT_beatstudioVersionCode: ${{ steps.version.outputs.code }}
           ORG_GRADLE_PROJECT_beatstudioVersionName: ${{ steps.version.outputs.name }}
@@ -116,7 +123,7 @@ jobs:
           ORG_GRADLE_PROJECT_beatstudioAppName: ${{ steps.version.outputs.app_name }}
           CLEAN: ${{ steps.version.outputs.kind == 'release' }}
         run: |
-          ./gradlew :core:test :app:assembleRelease $([[ "$CLEAN" == true ]] && echo --no-build-cache)
+          ./gradlew :core:jvmTest :core:compileKotlinIosArm64 :core:compileTestKotlinIosArm64 :androidApp:assembleRelease $([[ "$CLEAN" == true ]] && echo --no-build-cache)
 
       - name: Save warm build state
         if: steps.version.outputs.kind != 'release'
@@ -125,18 +132,18 @@ jobs:
           path: |
             .gradle
             core/build
-            app/build
-            !app/build/outputs
-            app/.cxx
-          key: warm-v2-${{ github.ref }}-${{ github.sha }}
+            androidApp/build
+            !androidApp/build/outputs
+            androidApp/.cxx
+          key: warm-v3-${{ github.ref }}-${{ github.sha }}
 
       - name: Name the APKs
         env:
           NAME: ${{ steps.version.outputs.name }}
         run: |
           mkdir dist
-          for f in app/build/outputs/apk/release/app-*-release*.apk; do
-            abi=$(basename "$f"); abi=${abi#app-}; abi=${abi%%-release*}
+          for f in androidApp/build/outputs/apk/release/androidApp-*-release*.apk; do
+            abi=$(basename "$f"); abi=${abi#androidApp-}; abi=${abi%%-release*}
             cp "$f" "dist/beatstudio-$NAME-$abi.apk"
           done
           ls -l dist

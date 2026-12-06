@@ -25,5 +25,5 @@ include(":core")
 // The Android app needs the Android SDK. Set BEATSTUDIO_CORE_ONLY=1 to build
 // and test only the pure-Kotlin core on a machine without it.
 if (System.getenv("BEATSTUDIO_CORE_ONLY") == null) {
-    include(":app")
+    include(":androidApp")
 }

@@ -14,31 +14,35 @@ for Beatstar mods.
 
 | Module | What it is |
 | --- | --- |
-| `core` | Pure Kotlin (JVM), no Android: chart model and formats (ChartProto, UnityFS bundles, Moonscraper `.chart`), Wwise audio, editing, tempo, checks, play logic, projects and export. |
-| `app` | Jetpack Compose app. |
+| `core` | Kotlin Multiplatform common code, no Android or JVM APIs: chart model and formats (ChartProto, UnityFS bundles, Moonscraper `.chart`), Wwise audio, editing, tempo, checks, play logic, projects and export. Targets: JVM, and iOS (compile check only). |
+| `androidApp` | Jetpack Compose app. |
+
+CI compiles `core` for iOS on Linux, so a JVM-only call in common code fails the build. The rules for
+new code are in [CLAUDE.md](CLAUDE.md).
 
 ## Build
 
 Requirements: JDK 17 or newer, and the Android SDK for the app.
 
 ```sh
-./gradlew :core:test          # core tests, no Android SDK needed
-./gradlew :app:assembleDebug  # APKs in app/build/outputs/apk/debug/
+./gradlew :core:jvmTest                # core tests, no Android SDK needed
+./gradlew :core:compileKotlinIosArm64   # iOS compile check of core
+./gradlew :androidApp:assembleDebug     # APKs in androidApp/build/outputs/apk/debug/
 ```
 
 `assembleDebug` builds one APK per ABI (`arm64-v8a`, `armeabi-v7a`, `x86_64`, `x86`) and a universal
 one. Without the Android SDK, set `BEATSTUDIO_CORE_ONLY=1` to build only `core`.
 
-The native Vorbis encoder (`app/src/main/cpp`) downloads libogg 1.3.5 and libvorbis 1.3.7 on the first
+The native Vorbis encoder (`androidApp/src/main/cpp`) downloads libogg 1.3.5 and libvorbis 1.3.7 on the first
 build, so that build needs internet.
 
 ### Screenshots
 
-The images above come from `app/src/test/.../ReadmeScreenshots.kt` (Roborazzi, a made-up chart).
+The images above come from `androidApp/src/test/.../ReadmeScreenshots.kt` (Roborazzi, a made-up chart).
 To update them:
 
 ```sh
-./gradlew :app:recordRoborazziDebug   # writes docs/screenshots/
+./gradlew :androidApp:recordRoborazziDebug   # writes docs/screenshots/
 ```
 
 ### Release signing
@@ -58,7 +62,7 @@ override the version, app ID and app name.
 
 ### CI
 
-`.github/workflows/build.yml` runs the core tests and `assembleRelease`:
+`.github/workflows/build.yml` runs the core tests, the iOS compile check of `core` and `assembleRelease`:
 
 | Event | Output | Version | App ID |
 | --- | --- | --- | --- |
@@ -87,7 +91,7 @@ The repository holds only our own test data: `.chart` fixtures and synthetic bun
 game or community bundles.** To check against real bundles, keep them outside the repository and run:
 
 ```sh
-BEATSTUDIO_SAMPLES=/path/to/bundles ./gradlew :core:test
+BEATSTUDIO_SAMPLES=/path/to/bundles ./gradlew :core:jvmTest
 ```
 
 Chart bundles must re-encode byte for byte, community chart and audio bundles must be rebuilt byte for
@@ -160,12 +164,12 @@ FOR A PARTICULAR PURPOSE. See [LICENSE](LICENSE) for the full text.
 
 SPDX: `GPL-3.0-or-later`.
 
-Third-party licence texts are in `app/src/main/assets/licenses/` and on the About page:
+Third-party licence texts are in `androidApp/src/main/assets/licenses/` and on the About page:
 
 | Component | Licence |
 | --- | --- |
 | NewPipe Extractor | GPL-3.0 |
-| nanojson, JSR 305 annotations, AndroidX, Jetpack Compose, Media3, Kotlin, kotlinx.coroutines | Apache-2.0 |
+| nanojson, JSR 305 annotations, AndroidX, Jetpack Compose, Media3, Kotlin, kotlinx.coroutines, kotlinx.atomicfu | Apache-2.0 |
 | jsoup | MIT |
 | Rhino | MPL-2.0 |
 | Protocol Buffers, libogg, libvorbis, ww2ogg | BSD-3-Clause |
