@@ -1,0 +1,89 @@
+name: Device tests
+
+# The contract tests of the Android adapters (see shared-testing/.../testing/contract):
+#   Robolectric (androidApp/src/test): files, settings and the cache.
+#   An emulator (androidApp/src/androidTest): audio decoding, Vorbis, playback and haptics.
+# Run on demand, and on pull requests that change the adapters or the contracts.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'androidApp/src/main/kotlin/kiwi/ashley/nicole/beatstudio/platform/**'
+      - 'androidApp/src/main/kotlin/kiwi/ashley/nicole/beatstudio/storage/**'
+      - 'androidApp/src/main/kotlin/kiwi/ashley/nicole/beatstudio/player/Buzzer.kt'
+      - 'androidApp/src/main/cpp/**'
+      - 'androidApp/src/androidTest/**'
+      - 'androidApp/src/test/kotlin/kiwi/ashley/nicole/beatstudio/platform/**'
+      - 'shared/src/commonMain/kotlin/kiwi/ashley/nicole/beatstudio/platform/**'
+      - 'shared-testing/src/commonMain/kotlin/kiwi/ashley/nicole/beatstudio/testing/contract/**'
+      - '.github/workflows/device-tests.yml'
+
+concurrency:
+  group: device-tests-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  device-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@ac638b010cf58a27ee6c972d7336334ccaf61c96 # v4.4.1
+        with:
+          cache-read-only: true
+
+      - name: Robolectric contract tests
+        run: ./gradlew :androidApp:testDebugUnitTest --tests '*ContractTest*'
+
+      # The runner has KVM; let the emulator use it.
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Device contract tests
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-boot-timeout: 600
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: ./gradlew :androidApp:connectedDebugAndroidTest
+
+      # Fail if the device run found no tests, and list the counts in the job summary.
+      - name: Device test summary
+        run: |
+          python3 - <<'PY'
+          import glob, os, xml.etree.ElementTree as ET
+          total = 0
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+              for f in glob.glob("androidApp/build/outputs/androidTest-results/**/TEST-*.xml", recursive=True):
+                  for suite in ET.parse(f).getroot().iter("testsuite"):
+                      line = f"{suite.get('name')}: {suite.get('tests')} tests, {suite.get('failures')} failures, {suite.get('skipped')} skipped"
+                      print(line); summary.write(line + "\n")
+                      for case in suite.iter("testcase"):
+                          print("  " + case.get("classname", "") + " " + case.get("name", ""))
+                      total += int(suite.get("tests", "0"))
+              print(f"Total: {total}"); summary.write(f"Total: {total}\n")
+          raise SystemExit(0 if total > 0 else 1)
+          PY
+
+      - name: Test reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: device-test-reports
+          path: |
+            androidApp/build/reports/tests
+            androidApp/build/reports/androidTests
+            androidApp/build/outputs/androidTest-results

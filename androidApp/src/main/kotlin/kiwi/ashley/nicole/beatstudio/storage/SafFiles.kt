@@ -2,6 +2,7 @@ package kiwi.ashley.nicole.beatstudio.storage
 
 import android.content.Context
 import android.content.Intent
+import android.database.Cursor
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
@@ -23,10 +24,13 @@ import java.io.OutputStream
 class SafFiles(private val context: Context) : Files {
     private val resolver get() = context.contentResolver
 
+    /** Queries [columns] of [uri] (with the query form every provider takes since Android 8). */
+    private fun query(uri: Uri, columns: Array<String>): Cursor? = resolver.query(uri, columns, null, null)
+
     override fun displayName(ref: DocRef, fallback: String): String {
         val uri = ref.toUri()
         try {
-            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            query(uri, arrayOf(OpenableColumns.DISPLAY_NAME))?.use { c ->
                 if (c.moveToFirst()) c.getString(0)?.let { return it }
             }
         } catch (e: Exception) {
@@ -72,7 +76,7 @@ class SafFiles(private val context: Context) : Files {
     }
 
     override fun isFolder(ref: DocRef): Boolean = try {
-        resolver.query(folder(ref), arrayOf(Document.COLUMN_MIME_TYPE), null, null, null)?.use { c ->
+        query(folder(ref), arrayOf(Document.COLUMN_MIME_TYPE))?.use { c ->
             c.moveToFirst() && c.getString(0) == Document.MIME_TYPE_DIR
         } ?: false
     } catch (e: Exception) {
@@ -80,7 +84,7 @@ class SafFiles(private val context: Context) : Files {
     }
 
     override fun folderName(ref: DocRef): String? = try {
-        resolver.query(folder(ref), arrayOf(Document.COLUMN_DISPLAY_NAME), null, null, null)?.use { c ->
+        query(folder(ref), arrayOf(Document.COLUMN_DISPLAY_NAME))?.use { c ->
             if (c.moveToFirst()) c.getString(0) else null
         }
     } catch (e: Exception) {
@@ -93,7 +97,7 @@ class SafFiles(private val context: Context) : Files {
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(folder, DocumentsContract.getDocumentId(folder))
         val columns = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE, Document.COLUMN_LAST_MODIFIED)
         val out = LinkedHashMap<String, FileEntry>()
-        resolver.query(children, columns, null, null, null)?.use { c ->
+        query(children, columns)?.use { c ->
             while (c.moveToNext()) {
                 val id = c.getString(0) ?: continue
                 val name = c.getString(1) ?: continue

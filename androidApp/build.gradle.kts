@@ -40,6 +40,7 @@ android {
         // PR builds get their own app ID and name so they install next to the beta and the release.
         applicationIdSuffix = prop("beatstudioAppIdSuffix")
         resValue("string", "app_name", prop("beatstudioAppName") ?: "Beatstudio")
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         externalNativeBuild {
             cmake {
@@ -76,6 +77,8 @@ android {
 
     testOptions {
         unitTests.isIncludeAndroidResources = true
+        // File names with accents (the Files contract) need a UTF-8 locale on the machine running the tests.
+        unitTests.all { it.environment("LC_ALL", "C.UTF-8") }
     }
 
     buildFeatures {
@@ -126,6 +129,9 @@ dependencies {
     debugImplementation(libs.compose.ui.tooling)
     debugImplementation(libs.compose.ui.test.manifest)
     testImplementation(project(":shared-testing"))
+    androidTestImplementation(project(":shared-testing"))
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.junit)
     testImplementation(libs.junit4)
     testImplementation(libs.robolectric)
     testImplementation(libs.roborazzi)

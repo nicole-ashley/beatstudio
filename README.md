@@ -38,6 +38,20 @@ one. Without the Android SDK, set `BEATSTUDIO_CORE_ONLY=1` to build only `core` 
 The native Vorbis encoder (`androidApp/src/main/cpp`) downloads libogg 1.3.5 and libvorbis 1.3.7 on the first
 build, so that build needs internet.
 
+### Contract tests
+
+Each platform interface has a contract suite in `shared-testing/.../testing/contract`: the behaviour every
+implementation must have. The fakes run them in `:shared:jvmTest`. The Android adapters run them on Robolectric
+(files, settings, cache) and on a device or emulator (audio decoding, Vorbis, playback, haptics):
+
+```sh
+./gradlew :androidApp:testDebugUnitTest --tests '*ContractTest*'   # Robolectric
+./gradlew :androidApp:connectedDebugAndroidTest                    # needs a device or emulator
+```
+
+`.github/workflows/device-tests.yml` runs both, on demand and on pull requests that change the adapters or the
+contracts.
+
 ### Screenshots
 
 The images above come from `androidApp/src/test/.../ReadmeScreenshots.kt` (Roborazzi, a made-up chart).

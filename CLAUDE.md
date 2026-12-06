@@ -20,7 +20,9 @@ See the refactor plan for the target layout (`core`, `shared`, `shared-testing`,
   (the Material icons library is not updated for Compose Multiplatform).
 - New platform needs (a sensor, a system service, a file type, a library that is JVM- or Android-only) get an
   interface in `shared/src/commonMain/.../platform`, an Android adapter in `androidApp/.../platform`, a fake in
-  `shared-testing` and a contract test. Do not use
+  `shared-testing` and a contract test: an abstract suite in `shared-testing/.../testing/contract`, subclassed
+  for the Android adapter (Robolectric in `androidApp/src/test`, or `androidApp/src/androidTest` when it needs a
+  device) and for the fake when the fake keeps state like the platform. Do not use
   `expect`/`actual`: an `expect` without an iOS `actual` breaks the iOS compile.
 - A feature that cannot exist on every platform (YouTube import, self-update) takes a nullable service; the
   UI hides the feature when it is null.

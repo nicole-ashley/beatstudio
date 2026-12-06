@@ -70,6 +70,7 @@ if (System.getenv("BEATSTUDIO_CORE_ONLY") == null) {
     }
 }
 
+// JUnit 4, like the Android tests, so the contract suites in :shared-testing run in both.
 tasks.named<Test>("jvmTest") {
-    useJUnitPlatform()
+    useJUnit()
 }
