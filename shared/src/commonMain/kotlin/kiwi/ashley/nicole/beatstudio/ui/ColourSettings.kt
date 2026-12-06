@@ -1,12 +1,9 @@
 package kiwi.ashley.nicole.beatstudio.ui
 
-import kiwi.ashley.nicole.beatstudio.platform.toDocRef
+import kiwi.ashley.nicole.beatstudio.core.radians
+import kiwi.ashley.nicole.beatstudio.core.Hsv
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyColumn
-import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -21,7 +18,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -65,7 +61,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kiwi.ashley.nicole.beatstudio.core.export.SongColours
 import kiwi.ashley.nicole.beatstudio.player.PlayerViewModel
@@ -96,10 +91,9 @@ fun ColourSettings(vm: PlayerViewModel, onOpenColours: () -> Unit) {
 @Composable
 fun ColourEditorScreen(vm: PlayerViewModel, onBack: () -> Unit) {
     BackHandler { onBack() }
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val pickConfig = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) vm.importColours(uri.toDocRef())
+    val pickConfig = LocalPlatform.current.pickers.rememberOpenFile { uri ->
+        if (uri != null) vm.importColours(uri)
     }
     // The colour being picked: a title, its current value, whether it may be empty, and where it goes.
     var picking by remember { mutableStateOf<ColourPick?>(null) }
@@ -130,7 +124,7 @@ fun ColourEditorScreen(vm: PlayerViewModel, onBack: () -> Unit) {
                                 }
                             }) { Text("The cover") }
                         }
-                        OutlinedButton(onClick = { pickConfig.launch(arrayOf("application/json", "*/*")) }) { Text("A config.json") }
+                        OutlinedButton(onClick = { pickConfig.launch(listOf("application/json", "*/*")) }) { Text("A config.json") }
                         if (c != null) OutlinedButton(onClick = { vm.changeColours(null) }) { Text("No colours") }
                     }
                 }
@@ -333,7 +327,7 @@ private fun PlayAreaPreview(c: SongColours, top: Boolean, streak: StreakColours)
                 var first = true
                 for ((cu, cy, start) in corners) {
                     for (k in 0..6) {
-                        val a = Math.toRadians((start + 15f * k).toDouble())
+                        val a = radians((start + 15f * k).toDouble())
                         val y = cy + ry * kotlin.math.sin(a).toFloat()
                         val x = xAt(cu + ru * kotlin.math.cos(a).toFloat(), y)
                         if (first) { moveTo(x, y); first = false } else lineTo(x, y)
@@ -355,7 +349,6 @@ private fun PlayAreaPreview(c: SongColours, top: Boolean, streak: StreakColours)
                     color = if (streak.invertPerfectBar) Color.White else lerp(rgb(streak.perfectBar), Color.Black, 0.3f),
                     fontSize = 10.sp,
                     letterSpacing = spacing,
-                    platformStyle = PlatformTextStyle(includeFontPadding = false),
                 ),
             )
             val barMid = (barTop + barBot) / 2
@@ -457,16 +450,15 @@ private fun ColourPickerDialog(
     onDone: (Int?) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val hsv = remember { FloatArray(3).also { android.graphics.Color.colorToHSV(0xFF000000.toInt() or initial, it) } }
-    var hue by remember { mutableFloatStateOf(hsv[0]) }
-    var sat by remember { mutableFloatStateOf(hsv[1]) }
-    var value by remember { mutableFloatStateOf(hsv[2]) }
-    val colour = android.graphics.Color.HSVToColor(floatArrayOf(hue, sat, value)) and 0xFFFFFF
+    val hsv = remember { Hsv.of(initial) }
+    var hue by remember { mutableFloatStateOf(hsv.hue) }
+    var sat by remember { mutableFloatStateOf(hsv.saturation) }
+    var value by remember { mutableFloatStateOf(hsv.value) }
+    val colour = Hsv(hue, sat, value).toRgb()
     var hexText by remember { mutableStateOf(SongColours.hex(initial)) }
     fun set(c: Int) {
-        val f = FloatArray(3)
-        android.graphics.Color.colorToHSV(0xFF000000.toInt() or c, f)
-        hue = f[0]; sat = f[1]; value = f[2]
+        val f = Hsv.of(c)
+        hue = f.hue; sat = f.saturation; value = f.value
         hexText = SongColours.hex(c)
     }
     AlertDialog(
@@ -479,11 +471,11 @@ private fun ColourPickerDialog(
                     for (p in PRESETS) Box(Modifier.size(28.dp).clip(CircleShape).background(rgb(p)).clickable { set(p) })
                 }
                 Text("Hue", style = MaterialTheme.typography.labelMedium)
-                Slider(value = hue, onValueChange = { hue = it; hexText = SongColours.hex(android.graphics.Color.HSVToColor(floatArrayOf(it, sat, value))) }, valueRange = 0f..360f)
+                Slider(value = hue, onValueChange = { hue = it; hexText = SongColours.hex(Hsv(it, sat, value).toRgb()) }, valueRange = 0f..360f)
                 Text("Strength", style = MaterialTheme.typography.labelMedium)
-                Slider(value = sat, onValueChange = { sat = it; hexText = SongColours.hex(android.graphics.Color.HSVToColor(floatArrayOf(hue, it, value))) }, valueRange = 0f..1f)
+                Slider(value = sat, onValueChange = { sat = it; hexText = SongColours.hex(Hsv(hue, it, value).toRgb()) }, valueRange = 0f..1f)
                 Text("Brightness", style = MaterialTheme.typography.labelMedium)
-                Slider(value = value, onValueChange = { value = it; hexText = SongColours.hex(android.graphics.Color.HSVToColor(floatArrayOf(hue, sat, it))) }, valueRange = 0f..1f)
+                Slider(value = value, onValueChange = { value = it; hexText = SongColours.hex(Hsv(hue, sat, it).toRgb()) }, valueRange = 0f..1f)
                 OutlinedTextField(
                     hexText,
                     { t -> hexText = t.trim().removePrefix("#").take(6); SongColours.colour(hexText)?.let(::set) },

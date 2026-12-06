@@ -4,6 +4,7 @@ import android.app.Application
 import android.net.Uri
 import android.os.Looper
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.performScrollToIndex
@@ -23,6 +24,7 @@ import kiwi.ashley.nicole.beatstudio.player.PlayerViewModel
 import kiwi.ashley.nicole.beatstudio.ui.AppSurface
 import kiwi.ashley.nicole.beatstudio.ui.BeatstudioTheme
 import kiwi.ashley.nicole.beatstudio.ui.ColourEditorScreen
+import kiwi.ashley.nicole.beatstudio.ui.LocalPlatform
 import kiwi.ashley.nicole.beatstudio.ui.PlayerScreen
 import kiwi.ashley.nicole.beatstudio.testing.FakeAudioDecoder
 import kiwi.ashley.nicole.beatstudio.ui.TempoScreen
@@ -103,7 +105,10 @@ class ReadmeScreenshots {
         setUp(vm)
         // The editor draws every frame, so the clock is moved by hand.
         compose.mainClock.autoAdvance = false
-        compose.setContent { BeatstudioTheme(vm.songColours) { AppSurface { page(vm) } } }
+        val platform = AndroidPlatform.get(ApplicationProvider.getApplicationContext<Application>())
+        compose.setContent {
+            CompositionLocalProvider(LocalPlatform provides platform) { BeatstudioTheme(vm.songColours) { AppSurface { page(vm) } } }
+        }
         compose.mainClock.advanceTimeBy(1_000)
         after(vm)
         compose.mainClock.advanceTimeBy(settleMs)

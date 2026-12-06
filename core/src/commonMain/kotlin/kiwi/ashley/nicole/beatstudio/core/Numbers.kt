@@ -64,4 +64,19 @@ fun hex(v: Long, digits: Int = 1): String = v.toULong().toString(16).padStart(di
 /** [radians] in degrees, computed as `Math.toDegrees` does. */
 fun degrees(radians: Double): Double = radians * RADIANS_TO_DEGREES
 
+/** [degrees] in radians, computed as `Math.toRadians` does. */
+fun radians(degrees: Double): Double = degrees * DEGREES_TO_RADIANS
+
+/** [v] with a comma between each group of three digits, as `"%,d"` writes it in English. */
+fun grouped(v: Long): String {
+    val digits = v.toString().removePrefix("-")
+    val text = digits.reversed().chunked(3).joinToString(",").reversed()
+    return if (v < 0) "-$text" else text
+}
+
+/** [v] padded with zeros to [digits] long, as `"%0Nd"` writes it. */
+fun zeroPadded(v: Long, digits: Int): String =
+    if (v < 0) "-" + v.toString().removePrefix("-").padStart(digits - 1, '0') else v.toString().padStart(digits, '0')
+
 private const val RADIANS_TO_DEGREES = 57.29577951308232
+private const val DEGREES_TO_RADIANS = 0.017453292519943295

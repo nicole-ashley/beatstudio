@@ -1,5 +1,7 @@
 package kiwi.ashley.nicole.beatstudio.platform
 
+import androidx.compose.ui.graphics.ImageBitmap
+
 /** A picture as ARGB pixels (0xAARRGGBB), row by row. */
 class Pixels(val width: Int, val height: Int, val argb: IntArray) {
     init {
@@ -24,4 +26,7 @@ interface Images {
      * centred on a dark teal gradient, cut short with "…" when too wide.
      */
     fun titleCard(title: String, artist: String, size: Int): Pixels
+
+    /** [pixels] as a picture Compose can draw. */
+    fun bitmap(pixels: Pixels): ImageBitmap
 }

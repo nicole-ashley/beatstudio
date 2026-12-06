@@ -1,10 +1,6 @@
 package kiwi.ashley.nicole.beatstudio.ui
 
-import kiwi.ashley.nicole.beatstudio.platform.toDocRef
-import android.text.format.DateUtils
-import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import kiwi.ashley.nicole.beatstudio.platform.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -20,8 +16,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -42,9 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import kiwi.ashley.nicole.beatstudio.R
 import kiwi.ashley.nicole.beatstudio.core.model.Note
 import kiwi.ashley.nicole.beatstudio.core.moonscraper.RailMode
 import kiwi.ashley.nicole.beatstudio.player.LoadedChart
@@ -104,43 +96,43 @@ private fun ChooseStep(
     onSearchYouTube: () -> Unit,
     onAbout: () -> Unit,
 ) {
-    val pickChart = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) vm.openChart(uri.toDocRef(), onAskMusic)
+    val pickChart = LocalPlatform.current.pickers.rememberOpenFile { uri ->
+        if (uri != null) vm.openChart(uri, onAskMusic)
     }
-    val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) vm.openSongFolder(uri.toDocRef(), onFolderOpened)
+    val pickFolder = LocalPlatform.current.pickers.rememberOpenFolder { uri ->
+        if (uri != null) vm.openSongFolder(uri, onFolderOpened)
     }
     // Like a song folder: wait for the music (and its tags), then the tempo page.
-    val pickAudio = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    val pickAudio = LocalPlatform.current.pickers.rememberOpenFile { uri ->
         if (uri != null) {
-            vm.newChartFromAudio(uri.toDocRef())
+            vm.newChartFromAudio(uri)
             onFolderOpened()
         }
     }
     var startAsk by remember { mutableStateOf(false) }
     // Every song is a project: starting one without a projects folder asks for the folder first.
     var pendingStart by remember { mutableStateOf<(() -> Unit)?>(null) }
-    val pickProjectsFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+    val pickProjectsFolder = LocalPlatform.current.pickers.rememberOpenFolder { uri ->
         val start = pendingStart
         pendingStart = null
         if (uri != null) {
-            vm.chooseProjectsFolder(uri.toDocRef())
+            vm.chooseProjectsFolder(uri)
             start?.invoke()
         }
     }
     fun withProjectsFolder(action: () -> Unit) {
         if (vm.hasProjectsFolder) action() else {
             pendingStart = action
-            pickProjectsFolder.launch(null)
+            pickProjectsFolder.launch()
         }
     }
-    val pickProject = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) vm.openProject(uri.toDocRef(), direct = true, onOpened = onFolderOpened)
+    val pickProject = LocalPlatform.current.pickers.rememberOpenFolder { uri ->
+        if (uri != null) vm.openProject(uri, direct = true, onOpened = onFolderOpened)
     }
     LaunchedEffect(vm.projectsFolderName) { vm.refreshProjects() }
 
     StepColumn {
-        Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineMedium)
+        Text(LocalPlatform.current.app.name, style = MaterialTheme.typography.headlineMedium)
 
         Text("Continue a project", style = MaterialTheme.typography.titleLarge)
         if (!vm.hasProjectsFolder) {
@@ -149,7 +141,7 @@ private fun ChooseStep(
                 detail = "Each song is a project: its chart, music, cover and settings in one folder, saved by itself, " +
                     "so you can stop and come back later. Pick (or create) a folder for all your projects.",
                 primary = true,
-                onClick = { pickProjectsFolder.launch(null) },
+                onClick = { pickProjectsFolder.launch() },
             )
         } else {
             val list = vm.projectList
@@ -174,8 +166,8 @@ private fun ChooseStep(
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(onClick = { pickProject.launch(null) }) { Text("Open a project folder") }
-                TextButton(onClick = { pickProjectsFolder.launch(null) }) { Text("Change projects folder") }
+                TextButton(onClick = { pickProject.launch() }) { Text("Open a project folder") }
+                TextButton(onClick = { pickProjectsFolder.launch() }) { Text("Change projects folder") }
             }
         }
 
@@ -203,9 +195,9 @@ private fun ChooseStep(
         }
         StartDialog(
             onYouTube = { start(onSearchYouTube) },
-            onAudio = { start { pickAudio.launch(arrayOf("*/*")) } },
-            onChart = { start { pickChart.launch(arrayOf("*/*")) } },
-            onFolder = { start { pickFolder.launch(null) } },
+            onAudio = { start { pickAudio.launch(listOf("*/*")) } },
+            onChart = { start { pickChart.launch(listOf("*/*")) } },
+            onFolder = { start { pickFolder.launch() } },
             onDismiss = { startAsk = false },
         )
     }
@@ -255,9 +247,8 @@ private fun StartDialog(
 /** A project in the projects folder, with a menu to hide it (or show it again). */
 @Composable
 private fun ProjectCard(p: ProjectEntry, primary: Boolean, onHide: () -> Unit, onClick: () -> Unit) {
-    val saved = remember(p.lastSaved) {
-        if (p.lastSaved > 0) DateUtils.getRelativeTimeSpanString(p.lastSaved, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString() else null
-    }
+    val dates = LocalPlatform.current.dates
+    val saved = remember(p.lastSaved) { if (p.lastSaved > 0) dates.ago(p.lastSaved) else null }
     Choice(
         title = p.title ?: p.folderName,
         detail = listOfNotNull(p.artist, saved?.let { "saved $it" }).joinToString("  ·  ").ifEmpty { p.folderName },
@@ -267,7 +258,7 @@ private fun ProjectCard(p: ProjectEntry, primary: Boolean, onHide: () -> Unit, o
     ) {
         var menu by remember { mutableStateOf(false) }
         Box {
-            IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More") }
+            IconButton(onClick = { menu = true }) { Icon(AppIcons.MoreVert, "More") }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 DropdownMenuItem(
                     text = { Text(if (p.hidden) "Unhide" else "Hide") },
@@ -309,7 +300,7 @@ private fun Choice(
 
 @Composable
 private fun MusicStep(vm: PlayerViewModel, onContinue: () -> Unit, onBack: () -> Unit) {
-    val pickAudio = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.openAudio(it.toDocRef()) } }
+    val pickAudio = LocalPlatform.current.pickers.rememberOpenFile { uri -> uri?.let { vm.openAudio(it) } }
     BackHandler { onBack() }
 
     StepColumn {
@@ -321,7 +312,7 @@ private fun MusicStep(vm: PlayerViewModel, onContinue: () -> Unit, onBack: () ->
                 "(converted on the phone).",
             style = MaterialTheme.typography.bodySmall,
         )
-        Button(onClick = { pickAudio.launch(arrayOf("*/*")) }, enabled = !vm.audioConverting, modifier = Modifier.fillMaxWidth()) {
+        Button(onClick = { pickAudio.launch(listOf("*/*")) }, enabled = !vm.audioConverting, modifier = Modifier.fillMaxWidth()) {
             Text(
                 when {
                     vm.audioConverting -> "Converting ${vm.audioName ?: "audio"}..."

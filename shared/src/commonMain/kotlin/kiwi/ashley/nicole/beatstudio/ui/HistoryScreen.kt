@@ -1,7 +1,6 @@
 package kiwi.ashley.nicole.beatstudio.ui
 
 import kiwi.ashley.nicole.beatstudio.core.plainNumber
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -14,8 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -40,8 +37,6 @@ import kiwi.ashley.nicole.beatstudio.core.project.ProjectHistory
 import kiwi.ashley.nicole.beatstudio.core.project.ProjectVersion
 import kiwi.ashley.nicole.beatstudio.core.project.VersionKind
 import kiwi.ashley.nicole.beatstudio.player.PlayerViewModel
-import java.text.DateFormat
-import java.util.Date
 import kotlinx.coroutines.delay
 
 /**
@@ -154,7 +149,7 @@ private fun VersionRow(v: ProjectVersion, currentNotes: Int?, enabled: Boolean, 
             Text(summary(v, currentNotes), style = MaterialTheme.typography.bodySmall)
         }
         TextButton(onClick = onRestore, enabled = enabled) { Text("Restore") }
-        IconButton(onClick = onDelete, enabled = enabled) { Icon(Icons.Filled.Delete, "Delete") }
+        IconButton(onClick = onDelete, enabled = enabled) { Icon(AppIcons.Delete, "Delete") }
     }
 }
 
@@ -184,5 +179,5 @@ private fun summary(v: ProjectVersion, currentNotes: Int?): String {
     return "$notes notes$compared · ${v.chart.sections.size} stages · $bpm BPM$changes"
 }
 
-private fun formatWhen(millis: Long): String =
-    DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(millis))
+@Composable
+private fun formatWhen(millis: Long): String = LocalPlatform.current.dates.dateTime(millis)

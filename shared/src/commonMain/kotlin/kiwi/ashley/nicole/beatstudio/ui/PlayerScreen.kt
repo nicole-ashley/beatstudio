@@ -1,11 +1,10 @@
 package kiwi.ashley.nicole.beatstudio.ui
 
-import kiwi.ashley.nicole.beatstudio.platform.toDocRef
-import kiwi.ashley.nicole.beatstudio.platform.toUri
+import kotlinx.coroutines.IO
+import kiwi.ashley.nicole.beatstudio.core.grouped
+import kiwi.ashley.nicole.beatstudio.core.fixed
+import kiwi.ashley.nicole.beatstudio.platform.launch
 import kiwi.ashley.nicole.beatstudio.platform.DocRef
-import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.RowScope
@@ -29,16 +28,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Redo
-import androidx.compose.material.icons.automirrored.filled.Undo
-import androidx.compose.material.icons.filled.FiberManualRecord
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Replay
-import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -46,9 +35,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.text.input.KeyboardType
@@ -77,7 +64,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.unit.dp
@@ -105,15 +91,14 @@ import kiwi.ashley.nicole.beatstudio.core.play.TimingLevel
 import kiwi.ashley.nicole.beatstudio.core.play.TimingReport
 import kiwi.ashley.nicole.beatstudio.player.PlayMode
 import kiwi.ashley.nicole.beatstudio.player.PlayerViewModel
-import kiwi.ashley.nicole.beatstudio.storage.decodeSampled
 import kotlin.math.roundToInt
 
 @Composable
 fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, onOpenProject: () -> Unit, onOpenSettings: () -> Unit) {
     val playfield = vm.playfield ?: return
     // Export > Chart: a Moonscraper .chart file of the chart and its tempo, for other tools.
-    val saveChart = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
-        uri?.let { vm.saveChart(it.toDocRef()) }
+    val saveChart = LocalPlatform.current.pickers.rememberCreateFile("application/octet-stream") { uri ->
+        uri?.let { vm.saveChart(it) }
     }
     var showExportMenu by remember { mutableStateOf(false) }
     // Notes a .chart would not keep; while set, a warning shows before the file is picked.
@@ -174,11 +159,7 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
     }
 
     BackHandler { onBack() }
-    val view = LocalView.current
-    DisposableEffect(Unit) {
-        view.keepScreenOn = true
-        onDispose { view.keepScreenOn = false }
-    }
+    LocalPlatform.current.screen.KeepOn()
     LaunchedEffect(Unit) {
         while (true) withFrameNanos { vm.onFrame() }
     }
@@ -243,12 +224,12 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
                     Modifier.fillMaxWidth().padding(horizontal = 4.dp).onSizeChanged { topInset = it.height.toFloat() },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+                    IconButton(onClick = onBack) { Icon(AppIcons.ArrowBack, "Back") }
                     Column(Modifier.weight(1f)) {
                         Text(vm.song.title ?: vm.loaded?.sourceName ?: "", style = MaterialTheme.typography.titleSmall, maxLines = 1)
                         Scoped {
                             Text(
-                                "Stage ${playfield.stageAt(vm.songSeconds) + 1} of ${playfield.chart.sections.size.coerceAtLeast(1)}  ·  ${formatTime(vm.songSeconds)} / ${formatTime(vm.lengthSeconds)}",
+                                "Stage ${playfield.stageAt(vm.songSeconds) + 1} of ${playfield.chart.sections.size.coerceAtLeast(1)}  ·  ${minutesText(vm.songSeconds)} / ${minutesText(vm.lengthSeconds)}",
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         }
@@ -278,7 +259,7 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
                         }
                     }
                     TextButton(onClick = onOpenProject) { Text("Project") }
-                    IconButton(onClick = onOpenSettings) { Icon(Icons.Filled.Settings, "Editor settings") }
+                    IconButton(onClick = onOpenSettings) { Icon(AppIcons.Settings, "Editor settings") }
                 }
                 // Under the measured row, so an error showing up does not move the hit line.
                 vm.projectError?.let {
@@ -319,7 +300,7 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
                             horizontalAlignment = Alignment.End,
                         ) {
                             s.score?.let { g ->
-                                Text("%,d".format(g.shown), style = MaterialTheme.typography.titleLarge)
+                                Text(grouped(g.shown), style = MaterialTheme.typography.titleLarge)
                                 Text("x${g.multiplier}  ·  streak ${g.streak}", style = MaterialTheme.typography.bodyMedium, color = Palette.accent)
                             }
                             Text("Combo ${s.combo}  ·  max ${s.maxCombo}", style = MaterialTheme.typography.bodySmall)
@@ -402,8 +383,8 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
                         ) {
                             // Reading editVersion refreshes this row after every edit.
                             val canUndo = vm.editVersion >= 0 && draft?.canUndo == true
-                            IconButton(onClick = vm::undo, enabled = canUndo) { Icon(Icons.AutoMirrored.Filled.Undo, "Undo") }
-                            IconButton(onClick = vm::redo, enabled = draft?.canRedo == true) { Icon(Icons.AutoMirrored.Filled.Redo, "Redo") }
+                            IconButton(onClick = vm::undo, enabled = canUndo) { Icon(AppIcons.Undo, "Undo") }
+                            IconButton(onClick = vm::redo, enabled = draft?.canRedo == true) { Icon(AppIcons.Redo, "Redo") }
                             Text(
                                 "${playfield.chart.notes.size} notes · stats" + when {
                                     vm.projectError != null -> " · not saved"
@@ -476,11 +457,11 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
                 ) {
                     // Back to where play was pressed, then (pressed again) to the start of the song.
                     IconButton(onClick = vm::back) {
-                        if (vm.backGoesToListenStart) Icon(Icons.Filled.SkipPrevious, "Back to where you pressed play")
-                        else Icon(Icons.Filled.Replay, "Back to the start")
+                        if (vm.backGoesToListenStart) Icon(AppIcons.SkipPrevious, "Back to where you pressed play")
+                        else Icon(AppIcons.Replay, "Back to the start")
                     }
                     IconButton(onClick = vm::togglePlay) {
-                        Icon(if (vm.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (vm.isPlaying) "Pause" else "Play")
+                        Icon(if (vm.isPlaying) AppIcons.Pause else AppIcons.PlayArrow, if (vm.isPlaying) "Pause" else "Play")
                     }
                     FilterChip(selected = editMode, onClick = { vm.selectMode(PlayMode.Edit) }, label = { Text("Edit") })
                     FilterChip(selected = vm.mode == PlayMode.Test, onClick = { vm.selectMode(PlayMode.Test) }, label = { Text("Test") })
@@ -491,7 +472,7 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
                             onClick = vm::toggleRecording,
                             modifier = if (live) Modifier.background(RECORD_RED.copy(alpha = 0.25f), RoundedCornerShape(50)) else Modifier,
                         ) {
-                            Icon(Icons.Filled.FiberManualRecord, if (live) "Stop recording" else "Record", tint = RECORD_RED)
+                            Icon(AppIcons.FiberManualRecord, if (live) "Stop recording" else "Record", tint = RECORD_RED)
                         }
                     }
                 }
@@ -733,7 +714,7 @@ private fun MarkerControls(vm: PlayerViewModel, chart: BeatstarChart, marker: Ma
             Row(Modifier.fillMaxWidth()) {
                 Segment("−0.05") { vm.changeMultiplier(-0.05) }
                 Segment("−0.01") { vm.changeMultiplier(-0.01) }
-                Segment("%.2f".format(chart.multiplierOf(marker) ?: 0.0), selected = true) {}
+                Segment(fixed(chart.multiplierOf(marker) ?: 0.0, 2), selected = true) {}
                 Segment("+0.01") { vm.changeMultiplier(0.01) }
                 Segment("+0.05") { vm.changeMultiplier(0.05) }
             }
@@ -903,7 +884,7 @@ private fun EditorSettings(vm: PlayerViewModel, onCalibrate: () -> Unit) {
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             FilterChip(selected = vm.scrubSound, onClick = { vm.changeScrubSound(!vm.scrubSound) }, label = { Text("Scrub sound") })
         }
-        Text("Scroll time: ${"%.1f".format(vm.scrollScale)} s at speed 1.0", style = MaterialTheme.typography.labelLarge)
+        Text("Scroll time: ${fixed(vm.scrollScale, 1)} s at speed 1.0", style = MaterialTheme.typography.labelLarge)
         Slider(
             value = vm.scrollScale.toFloat(),
             onValueChange = { vm.changeScrollScale(it.toDouble()) },
@@ -928,7 +909,7 @@ private fun MoonscraperWarningDialog(issues: List<Pair<Double, MoonscraperIssue>
                 )
                 Spacer(Modifier.height(8.dp))
                 issues.take(MAX_LISTED_ISSUES).forEach { (seconds, issue) ->
-                    Text("${formatTime(seconds)}, lane ${issue.note.lane}: ${issue.message}", style = MaterialTheme.typography.bodySmall)
+                    Text("${minutesText(seconds)}, lane ${issue.note.lane}: ${issue.message}", style = MaterialTheme.typography.bodySmall)
                     Spacer(Modifier.height(4.dp))
                 }
                 if (issues.size > MAX_LISTED_ISSUES) {
@@ -942,11 +923,6 @@ private fun MoonscraperWarningDialog(issues: List<Pair<Double, MoonscraperIssue>
 }
 
 private const val MAX_LISTED_ISSUES = 8
-
-private fun formatTime(seconds: Double): String {
-    val s = seconds.coerceAtLeast(0.0).toInt()
-    return "%d:%02d".format(s / 60, s % 60)
-}
 
 /**
  * The song's loudness drawn behind the scrub bar, one thin bar per few pixels, so loud and
@@ -1006,21 +982,21 @@ private val RECORD_RED = Color(0xFFE53935)
 /** The song's title (the project's name), artist and cover, and where the project is saved. */
 @Composable
 private fun ProjectSection(vm: PlayerViewModel, onOpenColours: () -> Unit) {
-    val pickProjectsFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+    val pickProjectsFolder = LocalPlatform.current.pickers.rememberOpenFolder { uri ->
         if (uri != null) {
-            vm.chooseProjectsFolder(uri.toDocRef())
+            vm.chooseProjectsFolder(uri)
             vm.ensureProject()
         }
     }
-    val pickPicture = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) vm.changeCover(uri.toDocRef())
+    val pickPicture = LocalPlatform.current.pickers.rememberOpenFile { uri ->
+        if (uri != null) vm.changeCover(uri)
     }
-    val pickMusic = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) vm.changeMusic(uri.toDocRef())
+    val pickMusic = LocalPlatform.current.pickers.rememberOpenFile { uri ->
+        if (uri != null) vm.changeMusic(uri)
     }
     if (vm.projectUri == null) {
         Text("Not saved: choose a projects folder, and the song becomes a project that saves by itself.", style = MaterialTheme.typography.bodySmall, color = Palette.miss)
-        OutlinedButton(onClick = { pickProjectsFolder.launch(null) }) { Text("Choose a projects folder") }
+        OutlinedButton(onClick = { pickProjectsFolder.launch() }) { Text("Choose a projects folder") }
         return
     }
     var title by remember { mutableStateOf(vm.song.title?.takeUnless { it == "New chart" }.orEmpty()) }
@@ -1050,14 +1026,14 @@ private fun ProjectSection(vm: PlayerViewModel, onOpenColours: () -> Unit) {
     // The cover: a small preview, or a button to choose one.
     val cover = vm.artworkUri
     if (cover == null) {
-        OutlinedButton(onClick = { pickPicture.launch(arrayOf("image/*")) }, modifier = Modifier.fillMaxWidth()) {
+        OutlinedButton(onClick = { pickPicture.launch(listOf("image/*")) }, modifier = Modifier.fillMaxWidth()) {
             Text("Choose a cover picture")
         }
     } else {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             CoverPreview(cover, Modifier.size(64.dp))
             Text("Cover", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-            TextButton(onClick = { pickPicture.launch(arrayOf("image/*")) }) { Text("Change") }
+            TextButton(onClick = { pickPicture.launch(listOf("image/*")) }) { Text("Change") }
             TextButton(onClick = { vm.changeCover(null) }) { Text("None") }
         }
     }
@@ -1068,7 +1044,7 @@ private fun ProjectSection(vm: PlayerViewModel, onOpenColours: () -> Unit) {
             style = MaterialTheme.typography.labelLarge,
             modifier = Modifier.weight(1f),
         )
-        TextButton(onClick = { pickMusic.launch(arrayOf("audio/*", "application/octet-stream", "*/*")) }, enabled = !vm.audioConverting) {
+        TextButton(onClick = { pickMusic.launch(listOf("audio/*", "application/octet-stream", "*/*")) }, enabled = !vm.audioConverting) {
             Text(if (vm.audioName == null) "Choose" else "Change")
         }
     }
@@ -1077,17 +1053,21 @@ private fun ProjectSection(vm: PlayerViewModel, onOpenColours: () -> Unit) {
 }
 
 /** The covers shown last, decoded at preview size. */
-private val coverPreviews = android.util.LruCache<DocRef, ImageBitmap>(4)
+private val coverPreviews = LinkedHashMap<DocRef, ImageBitmap>()
+private const val COVER_PREVIEWS = 4
 
 /** A small square preview of the cover picture, decoded in the background at about the size shown. */
 @Composable
 internal fun CoverPreview(uri: DocRef, modifier: Modifier) {
-    val context = LocalContext.current
-    // Kept for the next page that shows the same cover, so it is there at once.
-    val image by produceState(coverPreviews.get(uri), uri) {
+    val images = LocalPlatform.current.images
+    // Kept for the next page that shows the same cover, so it is there at once (most recently shown last).
+    val image by produceState(coverPreviews.remove(uri)?.also { coverPreviews[uri] = it }, uri) {
         if (value == null) {
-            value = withContext(Dispatchers.IO) { decodeSampled(context, uri.toUri(), minSide = 256)?.asImageBitmap() }
-            value?.let { coverPreviews.put(uri, it) }
+            value = withContext(Dispatchers.IO) { images.decode(uri, minSide = 256)?.let(images::bitmap) }
+            value?.let {
+                coverPreviews[uri] = it
+                if (coverPreviews.size > COVER_PREVIEWS) coverPreviews.remove(coverPreviews.keys.first())
+            }
         }
     }
     val shaped = modifier.clip(RoundedCornerShape(8.dp)).background(Palette.surface)

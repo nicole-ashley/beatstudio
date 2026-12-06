@@ -1,6 +1,5 @@
 package kiwi.ashley.nicole.beatstudio.ui
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -23,21 +22,18 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import kiwi.ashley.nicole.beatstudio.R
 import kiwi.ashley.nicole.beatstudio.core.reflowText
-import kiwi.ashley.nicole.beatstudio.platform.AndroidPlatform
+import kiwi.ashley.nicole.beatstudio.update.AppUpdater
 
 private const val SOURCE_URL = "https://github.com/nicole-ashley/beatstudio"
 
-/** The app's own licence text, in assets/licenses (copied from the repository's LICENSE by the build). */
+/** The app's own licence text (copied from the repository's LICENSE by the build). */
 private const val APP_LICENCE = "GPL-3.0.txt"
 
-/** A third-party component in the APK and its licence text in assets/licenses. */
+/** A third-party component in the app and its licence text's file (see [Licences][kiwi.ashley.nicole.beatstudio.platform.Licences]). */
 private class Notice(val name: String, val licence: String, val file: String)
 
 private val notices = listOf(
@@ -50,22 +46,20 @@ private val notices = listOf(
     Notice("libogg", "BSD-3-Clause", "libogg.txt"),
     Notice("libvorbis", "BSD-3-Clause", "libvorbis.txt"),
     Notice("ww2ogg", "BSD-3-Clause", "ww2ogg.txt"),
-    Notice("AndroidX, Jetpack Compose, Media3", "Apache-2.0", "Apache-2.0.txt"),
+    Notice("AndroidX, Jetpack Compose, Compose Multiplatform, Media3", "Apache-2.0", "Apache-2.0.txt"),
     Notice("Kotlin, kotlinx.coroutines, kotlinx.atomicfu", "Apache-2.0", "Apache-2.0.txt"),
     Notice("desugar_jdk_libs (OpenJDK)", "GPL-2.0 with Classpath Exception", "desugar_jdk_libs.txt"),
 )
 
 /** About: version, copyright, the app's licence, updates and the third-party licences. */
 @Composable
-fun AboutScreen(onBack: () -> Unit) {
+fun AboutScreen(updater: AppUpdater, onBack: () -> Unit) {
     // A licence text open over the list: (title, file).
     var open by rememberSaveable { mutableStateOf<Pair<String, String>?>(null) }
     val shown = open
     if (shown != null) {
         LicenceText(shown.first, shown.second, onBack = { open = null })
     } else {
-        val context = LocalContext.current
-        val updater = remember { AndroidPlatform.updater(context) }
         AboutPage(updater.installedVersion, updates = if (updater.updatable) ({ UpdateSection(updater) }) else null, onBack, onOpen = { title, file -> open = title to file })
     }
 }
@@ -86,7 +80,7 @@ internal fun AboutPage(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Text("${stringResource(R.string.app_name)} $version", style = MaterialTheme.typography.titleMedium)
+            Text("${LocalPlatform.current.app.name} $version", style = MaterialTheme.typography.titleMedium)
             Text("Copyright © 2026 Nicole Ashley", style = MaterialTheme.typography.bodyMedium)
             Text(
                 "Free software under the GNU General Public License, version 3 or later. It comes with no warranty.",
@@ -115,8 +109,8 @@ internal fun AboutPage(
 @Composable
 private fun LicenceText(title: String, file: String, onBack: () -> Unit) {
     BackHandler { onBack() }
-    val context = LocalContext.current
-    val blocks = remember(file) { reflowText(context.assets.open("licenses/$file").bufferedReader().use { it.readText() }) }
+    val licences = LocalPlatform.current.licences
+    val blocks = remember(file) { reflowText(licences.read(file)) }
     Column(Modifier.fillMaxSize().background(Palette.backdrop)) {
         PageHeader(title, onBack)
         Column(

@@ -15,9 +15,9 @@ for Beatstar mods.
 | Module | What it is |
 | --- | --- |
 | `core` | Kotlin Multiplatform common code, no Android or JVM APIs: chart model and formats (ChartProto, UnityFS bundles, Moonscraper `.chart`), Wwise audio, editing, tempo, checks, play logic, projects and export. Targets: JVM, and iOS (compile check only). |
-| `shared` | Kotlin Multiplatform code that uses the platform: the interfaces each platform implements (`platform/`: files, settings, pictures, audio decoding, playback and output, Vorbis, HTTP, app install, video import) and the code built on them: the ViewModels, projects and song loading. Targets: JVM, and iOS (compile check only). |
+| `shared` | Kotlin Multiplatform code that uses the platform: the interfaces each platform implements (`platform/`: files, settings, pictures, audio decoding, playback and output, Vorbis, HTTP, app install, video import, file pickers, keeping the screen on, dates as text, licence texts) and the code built on them: the ViewModels, projects, song loading and all the screens (Compose Multiplatform, `ui/`). Targets: Android, JVM (tests), and iOS (compile check only). |
 | `shared-testing` | Fakes of the `shared` platform interfaces, for tests. |
-| `androidApp` | Jetpack Compose app, and the Android implementations of the `shared` interfaces (`platform/`). |
+| `androidApp` | The Android app shell (`MainActivity` shows `App` from `shared`), and the Android implementations of the `shared` interfaces (`platform/`). |
 
 CI compiles `core` and `shared` for iOS on Linux, so a JVM-only call in common code fails the build. The rules for
 new code are in [CLAUDE.md](CLAUDE.md).

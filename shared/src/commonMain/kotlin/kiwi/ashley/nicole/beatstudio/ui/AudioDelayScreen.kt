@@ -1,6 +1,5 @@
 package kiwi.ashley.nicole.beatstudio.ui
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,8 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -26,7 +23,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import kiwi.ashley.nicole.beatstudio.player.PlayerViewModel
 import kotlin.math.roundToInt
@@ -69,14 +65,10 @@ internal fun AudioDelaySetting(vm: PlayerViewModel, onCalibrate: () -> Unit) {
 @Composable
 fun AudioDelayScreen(vm: PlayerViewModel, onDone: () -> Unit) {
     BackHandler { onDone() }
-    val view = LocalView.current
+    LocalPlatform.current.screen.KeepOn()
     DisposableEffect(Unit) {
-        view.keepScreenOn = true
         vm.enterCalibration()
-        onDispose {
-            vm.leaveCalibration()
-            view.keepScreenOn = false
-        }
+        onDispose { vm.leaveCalibration() }
     }
     LaunchedEffect(Unit) {
         while (true) withFrameNanos { vm.onCalibrationFrame() }
@@ -84,7 +76,7 @@ fun AudioDelayScreen(vm: PlayerViewModel, onDone: () -> Unit) {
 
     Column(Modifier.fillMaxSize().background(Palette.backdrop)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onDone) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+            IconButton(onClick = onDone) { Icon(AppIcons.ArrowBack, "Back") }
             Column(Modifier.weight(1f)) {
                 Text("Audio delay calibration", style = MaterialTheme.typography.titleMedium)
                 Text(vm.outputDevice.name, style = MaterialTheme.typography.bodySmall, maxLines = 1)
@@ -112,7 +104,7 @@ fun AudioDelayScreen(vm: PlayerViewModel, onDone: () -> Unit) {
 /** Four lights, one per beat of the bar; the one playing now is lit, the first of the bar in the accent colour. */
 @Composable
 private fun BeatLights(beat: Int) {
-    val lit = if (beat >= 0) Math.floorMod(beat, PlayerViewModel.BEATS_PER_BAR) else -1
+    val lit = if (beat >= 0) beat.mod(PlayerViewModel.BEATS_PER_BAR) else -1
     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         for (i in 0 until PlayerViewModel.BEATS_PER_BAR) {
             val on = if (i == 0) Palette.accent else Palette.onSurface

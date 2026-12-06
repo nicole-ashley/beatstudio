@@ -1,5 +1,12 @@
 package kiwi.ashley.nicole.beatstudio.ui
 
+import kotlin.concurrent.Volatile
+import kiwi.ashley.nicole.beatstudio.platform.Pixels
+import kiwi.ashley.nicole.beatstudio.platform.Images
+import kiwi.ashley.nicole.beatstudio.core.degrees
+import kotlin.math.roundToLong
+import kotlin.math.roundToInt
+import kiwi.ashley.nicole.beatstudio.core.fixed
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.compose.foundation.Canvas
@@ -44,7 +51,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.FilterQuality
@@ -367,8 +373,9 @@ fun PlayfieldCanvas(
 
     // The song's waveform as pictures, made once per waveform.
     // Drawn in the background the first time (the track shows without it meanwhile), then kept.
+    val images = LocalPlatform.current.images
     val waveImage by produceState(WaveformImage.cached(waveform), waveform) {
-        if (value == null && waveform != null) value = withContext(Dispatchers.Default) { WaveformImage.of(waveform) }
+        if (value == null && waveform != null) value = withContext(Dispatchers.Default) { WaveformImage.of(waveform, images) }
     }
 
     // What each note's ends must make room for (see [TileRoom]). The notes being recorded or edited
@@ -462,8 +469,8 @@ fun PlayfieldCanvas(
                 val beat = fromBeat + i * step
                 if (beat < 0) continue
                 val y = yOf(beat)
-                val whole = kotlin.math.abs(beat - Math.round(beat)) < 1e-6
-                val bar = whole && Cues.isBarStart(Math.round(beat), barStart = barStart)
+                val whole = kotlin.math.abs(beat - beat.roundToLong()) < 1e-6
+                val bar = whole && Cues.isBarStart(beat.roundToLong(), barStart = barStart)
                 val (alpha, width) = when {
                     bar -> 0.55f to 3f
                     whole -> 0.35f to 2f
@@ -762,8 +769,8 @@ private fun markerColor(kind: MarkerKind): Color = when (kind) {
 
 private fun markerLabel(chart: BeatstarChart, m: Marker): String = when (m.kind) {
     MarkerKind.Stage -> "End of stage ${chart.stageNumberOf(m)}"
-    MarkerKind.Speed -> "Speed ${"%.2f".format(chart.multiplierOf(m) ?: 0.0)}"
-    MarkerKind.Perfect -> "Perfect ${"%.2f".format(chart.multiplierOf(m) ?: 0.0)}"
+    MarkerKind.Speed -> "Speed ${fixed(chart.multiplierOf(m) ?: 0.0, 2)}"
+    MarkerKind.Perfect -> "Perfect ${fixed(chart.multiplierOf(m) ?: 0.0, 2)}"
     MarkerKind.Effect -> chart.effectsOf(m).joinToString(" + ") { Effects.name(it) ?: "#$it" }
 }
 
@@ -818,17 +825,19 @@ private fun DrawScope.drawTile(cx: Float, cy: Float, w: Float, h: Float, swipe: 
 private class TileSprites {
     private data class Key(val w: Float, val h: Int, val base: Float, val swipe: Swipe?, val glow: Color, val pressed: Boolean)
 
-    private val sprites = object : LinkedHashMap<Key, ImageBitmap>(16, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Key, ImageBitmap>?) = size > MAX_SPRITES
-    }
+    /** The sprites drawn last, most recently used last. */
+    private val sprites = LinkedHashMap<Key, ImageBitmap>()
 
     /** Draws a tap tile as [drawTile] does, centred on ([cx], [cy]). */
     fun draw(scope: DrawScope, cx: Float, cy: Float, w: Float, h: Float, swipe: Swipe?, base: Float, pressed: Boolean = false, alpha: Float = 1f) {
-        val key = Key(w, Math.round(h), base, swipe, Palette.tileGlow, pressed)
-        val sprite = sprites.getOrPut(key) { render(scope, key) }
+        val key = Key(w, h.roundToInt(), base, swipe, Palette.tileGlow, pressed)
+        val sprite = sprites.remove(key)?.also { sprites[key] = it } ?: render(scope, key).also {
+            sprites[key] = it
+            if (sprites.size > MAX_SPRITES) sprites.remove(sprites.keys.first())
+        }
         // Whole pixels, so the tile stays as sharp as when it was drawn.
-        val left = Math.round(cx - sprite.width / 2f).toFloat()
-        val top = Math.round(cy - sprite.height / 2f).toFloat()
+        val left = (cx - sprite.width / 2f).roundToInt().toFloat()
+        val top = (cy - sprite.height / 2f).roundToInt().toFloat()
         scope.translate(left, top) { drawImage(sprite, alpha = alpha) }
     }
 
@@ -899,27 +908,26 @@ private fun DrawScope.drawArrow(center: Offset, half: Float, swipe: Swipe, color
  * A song's waveform drawn once into pictures (time runs up, one row per waveform bucket, split in
  * chunks a phone can hold as textures), so the track only stretches parts of them each frame.
  */
-private class WaveformImage private constructor(private val waveform: Waveform) {
-    private val chunks: List<ImageBitmap> = build()
+private class WaveformImage private constructor(private val waveform: Waveform, images: Images) {
+    private val chunks: List<ImageBitmap> = build(images)
 
-    private fun build(): List<ImageBitmap> {
+    private fun build(images: Images): List<ImageBitmap> {
         val w = waveform
         val peaks = w.peaks
         val list = ArrayList<ImageBitmap>()
         var start = 0
         while (start < peaks.size) {
             val rows = minOf(CHUNK_ROWS, peaks.size - start)
-            val bmp = android.graphics.Bitmap.createBitmap(WIDTH, CHUNK_ROWS, android.graphics.Bitmap.Config.ARGB_8888)
-            val row = IntArray(WIDTH)
+            val argb = IntArray(WIDTH * CHUNK_ROWS)
             for (r in 0 until rows) {
                 val half = (peaks[start + r].coerceIn(0f, 1f) * WIDTH / 2)
-                for (x in 0 until WIDTH) {
-                    row[x] = if (abs(x + 0.5f - WIDTH / 2f) <= half) -1 else 0
-                }
                 // Later times higher up: row 0 of the chunk is its last bucket.
-                bmp.setPixels(row, 0, WIDTH, 0, CHUNK_ROWS - 1 - r, WIDTH, 1)
+                val row = (CHUNK_ROWS - 1 - r) * WIDTH
+                for (x in 0 until WIDTH) {
+                    if (abs(x + 0.5f - WIDTH / 2f) <= half) argb[row + x] = -1
+                }
             }
-            list += bmp.asImageBitmap()
+            list += images.bitmap(Pixels(WIDTH, CHUNK_ROWS, argb))
             start += CHUNK_ROWS
         }
         return list
@@ -974,7 +982,7 @@ private class WaveformImage private constructor(private val waveform: Waveform) 
         fun cached(waveform: Waveform?): WaveformImage? = last?.takeIf { waveform != null && it.waveform === waveform }
 
         /** Makes the pictures of [waveform] (slow: call off the main thread) and keeps them. */
-        fun of(waveform: Waveform): WaveformImage = cached(waveform) ?: WaveformImage(waveform).also { last = it }
+        fun of(waveform: Waveform, images: Images): WaveformImage = cached(waveform) ?: WaveformImage(waveform, images).also { last = it }
     }
 }
 
@@ -1178,7 +1186,7 @@ private fun Path.cornerAlongCut(cx: Float, cy: Float, sx: Float, sy: Float, r: F
     // Where the quarter circle meets the cut, and where it meets the tile's side.
     val onCut = Offset(cx + sx * r, cy)
     val onSide = Offset(cx, cy + sy * r)
-    fun angle(p: Offset) = Math.toDegrees(kotlin.math.atan2((p.y - centre.y).toDouble(), (p.x - centre.x).toDouble())).toFloat()
+    fun angle(p: Offset) = degrees(kotlin.math.atan2((p.y - centre.y).toDouble(), (p.x - centre.x).toDouble())).toFloat()
     fun arc(from: Offset, to: Offset) {
         var sweep = angle(to) - angle(from)
         if (sweep > 180f) sweep -= 360f

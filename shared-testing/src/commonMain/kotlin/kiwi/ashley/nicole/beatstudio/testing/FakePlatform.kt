@@ -16,7 +16,10 @@ class FakePlatform(
     val installer: FakeAppInstaller? = FakeAppInstaller(),
     val video: FakeVideoSource? = FakeVideoSource(),
     val apps: FakeInstalledApps? = FakeInstalledApps(),
-    val app: AppInfo = AppInfo("0.1.0", 1, listOf("arm64-v8a"), installer = null),
+    val pickers: FakePickers = FakePickers(),
+    val screen: FakeScreen = FakeScreen(),
+    val dates: FakeDateText = FakeDateText(),
+    val app: AppInfo = AppInfo("Beatstudio", "0.1.0", 1, listOf("arm64-v8a"), installer = null),
 ) {
     val stores = mutableMapOf<String, FakeKeyValueStore>()
     val haptics = mutableListOf<FakeHaptics>()
@@ -42,5 +45,9 @@ class FakePlatform(
         video = video,
         apps = apps,
         nanoTime = { nanos },
+        pickers = pickers,
+        screen = screen,
+        dates = dates,
+        licences = { file -> "Licence $file" },
     )
 }
