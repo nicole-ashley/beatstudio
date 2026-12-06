@@ -104,9 +104,7 @@ fun AudioDelayScreen(vm: PlayerViewModel, onDone: () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
-                "Headphones and speakers play sound a little late, Bluetooth most. The app makes up " +
-                    "for it with this delay, kept for each output. Move the vibration until it comes " +
-                    "with each click.",
+                "Sound plays a little late, especially over Bluetooth. Move the vibration until it lands on each click.",
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.fillMaxWidth(),
             )
