@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
@@ -611,7 +612,11 @@ fun PlayfieldCanvas(
                 }
             }
             when (note) {
-                is Note.Tap -> tiles.draw(this, laneX(note.lane.toDouble()), yOf(note.beat), tileW, tapHeight(note), note.swipe, tileH)
+                // Pressed like a held rail: white once hit while playing, else once it reaches the line.
+                is Note.Tap -> {
+                    val pressed = if (session != null && acceptInput) index >= 0 && session.wasPressed(index) else !keepPassed && beatNow > note.beat
+                    tiles.draw(this, laneX(note.lane.toDouble()), yOf(note.beat), tileW, tapHeight(note), note.swipe, tileH, pressed)
+                }
                 // A hold looks like a rail that stays in one lane.
                 is Note.Hold -> drawRail(
                     Note.Rail(listOf(note.start, NotePoint(note.endBeat, note.lane)), note.lane, note.swipe),
@@ -780,24 +785,27 @@ private fun DrawScope.drawHandle(center: Offset, radius: Float, filled: Boolean)
 /**
  * A note tile as the game draws it: a dark pad with a light bevelled edge, and in the middle a white
  * line (or a swipe arrow) glowing in the note colour. [base] is the normal tile height: the line and
- * the arrow keep their size when the tile is taller.
+ * the arrow keep their size when the tile is taller. [pressed]: white, with a black line or arrow and
+ * no glow, like a held rail.
  */
-private fun DrawScope.drawTile(cx: Float, cy: Float, w: Float, h: Float, swipe: Swipe?, base: Float = h) {
+private fun DrawScope.drawTile(cx: Float, cy: Float, w: Float, h: Float, swipe: Swipe?, base: Float = h, pressed: Boolean = false) {
     val topLeft = Offset(cx - w / 2, cy - h / 2)
     val corner = base * 0.16f
     // A soft shadow under the tile, then the bevelled edge and the dark body.
     drawRoundRect(Color.Black.copy(alpha = 0.35f), Offset(topLeft.x, topLeft.y + base * 0.05f), Size(w, h), CornerRadius(corner))
     drawRoundRect(
-        Brush.verticalGradient(TILE_EDGE, startY = topLeft.y, endY = topLeft.y + h),
+        if (pressed) SolidColor(PRESSED_EDGE) else Brush.verticalGradient(TILE_EDGE, startY = topLeft.y, endY = topLeft.y + h),
         topLeft, Size(w, h), CornerRadius(corner),
     )
     val inset = maxOf(2f, base * 0.05f)
     drawRoundRect(
-        Brush.verticalGradient(TILE_BODY, startY = topLeft.y, endY = topLeft.y + h),
+        if (pressed) SolidColor(PRESSED_BODY) else Brush.verticalGradient(TILE_BODY, startY = topLeft.y, endY = topLeft.y + h),
         Offset(topLeft.x + inset, topLeft.y + inset), Size(w - inset * 2, h - inset * 2.4f), CornerRadius(corner * 0.8f),
     )
-    if (swipe == null) drawNoteLine(Offset(cx, cy), w * 0.3f, base, Color.White, Palette.tileGlow)
-    else drawArrow(Offset(cx, cy), base * 0.34f, swipe, Color.White, glow = Palette.tileGlow)
+    val ink = if (pressed) PRESSED_INK else Color.White
+    val glow = if (pressed) null else Palette.tileGlow
+    if (swipe == null) drawNoteLine(Offset(cx, cy), w * 0.3f, base, ink, glow)
+    else drawArrow(Offset(cx, cy), base * 0.34f, swipe, ink, glow = glow)
 }
 
 /**
@@ -806,15 +814,15 @@ private fun DrawScope.drawTile(cx: Float, cy: Float, w: Float, h: Float, swipe: 
  * and glow colour; the least recently used go first.
  */
 private class TileSprites {
-    private data class Key(val w: Float, val h: Int, val base: Float, val swipe: Swipe?, val glow: Color)
+    private data class Key(val w: Float, val h: Int, val base: Float, val swipe: Swipe?, val glow: Color, val pressed: Boolean)
 
     private val sprites = object : LinkedHashMap<Key, ImageBitmap>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Key, ImageBitmap>?) = size > MAX_SPRITES
     }
 
     /** Draws a tap tile as [drawTile] does, centred on ([cx], [cy]). */
-    fun draw(scope: DrawScope, cx: Float, cy: Float, w: Float, h: Float, swipe: Swipe?, base: Float) {
-        val key = Key(w, Math.round(h), base, swipe, Palette.tileGlow)
+    fun draw(scope: DrawScope, cx: Float, cy: Float, w: Float, h: Float, swipe: Swipe?, base: Float, pressed: Boolean = false) {
+        val key = Key(w, Math.round(h), base, swipe, Palette.tileGlow, pressed)
         val sprite = sprites.getOrPut(key) { render(scope, key) }
         // Whole pixels, so the tile stays as sharp as when it was drawn.
         val left = Math.round(cx - sprite.width / 2f).toFloat()
@@ -829,7 +837,7 @@ private class TileSprites {
         val height = key.h + pad * 2
         val image = ImageBitmap(width, height)
         CanvasDrawScope().draw(scope, scope.layoutDirection, androidx.compose.ui.graphics.Canvas(image), Size(width.toFloat(), height.toFloat())) {
-            drawTile(width / 2f, height / 2f, key.w, key.h.toFloat(), key.swipe, key.base)
+            drawTile(width / 2f, height / 2f, key.w, key.h.toFloat(), key.swipe, key.base, key.pressed)
         }
         return image
     }
@@ -971,6 +979,10 @@ private class WaveformImage private constructor(private val waveform: Waveform) 
 /** A tile's bevelled edge and dark body, top to bottom. */
 private val TILE_EDGE = listOf(Color(0xFF8A96A0), Color(0xFF3C464E))
 private val TILE_BODY = listOf(Color(0xFF232E31), Color(0xFF151C1E))
+/** A pressed tile (tap, hold or rail): light edge, white body, black line. */
+private val PRESSED_EDGE = Color(0xFFC9CED6)
+private val PRESSED_BODY = Color.White
+private val PRESSED_INK = Color.Black
 
 /** A tap tile's width, as a fraction of the lane width. Holds and rails are as wide. */
 private const val TILE_WIDTH = 0.74f
@@ -1315,12 +1327,12 @@ private fun DrawScope.drawRail(
         }
     }
     tilePart(tileW, below, above, Color.Black.copy(alpha = 0.35f), dy = tileH * 0.05f)
-    tilePart(tileW, below, above, if (pressed) Color(0xFFC9CED6) else Color(0xFF6A7680))
-    tilePart(tileW - inset * 2, below - inset * 1.4f, above - inset, if (pressed) Color.White else Color(0xFF1B2426), radius = corner * 0.8f)
+    tilePart(tileW, below, above, if (pressed) PRESSED_EDGE else Color(0xFF6A7680))
+    tilePart(tileW - inset * 2, below - inset * 1.4f, above - inset, if (pressed) PRESSED_BODY else Color(0xFF1B2426), radius = corner * 0.8f)
     // The line along the rail: as thick as a tap's line. Its head (a line across for a hold, a dot
     // for a rail) is part of the same path, so the glow does not pile up where they meet.
     val thick = tileH * 0.1f
-    val ink = if (pressed) Color.Black else Color.White
+    val ink = if (pressed) PRESSED_INK else Color.White
     val centrePath = roundedPath(centre, closed = false) { bend * 0.6f }
     val dot = tileH * 0.13f
     if (!pressed) {

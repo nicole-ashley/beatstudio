@@ -188,6 +188,12 @@ class PlaySession(
     /** The note at [index] of [events] and [noteIndex]. */
     fun note(index: Int): Note = notes[index]
     fun isHeld(index: Int) = states[index] is State.Holding
+    /** Whether note [index] was touched in time: being swiped or held, or done and not missed. */
+    fun wasPressed(index: Int): Boolean = when (val s = states[index]) {
+        State.Pending -> false
+        is State.Done -> s.judgement != Judgement.Miss
+        else -> true
+    }
     /** How the press of a hold or rail that is being held was judged, or null when it is not held. */
     fun heldJudgement(index: Int): Judgement? = (states[index] as? State.Holding)?.startJudgement
     // Equal notes can appear twice, so the lookup is by equality, then by identity among the matches.
