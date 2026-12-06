@@ -24,6 +24,8 @@ import kiwi.ashley.nicole.beatstudio.core.export.SongSettings
 import kiwi.ashley.nicole.beatstudio.core.export.SongExport
 import kiwi.ashley.nicole.beatstudio.core.model.BeatstarChart
 import kiwi.ashley.nicole.beatstudio.core.model.Difficulty
+import kiwi.ashley.nicole.beatstudio.platform.AndroidPlatform
+import kiwi.ashley.nicole.beatstudio.platform.toDocRef
 import kiwi.ashley.nicole.beatstudio.storage.SafFiles
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -50,6 +52,7 @@ data class GameApp(val packageName: String, val label: String)
 
 class ExportViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("export", Context.MODE_PRIVATE)
+    private val platform = AndroidPlatform.get(app)
     private val files = SafFiles(app)
     private val main = Handler(Looper.getMainLooper())
 
@@ -238,24 +241,24 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
     /** The song's `.wem`, and whether it already holds the offset as silence (see [SongExport.wholeBeatAlignment]). */
     private class GameAudio(val wem: ByteArray, val aligned: Boolean)
 
-    private fun gameAudio(inp: ExportInput): GameAudio {
+    private suspend fun gameAudio(inp: ExportInput): GameAudio {
         val uri = requireNotNull(inp.musicUri) { "Load the music in the player first" }
         beatstarWem(uri)?.let { return GameAudio(it, aligned = false) }
         report("Decoding the music...", 0f)
-        var decoded: DecodedAudio? = AudioDecoder.decode(getApplication(), uri) { p -> report(null, 0.5f * p) }
+        var decoded: DecodedAudio? = platform.audioDecoder.decodeAll(uri.toDocRef()) { p -> report(null, 0.5f * p) }
         val channels = decoded!!.channels
         val inRate = decoded.sampleRate
         // Audio we write ourselves takes the offset (a little silence in front), so the notes
         // only move by whole beats and stay on the grid when the song is opened again.
         val silence = SongExport.wholeBeatAlignment(inp.bpm, inp.offsetSeconds).second
         // Each step drops the copy before it, so at most two copies of the song are in memory.
-        return if (VorbisEncoder.available) {
+        return if (platform.vorbis.available) {
             // Wwise Vorbis like the community converter makes: 44.1 kHz stereo, libvorbis quality 0.4.
             report("Converting to 44.1 kHz...", 0.5f)
             var pcm: ByteArray? = Resampler.resample(decoded.pcm, channels, inRate, VORBIS_RATE) { p -> report(null, 0.5f + 0.1f * p) }
             decoded = null
             report("Encoding the music...", 0.6f)
-            val ogg = VorbisEncoder.encode(
+            val ogg = platform.vorbis.encode(
                 pcm!!, channels, VORBIS_RATE, VORBIS_QUALITY, outChannels = 2,
                 silenceFrames = SongExport.padFrames(silence, VORBIS_RATE),
             ) { p -> report(null, 0.6f + 0.35f * p) }
