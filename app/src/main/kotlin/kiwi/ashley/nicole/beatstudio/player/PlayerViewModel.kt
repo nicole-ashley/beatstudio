@@ -20,6 +20,7 @@ import kotlinx.coroutines.withContext
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -632,7 +633,15 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private fun buildPlayer(): ExoPlayer {
         val context = getApplication<Application>()
         val extractors = DefaultExtractorsFactory().setMp3ExtractorFlags(Mp3Extractor.FLAG_ENABLE_INDEX_SEEKING)
-        return ExoPlayer.Builder(context, DefaultMediaSourceFactory(context, extractors)).build()
+        val player = ExoPlayer.Builder(context, DefaultMediaSourceFactory(context, extractors)).build()
+        player.addListener(object : Player.Listener {
+            // The music stops while it buffers: the song clock waits for it to be heard again.
+            override fun onPlaybackStateChanged(state: Int) {
+                val vm = this@PlayerViewModel
+                if (state == Player.STATE_BUFFERING && vm.isPlaying) vm.clock.seek(vm.clock.now())
+            }
+        })
+        return player
     }
 
     /** Starts judging again from the current position, without moving the music. */
@@ -965,8 +974,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             barStart = barStartBeat,
             soundLeadMs = soundLeadMs,
         )
-        // The player's own position is exact to the millisecond; the smoothed clock can lag it a little.
-        val exact = { player?.let { heardMs(it) / 1000.0 } ?: now }
+        // The song clock, not the player's position: over Bluetooth that wanders (see PlaybackClock).
+        val exact = { clock.now() }
         scheduler.update(cueFinder, isPlaying, now, exact, rate, options)
     }
 
@@ -1306,6 +1315,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private fun setAudioDelay(ms: Int) {
         if (ms != audioDelayMs) clearTimings()
         audioDelayMs = ms
+        clock.resettle()
     }
 
     /** Another output device: its own audio delay. */

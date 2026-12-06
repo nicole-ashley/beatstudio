@@ -42,9 +42,8 @@ class CueScheduler(private val clicks: ClickPlayer, private val buzzer: Buzzer?)
     }
 
     /**
-     * Called every frame. [now] is the song time, [exactNow] the same instant from the music
-     * player's own position when there is one (exact to the millisecond; the smoothed clock can
-     * lag it a little). [rate] is the music speed.
+     * Called every frame. [now] is the song time at the start of the frame, [exactNow] the song
+     * time at the moment it is called, to place cues to the millisecond. [rate] is the music speed.
      */
     fun update(cues: Cues, playing: Boolean, now: Double, exactNow: () -> Double, rate: Double, options: CueOptions) {
         val key = listOf(playing, cues, rate, options)
