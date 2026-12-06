@@ -4,11 +4,9 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -16,7 +14,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -25,6 +22,7 @@ import kiwi.ashley.nicole.beatstudio.export.ExportViewModel
 import kiwi.ashley.nicole.beatstudio.online.YouTubeViewModel
 import kiwi.ashley.nicole.beatstudio.player.PlayerViewModel
 import kiwi.ashley.nicole.beatstudio.ui.AboutScreen
+import kiwi.ashley.nicole.beatstudio.ui.AppSurface
 import kiwi.ashley.nicole.beatstudio.ui.BeatstudioTheme
 import kiwi.ashley.nicole.beatstudio.ui.AudioDelayScreen
 import kiwi.ashley.nicole.beatstudio.ui.BusyDialog
@@ -34,7 +32,6 @@ import kiwi.ashley.nicole.beatstudio.ui.ExportScreen
 import kiwi.ashley.nicole.beatstudio.ui.HistoryScreen
 import kiwi.ashley.nicole.beatstudio.ui.LoadScreen
 import kiwi.ashley.nicole.beatstudio.ui.LoadStep
-import kiwi.ashley.nicole.beatstudio.ui.Palette
 import kiwi.ashley.nicole.beatstudio.ui.PlayerScreen
 import kiwi.ashley.nicole.beatstudio.ui.ProjectScreen
 import kiwi.ashley.nicole.beatstudio.ui.TempoScreen
@@ -53,7 +50,7 @@ class MainActivity : ComponentActivity() {
             val vm: PlayerViewModel = viewModel()
             // The app's palette follows the open project's colours.
             BeatstudioTheme(vm.songColours) {
-                Surface(Modifier.fillMaxSize().background(Palette.backdrop), color = Color.Transparent, contentColor = Palette.onSurface) {
+                AppSurface {
                     Box(Modifier.safeDrawingPadding()) {
                         val exportVm: ExportViewModel = viewModel()
                         val youTubeVm: YouTubeViewModel = viewModel()

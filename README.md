@@ -3,6 +3,12 @@
 An Android app to create, edit and test Beatstar custom charts, and export them as mod song folders
 for the Beatstar replacement and Beatclone mods.
 
+<p>
+  <img src="docs/screenshots/editor.png" width="250" alt="Editor">
+  <img src="docs/screenshots/tempo.png" width="250" alt="Tempo page">
+  <img src="docs/screenshots/test.png" width="250" alt="Test mode">
+</p>
+
 ## Modules
 
 | Module | What it is |
@@ -24,6 +30,15 @@ one. Without the Android SDK, set `BEATSTUDIO_CORE_ONLY=1` to build only `core`.
 
 The native Vorbis encoder (`app/src/main/cpp`) downloads libogg 1.3.5 and libvorbis 1.3.7 on the first
 build, so that build needs internet.
+
+### Screenshots
+
+The images above come from `app/src/test/.../ReadmeScreenshots.kt` (Roborazzi, a made-up chart).
+To update them:
+
+```sh
+./gradlew :app:recordRoborazziDebug   # writes docs/screenshots/
+```
 
 ### Release signing
 
