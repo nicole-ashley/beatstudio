@@ -7,6 +7,7 @@ import kiwi.ashley.nicole.beatstudio.core.bundle.BundleRename
 import kiwi.ashley.nicole.beatstudio.core.bundle.SerializedFile
 import kiwi.ashley.nicole.beatstudio.core.bundle.TextAssetBundleSpec
 import kiwi.ashley.nicole.beatstudio.core.bundle.UnityBundle
+import kiwi.ashley.nicole.beatstudio.core.image.Etc1
 
 /** Size and format of the cover texture in an artwork.bundle. */
 data class ArtworkTexture(val width: Int, val height: Int, val format: Int, val mipCount: Int, val imageSize: Int) {
@@ -30,6 +31,25 @@ object ArtworkBundle {
 
     /** Bytes of ETC1 data [write] takes: 4 bits per pixel. */
     const val ETC1_SIZE = SIZE * SIZE / 2
+
+    /**
+     * ETC1 data for [write] from [argb], [SIZE] x [SIZE] pixels (0xAARRGGBB, alpha ignored), top row
+     * first. Unity stores textures bottom row first, so the rows are flipped.
+     */
+    fun encodeCover(argb: IntArray): ByteArray {
+        require(argb.size == SIZE * SIZE) { "Expected ${SIZE}x$SIZE pixels, got ${argb.size}" }
+        val rgb = ByteArray(SIZE * SIZE * 3)
+        var o = 0
+        for (y in SIZE - 1 downTo 0) {
+            for (x in 0 until SIZE) {
+                val p = argb[y * SIZE + x]
+                rgb[o++] = (p shr 16).toByte()
+                rgb[o++] = (p shr 8).toByte()
+                rgb[o++] = p.toByte()
+            }
+        }
+        return Etc1.encode(rgb, SIZE, SIZE)
+    }
 
     /**
      * Writes an artwork.bundle from [etc1], ETC1 blocks for a [SIZE] x [SIZE] picture, bottom row

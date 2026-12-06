@@ -1,7 +1,10 @@
 package kiwi.ashley.nicole.beatstudio.core
 
 import kiwi.ashley.nicole.beatstudio.core.update.AppVersion
+import kiwi.ashley.nicole.beatstudio.core.update.InstallResult
 import kiwi.ashley.nicole.beatstudio.core.update.ReleaseChannel
+import kiwi.ashley.nicole.beatstudio.core.update.StartupChannel
+import kiwi.ashley.nicole.beatstudio.core.update.UpdateState
 import kiwi.ashley.nicole.beatstudio.core.update.Updates
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -82,6 +85,33 @@ class UpdatesTest {
         assertNull(Updates.channelAfterInstall(ReleaseChannel.Stable, "nonsense"))
         assertEquals(ReleaseChannel.Beta, v("0.2.0-beta.3").channel)
         assertEquals(ReleaseChannel.Stable, v("0.2.0").channel)
+    }
+
+    @Test
+    fun `the first start after an install sets the channel once`() {
+        assertEquals(StartupChannel(ReleaseChannel.Beta, updatable = true, save = true), Updates.startupChannel(null, -1, "0.2.0-beta.3", 40))
+        assertEquals(StartupChannel(ReleaseChannel.Stable, updatable = true, save = false), Updates.startupChannel(ReleaseChannel.Stable, 40, "0.2.0-beta.3", 40))
+        assertEquals(StartupChannel(ReleaseChannel.Beta, updatable = true, save = true), Updates.startupChannel(ReleaseChannel.Beta, 40, "0.2.0", 41))
+        assertEquals(StartupChannel(ReleaseChannel.Stable, updatable = false, save = false), Updates.startupChannel(null, -1, "0.2.0-pr49.335", 41))
+    }
+
+    @Test
+    fun `a check offers a newer release with an APK for the device`() {
+        val available = Updates.check(releasesJson, ReleaseChannel.Beta, "0.1.0", listOf("arm64-v8a"))
+        assertEquals("https://x/b3-arm64.apk", (available as UpdateState.Available).apk.url)
+        assertEquals(UpdateState.UpToDate, Updates.check(releasesJson, ReleaseChannel.Stable, "0.1.0", listOf("arm64-v8a")))
+        assertEquals(UpdateState.UpToDate, Updates.check(releasesJson, ReleaseChannel.Beta, "0.2.0-beta.3", listOf("arm64-v8a")))
+    }
+
+    @Test
+    fun `a cancelled install is offered again`() {
+        val release = Updates.parseReleases(releasesJson)[0]
+        val installing = UpdateState.Installing(release)
+        val abis = listOf("arm64-v8a")
+        assertEquals(UpdateState.UpToDate, Updates.afterInstall(installing, InstallResult.Success, abis))
+        assertEquals(UpdateState.Available(release, release.apkFor(abis)!!), Updates.afterInstall(installing, InstallResult.Cancelled, abis))
+        assertEquals(UpdateState.Failed("Install failed"), Updates.afterInstall(installing, InstallResult.Failed, abis))
+        assertEquals(UpdateState.Failed("Install failed"), Updates.afterInstall(UpdateState.Idle, InstallResult.Cancelled, abis))
     }
 
     @Test

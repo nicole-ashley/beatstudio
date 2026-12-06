@@ -27,6 +27,19 @@ class JvmParityTest {
     }
 
     @Test
+    fun `SeededRandom matches java util Random`() {
+        for (seed in listOf(0L, 7L, 42L, -1L, Long.MAX_VALUE)) {
+            val ours = SeededRandom(seed)
+            val theirs = java.util.Random(seed)
+            repeat(1000) {
+                assertEquals(theirs.nextDouble(), ours.nextDouble())
+                // Java takes the log and root with StrictMath: the last bit can differ.
+                assertEquals(theirs.nextGaussian(), ours.nextGaussian(), 1e-12)
+            }
+        }
+    }
+
+    @Test
     fun `degrees matches Math toDegrees`() {
         val random = Random(7)
         repeat(10_000) {

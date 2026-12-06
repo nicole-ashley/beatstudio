@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.dp
 import kiwi.ashley.nicole.beatstudio.core.update.AppRelease
 import kiwi.ashley.nicole.beatstudio.core.update.ReleaseChannel
 import kiwi.ashley.nicole.beatstudio.update.AppUpdater
-import kiwi.ashley.nicole.beatstudio.update.UpdateState
+import kiwi.ashley.nicole.beatstudio.core.update.UpdateState
 
 /** The About page's updates: the release channel, where the update stands, and its action. */
 @Composable

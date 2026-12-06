@@ -48,6 +48,10 @@ import kiwi.ashley.nicole.beatstudio.core.moonscraper.MoonscraperWriter
 import kiwi.ashley.nicole.beatstudio.core.moonscraper.RailMode
 import kiwi.ashley.nicole.beatstudio.core.moonscraper.SongMeta
 import kiwi.ashley.nicole.beatstudio.core.play.Cues
+import kiwi.ashley.nicole.beatstudio.core.play.CueOptions
+import kiwi.ashley.nicole.beatstudio.core.play.CueScheduler
+import kiwi.ashley.nicole.beatstudio.core.play.HapticKind
+import kiwi.ashley.nicole.beatstudio.core.audio.ClickSound
 import kiwi.ashley.nicole.beatstudio.core.audio.BeatAlign
 import kiwi.ashley.nicole.beatstudio.core.audio.PlaybackClock
 import kiwi.ashley.nicole.beatstudio.core.audio.ScrubAudio
@@ -959,7 +963,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private fun ensureCuePlayers(): CueScheduler {
         val c = clicks ?: ClickPlayer().also { clicks = it }
         val b = buzzer ?: Buzzer(getApplication()).also { buzzer = it }
-        return cueScheduler ?: CueScheduler(c, b).also { cueScheduler = it }
+        return cueScheduler ?: CueScheduler(c, b, System::nanoTime).also { cueScheduler = it }
     }
 
     /** Schedules the song's metronome and (outside Test) note hit sounds; see [CueScheduler]. */
@@ -989,11 +993,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         // In play mode, sound and feel only the notes the player actually hit.
         val hits = fresh.filter { it.judgement != Judgement.Miss }
         if (hits.isEmpty()) return
-        if (hitSounds) clicks?.play(ClickPlayer.Sound.Hit)
+        if (hitSounds) clicks?.play(ClickSound.Hit)
         if (vibrateNotes) {
             // As in the game: each hit vibrates, and the note's own vibration (when it is due) is
             // dropped after a Perfect+ hit, so feeling two vibrations means the timing was off.
-            buzzer?.now(Buzzer.Kind.Note)
+            buzzer?.now(HapticKind.Note)
             for (h in hits) {
                 if (h.judgement == Judgement.PerfectPlus && !h.end) {
                     cueScheduler?.cancelNoteVibration(s.timing.secondsAt(s.note(h.noteIndex).startBeat))
@@ -1484,7 +1488,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             r.down(pointer, laneX, tapNow())
             measuredLatenessMs = r.measuredLateness?.let { Math.round(it * 1000).toInt() }
         }
-        if (hitSounds) clicks?.play(ClickPlayer.Sound.Hit)
+        if (hitSounds) clicks?.play(ClickSound.Hit)
     }
 
     /** The finger moved; sliding into another lane while recording makes a rail. */

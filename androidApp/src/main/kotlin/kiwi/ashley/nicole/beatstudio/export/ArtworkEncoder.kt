@@ -10,11 +10,8 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.net.Uri
-import android.opengl.ETC1
 import kiwi.ashley.nicole.beatstudio.core.export.ArtworkBundle
 import kiwi.ashley.nicole.beatstudio.storage.decodeSampled
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 
 /** Makes the cover picture for an artwork bundle: 512 x 512, ETC1. */
 object ArtworkEncoder {
@@ -65,24 +62,10 @@ object ArtworkEncoder {
         return etc1(bitmap)
     }
 
-    /** ETC1 blocks, bottom row first as Unity stores textures. */
     private fun etc1(bitmap: Bitmap): ByteArray {
         val pixels = IntArray(SIZE * SIZE)
         bitmap.getPixels(pixels, 0, SIZE, 0, 0, SIZE, SIZE)
         bitmap.recycle()
-        val rgb = ByteBuffer.allocateDirect(SIZE * SIZE * 3).order(ByteOrder.nativeOrder())
-        for (y in SIZE - 1 downTo 0) {
-            for (x in 0 until SIZE) {
-                val p = pixels[y * SIZE + x]
-                rgb.put((p shr 16).toByte())
-                rgb.put((p shr 8).toByte())
-                rgb.put(p.toByte())
-            }
-        }
-        rgb.position(0)
-        val encoded = ByteBuffer.allocateDirect(ETC1.getEncodedDataSize(SIZE, SIZE)).order(ByteOrder.nativeOrder())
-        ETC1.encodeImage(rgb, SIZE, SIZE, 3, SIZE * 3, encoded)
-        encoded.position(0)
-        return ByteArray(encoded.capacity()).also { encoded.get(it) }
+        return ArtworkBundle.encodeCover(pixels)
     }
 }
