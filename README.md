@@ -3,16 +3,16 @@
 An Android app to play, test, edit and create Beatstar custom charts, and export them in the
 format the Beatstar mods (Beatstar replacement and Beatclone) load.
 
-Status: **step 4 of 4**. The chart format core, a chart player/tester, a live composer (record notes
-by tapping along the song) and direct export to a mod song folder work. Converted music is written as Wwise Vorbis (44.1 kHz,
+Song projects, a chart editor, a live composer (record notes by tapping along the song), a chart
+tester and direct export to a mod song folder all work. Converted music is written as Wwise Vorbis (44.1 kHz,
 like the community WAV to WEM converter; confirmed to play in the game), with 48 kHz PCM as the fallback.
 
 ## Modules
 
 | Module | What it is |
 | --- | --- |
-| `core` | Pure Kotlin (JVM), no Android. Chart model, ChartProto encoder/decoder, UnityFS bundle reader, Moonscraper `.chart` reader and converter, and the play logic (timing, layout, judging). |
-| `app` | Jetpack Compose app: load a chart and your own music, then watch or play it. |
+| `core` | Pure Kotlin (JVM), no Android. Chart model, ChartProto encoder/decoder, UnityFS bundle reader and writer, Moonscraper `.chart` reader, converter and writer, Wwise audio, the editing, tempo and chart-check logic, the play logic (timing, layout, judging, score), song projects and export. |
+| `app` | Jetpack Compose app: song projects, the editor (Edit, Test, Record), the tempo page, export to Beatstar, and updates. |
 
 ## Build
 
@@ -136,7 +136,9 @@ YouTube changes; downloading from YouTube is against its terms, so the app is fo
    The position bar under the track shows the music's waveform, so loud and quiet parts are easy to find.
    Pause stays where the music is. The back button next to Play returns to where you last pressed
    play (to hear a section again); press it again to go to the start of the song.
-   **Project** (Project settings): the song title, artist and cover, the tempo (**Edit** opens the Tempo page), music speed (50 to 100%), metronome and hit sounds (useful without
+   **Project** (Project settings): the song title, artist, id, cover, music and colours, the difficulty, the
+   tempo (**Edit** opens the Tempo page) and the history. The gear (Editor settings): music speed (50, 75 or
+   100%), recording snap, audio and tap delays, metronome and note sounds and vibration (useful without
    music), scrub sound, and scroll time. The metronome is on by default when no music is loaded.
 
 ## Song projects
@@ -144,8 +146,9 @@ YouTube changes; downloading from YouTube is against its terms, so the app is fo
 Every song is a project: a folder that holds everything about it, so it can be worked on over many
 sessions. The first time, the app asks for a **projects folder** (any folder on the phone; each project
 is a folder inside it). The first page lists the projects (the last one first) under **Continue a
-project**; tap one to open it where you left it. **Open a project folder** opens a project kept
-somewhere else. **Start a new project** opens a chart, a song folder or an empty chart as before; the
+project**; tap one to open it where you left it. **Hide** in a project's menu takes it off the list (the folder
+stays); **Show hidden** brings hidden projects back. **Open a project folder** opens a project kept
+somewhere else. **Start a new project** starts from a song, a chart or a song folder (see above); the
 project is made as soon as the tempo page or the editor opens, with a copy of the music.
 
 Projects save by themselves every few seconds and when you leave the app (the bar under the
@@ -153,8 +156,8 @@ transport says "saved"). In the editor, **Project** opens the **Project settings
 project's name; the folder is renamed after it when the page closes), the artist, the song's
 **unique id** (made with the project; **New id** picks another), the cover picture and the music (**Change** swaps it
 while the editor stays open), then the difficulty, whether the export uses its default speeds and perfect sizes,
-the tempo and the other settings. The export uses the title, artist, cover and music. **Export** in the editor is a menu: **Chart** writes a Moonscraper `.chart` (with the
-tempo) for other tools, and **Beatstar** opens the export page below. Before writing a `.chart`, the
+the tempo and the other settings. The export uses the title, artist, cover and music. **Export** in the editor is a menu: **Moonscraper .chart** writes a Moonscraper `.chart` (with the
+tempo) for other tools, and **Beatstar (mod song folder)** opens the export page below. Before writing a `.chart`, the
 app warns when some notes would not come back the same: a note on the lane where a hold or rail
 started while it is still going (Moonscraper shortens the sustain), or a note the `.chart`
 conventions cannot tell apart from another (checked by writing the file and reading it back). The
@@ -238,8 +241,8 @@ tempo was right keep their place in the music).
 
 ## Composing
 
-Open a chart, or press **New empty chart**, pick the music and find its tempo, then choose
-**Record** in the editor. In record mode, play only listens; the red **record** button next to
+Start a new project from a song (**From YouTube Music** or **From a local audio file**) for an empty
+chart, or from an existing chart, find the tempo, then choose **Record** in the editor. In record mode, play only listens; the red **record** button next to
 the Record chip plays and records (press it again, or pause, to stop).
 
 - **While the song plays**, touch the lanes along the music: a short touch makes a tap, a touch held
@@ -257,13 +260,13 @@ the Record chip plays and records (press it again, or pause, to stop).
   The audio delay is how much later sound is heard than the phone reports (longer with Bluetooth), kept
   for each output device. The song clock runs that much behind the music player, so the track,
   vibrations and touches follow what is heard, and clicks are played that much earlier. **Calibrate**
-  plays a 120 BPM metronome that clicks and vibrates: move the sound **Sooner** or **Later** until each
-  click comes with its vibration. The tempo page offers it when a Bluetooth device has no audio delay
+  plays a 120 BPM metronome that clicks and vibrates: use **Vibrate sooner** or **Vibrate later** until
+  each click comes with its vibration. The tempo page offers it when a Bluetooth device has no audio delay
   yet. The tap delay (one for the app) is taken off every timed touch: tap tempo, recording and Test.
   While you record, the app measures how far your touches are from the nearest beat (median of the last
   touches near a beat); when they are 20 ms or more off, **Correct** adds that to the tap delay. Late touches matter: with a 1/4 snap, a touch 70 ms late at 120 BPM snaps one step late. Lower music speed makes fast parts easier to record.
-- **Save** writes a Moonscraper `.chart` (the same conventions the converter reads, so it opens again in
-  this app and in Moonscraper). The audio offset goes into `[Song] Offset`.
+- **Export > Moonscraper .chart** writes a Moonscraper `.chart` (the same conventions the converter reads,
+  so it opens again in this app and in Moonscraper). The audio offset goes into `[Song] Offset`.
 
 ## Testing
 
@@ -386,7 +389,7 @@ screen width.
 
 ## Exporting to Beatstar
 
-**Export to Beatstar** (**Export > Beatstar** in the editor) writes a mod song folder into
+**Export to Beatstar** (**Export > Beatstar (mod song folder)** in the editor) writes a mod song folder into
 `beatstar/songs` (pick that folder once; the app remembers it). The Beatstar and Beatclone mod builds
 read the same folder. The title, artist, song id, cover, difficulty and Deluxe come from the
 project (set them in **Project settings**); the export page only shows them. The folder holds:
@@ -441,10 +444,8 @@ otherwise choose the game app once (**Choose game**, beside Export & play): the 
 when it starts: if it was already running, tap **Support** in its menu to reload the songs without
 restarting it. The mods have no known way to open a given song directly.
 
-Wwise Vorbis cannot be encoded on the phone: Wwise's codebooks are fixed and no open encoder exists.
-
 A new chart gets five equal stages over the song (on whole bars) with the Normal difficulty's default
-speeds and perfect sizes. Effects are not recorded yet; edit them in Moonscraper for now.
+speeds and perfect sizes. Recording makes no effects; add them with the **Mark** tool.
 
 Hit windows and the scroll scale are approximations for testing, not the game's exact values.
 
