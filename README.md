@@ -11,20 +11,25 @@ like the community WAV to WEM converter; confirmed to play in the game), with 48
 
 | Module | What it is |
 | --- | --- |
-| `core` | Pure Kotlin (JVM), no Android. Chart model, ChartProto encoder/decoder, UnityFS bundle reader, Moonscraper `.chart` reader and converter, and the play logic (timing, layout, judging). |
-| `app` | Jetpack Compose app: load a chart and your own music, then watch or play it. |
+| `core` | Kotlin Multiplatform common code, no Android or JVM APIs. Chart model, ChartProto encoder/decoder, UnityFS bundle reader, Moonscraper `.chart` reader and converter, and the play logic (timing, layout, judging). Targets: JVM, and iOS (compile check only, see below). |
+| `androidApp` | Jetpack Compose app: load a chart and your own music, then watch or play it. |
+
+The code is being restructured so that an iOS app can be added later without changing the shared code.
+`core` already compiles for iOS: CI builds its common code as an iOS `.klib` on Linux, so a JVM-only call
+in common code fails the build. The rules for new code are in [CLAUDE.md](CLAUDE.md).
 
 ## Build
 
 Requirements: JDK 17 or newer. The app also needs the Android SDK (Android Studio installs it).
 
 ```sh
-./gradlew :core:test          # format tests, no Android SDK needed
-./gradlew :app:assembleDebug  # debug APKs in app/build/outputs/apk/debug/
+./gradlew :core:jvmTest                # format tests, no Android SDK needed
+./gradlew :core:compileKotlinIosArm64   # check that core's common code compiles for iOS
+./gradlew :androidApp:assembleDebug     # debug APKs in androidApp/build/outputs/apk/debug/
 ```
 
-`assembleDebug` builds one APK per ABI (`app-arm64-v8a-debug.apk`, `app-armeabi-v7a-debug.apk`,
-`app-x86_64-debug.apk`, `app-x86-debug.apk`) and `app-universal-debug.apk`, which runs on all of them.
+`assembleDebug` builds one APK per ABI (`androidApp-arm64-v8a-debug.apk`, `androidApp-armeabi-v7a-debug.apk`,
+`androidApp-x86_64-debug.apk`, `androidApp-x86-debug.apk`) and `androidApp-universal-debug.apk`, which runs on all of them.
 Most phones use `arm64-v8a`; `adb shell getprop ro.product.cpu.abi` shows a device's ABI.
 
 On a machine without the Android SDK, set `BEATSTUDIO_CORE_ONLY=1` to build and test only `core`.
@@ -47,7 +52,7 @@ override the version, app ID and app name (CI sets them).
 
 ### CI
 
-`.github/workflows/build.yml` runs the core tests and `assembleRelease` on every build:
+`.github/workflows/build.yml` runs the core tests, the iOS compile check of `core` and `assembleRelease` on every build:
 
 | Event | Output | Version | App ID |
 | --- | --- | --- | --- |
@@ -87,7 +92,7 @@ built in the tests. **Never commit game or community bundles.** To check the cod
 bundles you own, keep them outside the repository and run:
 
 ```sh
-BEATSTUDIO_SAMPLES=/path/to/bundles ./gradlew :core:test
+BEATSTUDIO_SAMPLES=/path/to/bundles ./gradlew :core:jvmTest
 ```
 
 Every chart bundle there must decode and re-encode byte for byte, community-built chart and audio bundles
@@ -116,7 +121,7 @@ YouTube changes; downloading from YouTube is against its terms, so the app is fo
 2. **Music** (after a chart file): pick an audio file (MP3, OGG, FLAC...) or Beatstar
    audio: an `audio.bundle`, a game cache `__data` file or a `.wem`, or continue without music. Wwise
    Vorbis audio is converted to Ogg Vorbis on the phone (a port of ww2ogg, BSD licence, see
-   `core/src/main/resources/kiwi/ashley/nicole/beatstudio/core/audio/WW2OGG-LICENSE.txt`). A song folder's
+   `core/codebooks/WW2OGG-LICENSE.txt`). A song folder's
    `audio.bundle` is loaded automatically.
    A `chart.bundle` stores no audio offset: exports move every note by it instead, so the notes
    match the music but the grid and metronome would not. Once the waveform is read, the app finds
@@ -409,7 +414,7 @@ project (set them in **Project settings**); the export page only shows them. The
   Vorbis, ADPCM, Opus or 48 kHz PCM) is reused as it is; any other file (MP3, OGG, FLAC, WAV...) is
   decoded, resampled to 44.1 kHz stereo, encoded with libvorbis (quality 0.4) and rewritten as a Wwise
   Vorbis `.wem` (`WwiseVorbisWriter` in `core`): the same layout as the community WAV to WEM
-  converter's files. libvorbis is built with the NDK from `app/src/main/cpp`; CMake downloads the
+  converter's files. libvorbis is built with the NDK from `androidApp/src/main/cpp`; CMake downloads the
   libogg 1.3.5 and libvorbis 1.3.7 sources on the first build, so that build needs internet. When the
   native library is missing, the app falls back to an uncompressed 48 kHz PCM `.wem`, which plays in
   the game on Android, sometimes with a little crackling, but is not yet confirmed on iOS. ADPCM and Opus `.wem` files we wrote ourselves did
@@ -507,7 +512,7 @@ FOR A PARTICULAR PURPOSE. See [LICENSE](LICENSE) for the full text.
 
 SPDX: `GPL-3.0-or-later`. Anyone who gets an APK must also be able to get its source under the same licence.
 
-Third-party code in the APK keeps its own licence; the texts are in `app/src/main/assets/licenses/`
+Third-party code in the APK keeps its own licence; the texts are in `androidApp/src/main/assets/licenses/`
 and on the app's About page (the build adds this repository's `LICENSE` and the ww2ogg licence there):
 
 | Component | Licence |
