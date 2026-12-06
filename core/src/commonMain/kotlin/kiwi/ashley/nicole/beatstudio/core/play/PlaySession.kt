@@ -146,6 +146,8 @@ class PlaySession(
 
     private val states = Array<State>(notes.size) { State.Pending }
     private val pointerNotes = HashMap<Long, Int>()
+    /** Taps that were hit, by the finger that hit them, until it lets go. */
+    private val tapFingers = HashMap<Long, Int>()
     /** Where each finger is, in lanes (see the class comment). */
     private val pointerX = HashMap<Long, Double>()
     /** The lane each finger came down in. */
@@ -188,11 +190,10 @@ class PlaySession(
     /** The note at [index] of [events] and [noteIndex]. */
     fun note(index: Int): Note = notes[index]
     fun isHeld(index: Int) = states[index] is State.Holding
-    /** Whether note [index] was touched in time: being swiped or held, or done and not missed. */
-    fun wasPressed(index: Int): Boolean = when (val s = states[index]) {
-        State.Pending -> false
-        is State.Done -> s.judgement != Judgement.Miss
-        else -> true
+    /** Whether a finger is on note [index] now: a tap hit and not let go yet, or a swipe or hold in progress. */
+    fun isPressed(index: Int): Boolean = when (states[index]) {
+        is State.AwaitingSwipe, is State.Holding -> true
+        else -> index in tapFingers.values
     }
     /** How the press of a hold or rail that is being held was judged, or null when it is not held. */
     fun heldJudgement(index: Int): Judgement? = (states[index] as? State.Holding)?.startJudgement
@@ -263,7 +264,11 @@ class PlaySession(
         pointerNotes[pointer] = best
         when {
             note is Note.Tap && note.swipe != null -> states[best] = State.AwaitingSwipe(pointer, bestError)
-            note is Note.Tap -> finish(best, windows.judge(bestError, perfectSizeAt(t)), t, bestError)
+            note is Note.Tap -> {
+                val j = windows.judge(bestError, perfectSizeAt(t))
+                finish(best, j, t, bestError)
+                if (j != Judgement.Miss) tapFingers[pointer] = best
+            }
             else -> {
                 val j = windows.judge(bestError, perfectSizeAt(t))
                 if (j == Judgement.Miss) {
@@ -284,6 +289,7 @@ class PlaySession(
     }
 
     fun pointerUp(pointer: Long, t: Double) {
+        tapFingers.remove(pointer)
         val i = pointerNotes.remove(pointer)
         if (i == null) {
             pointerX.remove(pointer)

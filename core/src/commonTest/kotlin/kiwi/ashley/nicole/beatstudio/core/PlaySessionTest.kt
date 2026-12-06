@@ -40,13 +40,15 @@ class PlaySessionTest {
     }
 
     @Test
-    fun `taps count as pressed once hit but not when missed`() {
+    fun `a hit tap is pressed until its finger lets go`() {
         val s = PlaySession(chart(Note.Tap(1.0, 1), Note.Tap(2.0, 2)), timing)
-        assertEquals(false, s.wasPressed(0))
+        assertEquals(false, s.isPressed(0))
         s.pointerDown(1, 1.0, 1.0)
-        assertEquals(true, s.wasPressed(0))
+        assertEquals(true, s.isPressed(0))
+        s.pointerUp(1, 1.08)
+        assertEquals(false, s.isPressed(0))
         s.update(3.0)
-        assertEquals(false, s.wasPressed(1))
+        assertEquals(false, s.isPressed(1))
     }
 
     @Test

@@ -612,9 +612,9 @@ fun PlayfieldCanvas(
                 }
             }
             when (note) {
-                // Pressed like a held rail: white once hit while playing, else once it reaches the line.
+                // Pressed like a held rail: white only while a finger is on it.
                 is Note.Tap -> {
-                    val pressed = if (session != null && acceptInput) index >= 0 && session.wasPressed(index) else !keepPassed && beatNow > note.beat
+                    val pressed = session != null && acceptInput && index >= 0 && session.isPressed(index)
                     tiles.draw(this, laneX(note.lane.toDouble()), yOf(note.beat), tileW, tapHeight(note), note.swipe, tileH, pressed)
                 }
                 // A hold looks like a rail that stays in one lane.
@@ -1259,18 +1259,18 @@ private fun DrawScope.drawRail(
     heldColour: Color? = null,
     // A hold (a rail that stays in its lane) starts with a line across instead of a dot.
     holdHead: Boolean = false,
-    // True while playing (a rail only turns white when it is held); false: it turns white at the hit line.
+    // True while playing (a rail is white only while held); false: it is white while it crosses the hit line.
     playing: Boolean = false,
 ) {
     // The rail is always drawn whole, its dot (or a hold's line across) at its start, and keeps
     // scrolling past the hit line.
-    val started = beatNow > note.startBeat
+    val running = beatNow > note.startBeat && beatNow <= note.endBeat
     // As in the game: a long dark tile with a light bevelled edge along the rail, a white line
     // glowing in the note colour down its middle and a glowing dot at the head. Once pressed it
     // turns white, with a black line and dot.
     val start = Offset(laneX(note.lane.toDouble()), yOf(note.startBeat))
     val tail = Offset(laneX(note.points.last().lane.toDouble()), yOf(note.endBeat))
-    val pressed = if (playing) heldColour != null else started
+    val pressed = if (playing) heldColour != null else running
     // The rail's centre line: straight between its points, as in the game, with small rounded bends.
     val centre = distinct(
         buildList {
