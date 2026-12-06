@@ -208,7 +208,7 @@ class ReadmeScreenshots {
         const val SONG_SECONDS = 40 * 4 * 60.0 / BPM
         const val SHOT_SECONDS = 20.0
         const val RAIL_SECONDS = 11 * 4 * 60.0 / BPM
-        /** Half a beat into the rail of the dense part (bar 27), while it is held. */
-        const val TEST_SECONDS = (27 * 4 + 0.5) * 60.0 / BPM
+        /** Halfway through the held rail's move from lane 1 to lane 2 (bar 27, beats 1 to 2). */
+        const val TEST_SECONDS = (27 * 4 + 1.5) * 60.0 / BPM
     }
 }
