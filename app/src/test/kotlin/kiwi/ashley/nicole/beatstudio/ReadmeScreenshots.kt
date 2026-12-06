@@ -10,6 +10,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.captureRoboImage
 import kiwi.ashley.nicole.beatstudio.core.audio.WaveformBuilder
+import kiwi.ashley.nicole.beatstudio.core.model.Difficulty
 import kiwi.ashley.nicole.beatstudio.core.model.Note
 import kiwi.ashley.nicole.beatstudio.core.play.PlaySession
 import kiwi.ashley.nicole.beatstudio.player.PlayMode
@@ -57,8 +58,8 @@ class ReadmeScreenshots {
     @Test
     fun test() = shoot("test", setUp = { vm ->
         vm.selectMode(PlayMode.Test)
-        vm.seekTo(SHOT_SECONDS)
-        vm.session?.let(::playUntilShot)
+        vm.seekTo(TEST_SECONDS)
+        vm.session?.let { playUntil(it, TEST_SECONDS) }
     }) { vm -> EditorScreen(vm) }
 
     @Test
@@ -92,36 +93,38 @@ class ReadmeScreenshots {
         music.writeBytes(wav(samples))
         val vm = PlayerViewModel(app)
         vm.openChart(Uri.fromFile(chart))
-        waitFor { vm.loaded != null }
+        waitFor(vm) { vm.loaded != null }
         vm.openAudio(Uri.fromFile(music))
-        waitFor { vm.audioUri != null && !vm.waveformLoading }
+        waitFor(vm) { vm.audioUri != null && !vm.waveformLoading }
         // Android's decoder does not run here; the waveform is built from the same samples.
         vm.waveform = WaveformBuilder().run {
             addFloat(samples, samples.size, 1, RATE)
             build()
         }
+        vm.changeSongDifficulty(Difficulty.Hard)
         vm.startPlayer()
+        check(vm.issues.isEmpty()) { "demo.chart has chart issues: " + vm.issues.joinToString { it.message } }
         return vm
     }
 
-    private fun waitFor(done: () -> Boolean) {
-        val deadline = System.currentTimeMillis() + 10_000
+    private fun waitFor(vm: PlayerViewModel, done: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + 60_000
         while (!done()) {
-            check(System.currentTimeMillis() < deadline) { "Timed out" }
+            check(System.currentTimeMillis() < deadline) { "Timed out: ${vm.error}" }
             shadowOf(Looper.getMainLooper()).idle()
             Thread.sleep(10)
         }
     }
 
     /**
-     * Plays every note that starts before [SHOT_SECONDS] as a good player would: a little early or
+     * Plays every note that starts before [shot] as a good player would: a little early or
      * late, following rails and swiping where the note asks. A hold still going is left held.
      */
-    private fun playUntilShot(session: PlaySession) {
+    private fun playUntil(session: PlaySession, shot: Double) {
         val random = Random(1)
         val actions = ArrayList<Pair<Double, () -> Unit>>()
         fun at(t: Double, action: () -> Unit) {
-            if (t < SHOT_SECONDS) actions += t to action
+            if (t < shot) actions += t to action
         }
         val timing = session.timing
         for (i in 0 until session.noteCount) {
@@ -130,7 +133,7 @@ class ReadmeScreenshots {
             val end = timing.secondsAt(note.endBeat)
             val pointer = i.toLong()
             val down = start + random.nextDouble(-0.05, 0.05)
-            if (down >= SHOT_SECONDS) continue
+            if (down >= shot) continue
             at(down) { session.pointerDown(pointer, note.lane.toDouble(), down) }
             if (note is Note.Tap) {
                 note.swipe?.let { s -> at(down + 0.03) { session.swipe(pointer, s, down + 0.03) } }
@@ -151,7 +154,7 @@ class ReadmeScreenshots {
             session.update(t)
             action()
         }
-        session.update(SHOT_SECONDS)
+        session.update(shot)
     }
 
     /** A kick on every beat over a slowly swelling chord, louder from the drop (bar 8) on. */
@@ -186,5 +189,7 @@ class ReadmeScreenshots {
         const val SONG_SECONDS = 40 * 4 * 60.0 / BPM
         const val SHOT_SECONDS = 20.0
         const val RAIL_SECONDS = 11 * 4 * 60.0 / BPM
+        /** Half a beat into the rail of the dense part (bar 27), while it is held. */
+        const val TEST_SECONDS = (27 * 4 + 0.5) * 60.0 / BPM
     }
 }
