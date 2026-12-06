@@ -51,12 +51,12 @@ class ReadmeScreenshots {
     @Test
     fun editor() = shoot("editor", setUp = { vm ->
         vm.selectMode(PlayMode.Edit)
-        vm.zoomBy(2.0)
+        vm.zoomBy(1.4)
         // Select the rail (bar 11, lane 1) as a tap on it at the hit line would.
         vm.seekTo(RAIL_SECONDS)
         vm.editTap(1.0, 0.0)
         check(vm.editor?.selected is Note.Rail) { "The rail is not selected" }
-        vm.seekTo(SHOT_SECONDS)
+        vm.seekTo(RAIL_SECONDS - 0.3)
     }) { vm -> EditorScreen(vm) }
 
     @Test
