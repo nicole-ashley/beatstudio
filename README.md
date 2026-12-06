@@ -36,9 +36,6 @@ Requirements: JDK 17 or newer, and the Android SDK for the app.
 `assembleDebug` builds one APK per ABI (`arm64-v8a`, `armeabi-v7a`, `x86_64`, `x86`) and a universal
 one. Without the Android SDK, set `BEATSTUDIO_CORE_ONLY=1` to build only `core` and `shared`.
 
-CI keeps the coverage report of each build of main as an artifact. On a pull request it comments the uncovered
-lines, instructions, branches and functions against main, and fails if the uncovered lines go up.
-
 The native Vorbis encoder (`androidApp/src/main/cpp`) downloads libogg 1.3.5 and libvorbis 1.3.7 on the first
 build, so that build needs internet.
 
@@ -92,6 +89,10 @@ override the version, app ID and app name.
 
 `<next>` is the minor version after the latest `vX.Y.Z` tag (`0.1.0` before the first), `<commits>` the
 commits since that tag. The versionCode is the workflow run number.
+
+The `core` and `shared` tests run with coverage (Kover). Each build of `main` keeps the report as the `coverage`
+artifact. On a pull request, a second comment lists the uncovered lines, instructions, branches and functions and
+their change against `main`, and the build fails if the uncovered lines go up.
 
 Repository secrets:
 
