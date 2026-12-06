@@ -1,7 +1,7 @@
 # Beatstudio
 
 An Android app to create, edit and test Beatstar custom charts, and export them as mod song folders
-for the Beatstar replacement and Beatclone mods.
+for Beatstar mods.
 
 <p>
   <img src="docs/screenshots/editor.png" width="250" alt="Editor">
