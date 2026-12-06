@@ -32,6 +32,7 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.sin
 import kotlin.random.Random
@@ -152,7 +153,7 @@ class ReadmeScreenshots {
         val random = Random(1)
         val actions = ArrayList<Pair<Double, () -> Unit>>()
         fun at(t: Double, action: () -> Unit) {
-            if (t < shot) actions += t to action
+            if (t <= shot) actions += t to action
         }
         val timing = session.timing
         for (i in 0 until session.noteCount) {
@@ -160,8 +161,9 @@ class ReadmeScreenshots {
             val start = timing.secondsAt(note.startBeat)
             val end = timing.secondsAt(note.endBeat)
             val pointer = i.toLong()
-            val down = start + random.nextDouble(-0.05, 0.05)
-            if (down >= shot) continue
+            // A note due at the shot is pressed exactly then, so the shot catches the press.
+            val down = if (abs(start - shot) < 0.05) shot else start + random.nextDouble(-0.05, 0.05)
+            if (down > shot) continue
             at(down) { session.pointerDown(pointer, note.lane.toDouble(), down) }
             if (note is Note.Tap) {
                 note.swipe?.let { s -> at(down + 0.03) { session.swipe(pointer, s, down + 0.03) } }
@@ -217,7 +219,10 @@ class ReadmeScreenshots {
         const val SONG_SECONDS = 40 * 4 * 60.0 / BPM
         const val SHOT_SECONDS = 20.0
         const val RAIL_SECONDS = 11 * 4 * 60.0 / BPM
-        /** Halfway through the held rail's move from lane 1 to lane 2 (bar 27, beats 1 to 2). */
-        const val TEST_SECONDS = (27 * 4 + 1.5) * 60.0 / BPM
+        /**
+         * The bar 27 rail held in lane 1, before it moves to lane 2 (beats 1 to 2), as the lane 3 tap on
+         * beat 0.5 is pressed.
+         */
+        const val TEST_SECONDS = (27 * 4 + 0.5) * 60.0 / BPM
     }
 }
