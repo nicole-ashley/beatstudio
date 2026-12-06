@@ -68,8 +68,9 @@ internal fun AudioDelaySetting(vm: PlayerViewModel, onCalibrate: () -> Unit) {
 }
 
 /**
- * Audio delay calibration: a 120 BPM metronome clicks and vibrates; move the sound sooner or
- * later until both come together. Kept for the output device in use as it changes.
+ * Audio delay calibration: a 120 BPM metronome clicks and vibrates; move the vibration sooner or
+ * later until both come together (a longer delay plays the click earlier, so the vibration
+ * comes later after it). Kept for the output device in use as it changes.
  */
 @Composable
 fun AudioDelayScreen(vm: PlayerViewModel, onDone: () -> Unit) {
@@ -103,13 +104,15 @@ fun AudioDelayScreen(vm: PlayerViewModel, onDone: () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
-                "Move the sound until each click comes with its vibration.",
+                "Headphones and speakers play sound a little late, Bluetooth most. The app makes up " +
+                    "for it with this delay, kept for each output. Move the vibration until it comes " +
+                    "with each click.",
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.fillMaxWidth(),
             )
             BeatLights(vm.calibrationBeat)
             Text("${vm.audioDelayMs} ms", style = MaterialTheme.typography.displaySmall)
-            DelaySlider(vm.audioDelayMs, PlayerViewModel.AUDIO_DELAY_RANGE, vm::changeAudioDelay, step = 5, lower = "Later", higher = "Sooner")
+            DelaySlider(vm.audioDelayMs, PlayerViewModel.AUDIO_DELAY_RANGE, vm::changeAudioDelay, step = 5, lower = "Vibrate sooner", higher = "Vibrate later")
         }
     }
 }
