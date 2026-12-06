@@ -130,8 +130,8 @@ interface EditInput {
  * In record mode, [composeInput] gets the touches, [grid] draws the beat grid and
  * [pressedLanes] lights the lanes with a finger down.
  * The track always runs the same way, as in the game: notes come down from the top to the hit line.
- * With [showPassed], notes that went past the hit line stay drawn below it, whole, so what was
- * just recorded stays visible for a moment (record mode).
+ * Notes stay drawn after they pass the hit line, until they leave the screen. With [showPassed]
+ * (record mode), passed rails keep their unplayed look and timing outlines stay on passed notes.
  * With [editor], the paused field shows the manual editor: every note (also below the hit
  * line), the selection, the note being drawn or moved, and the rail tool's points.
  * [editInput] gets its touches. [issues] are marked in red.
@@ -400,11 +400,10 @@ fun PlayfieldCanvas(
         fun laneX(lane: Double) = ((lane - 0.5) * laneW).toFloat()
         fun yOf(beat: Double) = (hitY - playfield.positionOfBeat(beat, songSeconds) * unit).toFloat()
         val editing = editor != null
-        // Passed notes stay drawn (whole) below the hit line in the editor and while recording.
+        // In the editor and while recording, passed notes keep the look they had before the hit line.
         val keepPassed = editing || showPassed
-        // How far back to draw: just past the hit line, or the whole area below it.
-        val approach = playfield.approachSeconds(songSeconds)
-        val behind = if (keepPassed) approach * unitsBelow + 0.3 else 0.3
+        // Notes are drawn until they leave the screen: the whole area below the hit line.
+        val behind = playfield.approachSeconds(songSeconds) * unitsBelow + 0.3
         // How far ahead to draw: up to the top of the screen, where the future comes from.
         val ahead = unitsAbove
 
@@ -611,9 +610,6 @@ fun PlayfieldCanvas(
                     glowSpan(minOf(x - glowW / 2, finger), maxOf(x + glowW / 2, finger), Palette.miss)
                 }
             }
-            val done = session != null && index >= 0 && session.isDone(index)
-            if (acceptInput && done) continue
-            if (!acceptInput && !keepPassed && songSeconds > playfield.timing.secondsAt(note.endBeat) + 0.05) continue
             when (note) {
                 is Note.Tap -> tiles.draw(this, laneX(note.lane.toDouble()), yOf(note.beat), tileW, tapHeight(note), note.swipe, tileH)
                 // A hold looks like a rail that stays in one lane.

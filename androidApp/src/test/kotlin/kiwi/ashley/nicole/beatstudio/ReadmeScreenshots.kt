@@ -161,8 +161,7 @@ class ReadmeScreenshots {
             val end = timing.secondsAt(note.endBeat)
             val pointer = i.toLong()
             val down = start + random.nextDouble(-0.05, 0.05)
-            // Notes not yet at the line are left for later, so the shot shows them before they are hit.
-            if (down >= shot || start >= shot) continue
+            if (down >= shot) continue
             at(down) { session.pointerDown(pointer, note.lane.toDouble(), down) }
             if (note is Note.Tap) {
                 note.swipe?.let { s -> at(down + 0.03) { session.swipe(pointer, s, down + 0.03) } }
@@ -219,9 +218,9 @@ class ReadmeScreenshots {
         const val SHOT_SECONDS = 20.0
         const val RAIL_SECONDS = 11 * 4 * 60.0 / BPM
         /**
-         * About halfway through the held rail's move from lane 1 to lane 2 (bar 27, beats 1 to 2), just
-         * before the lane 3 tap on beat 1.5 is hit.
+         * Halfway through the held rail's move from lane 1 to lane 2 (bar 27, beats 1 to 2), just after
+         * the lane 3 tap on beat 1.5 is hit (later than any simulated press of it).
          */
-        const val TEST_SECONDS = (27 * 4 + 1.45) * 60.0 / BPM
+        const val TEST_SECONDS = (27 * 4 + 1.5) * 60.0 / BPM + 0.06
     }
 }
