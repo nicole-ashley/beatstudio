@@ -48,8 +48,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import kiwi.ashley.nicole.beatstudio.online.DownloadedVideo
-import kiwi.ashley.nicole.beatstudio.online.VideoResult
+import kiwi.ashley.nicole.beatstudio.platform.DownloadedVideo
+import kiwi.ashley.nicole.beatstudio.platform.VideoResult
 import kiwi.ashley.nicole.beatstudio.online.YouTubeViewModel
 
 /**

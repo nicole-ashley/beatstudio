@@ -1,6 +1,7 @@
 package kiwi.ashley.nicole.beatstudio
 
 import android.os.Bundle
+import kiwi.ashley.nicole.beatstudio.platform.toUri
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -155,9 +156,9 @@ class MainActivity : ComponentActivity() {
                                     vm.newChartFromSong(
                                         title = video.song.title,
                                         artist = video.song.artist,
-                                        music = Uri.fromFile(video.audio),
-                                        musicName = video.audio.name,
-                                        cover = video.cover?.let(Uri::fromFile),
+                                        music = video.audio.toUri(),
+                                        musicName = video.audioName,
+                                        cover = video.cover?.toUri(),
                                     )
                                     // Like a song folder: wait for the music, then the tempo page.
                                     prepareFrom(Page.YouTube)

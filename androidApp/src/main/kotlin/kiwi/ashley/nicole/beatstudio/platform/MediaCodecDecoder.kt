@@ -1,4 +1,4 @@
-package kiwi.ashley.nicole.beatstudio.player
+package kiwi.ashley.nicole.beatstudio.platform
 
 import android.content.Context
 import android.media.AudioFormat
@@ -6,35 +6,14 @@ import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
-import kiwi.ashley.nicole.beatstudio.core.audio.ScrubAudio
-import kiwi.ashley.nicole.beatstudio.core.audio.ScrubAudioBuilder
-import kiwi.ashley.nicole.beatstudio.core.audio.Waveform
-import kiwi.ashley.nicole.beatstudio.core.audio.WaveformBuilder
-import java.nio.ByteOrder
-import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
-/** What [WaveformReader] makes from one decoding of a song. */
-class SongOutline(val waveform: Waveform, val scrubAudio: ScrubAudio)
-
-/**
- * Decodes a song once, chunk by chunk, into a [Waveform] for the scrub bar and a low-rate mono
- * copy for the sound of scrubbing ([ScrubAudio]). [onScrubAudio] gets that copy as soon as the
- * first samples are decoded (on the decoding thread), so scrubbing sounds while the rest is read.
- */
-object WaveformReader {
-    suspend fun read(context: Context, uri: Uri, onScrubAudio: (ScrubAudio) -> Unit = {}): SongOutline {
-        val builder = WaveformBuilder()
-        val scrub = ScrubAudioBuilder()
-        var announced = false
-        fun announce() {
-            if (announced) return
-            val audio = scrub.audio ?: return
-            announced = true
-            onScrubAudio(audio)
-        }
+/** [AudioDecoder] with Android's MediaExtractor and MediaCodec: any audio file Android can play. */
+class MediaCodecDecoder(private val context: Context) : AudioDecoder {
+    override suspend fun decode(ref: DocRef, onChunk: (PcmChunk) -> Unit) {
         val extractor = MediaExtractor()
-        extractor.setDataSource(context, uri, null)
+        extractor.setDataSource(context, Uri.parse(ref.value), null)
         try {
             val track = (0 until extractor.trackCount).firstOrNull { i ->
                 extractor.getTrackFormat(i).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
@@ -42,6 +21,7 @@ object WaveformReader {
             extractor.selectTrack(track)
             val format = extractor.getTrackFormat(track)
             val mime = format.getString(MediaFormat.KEY_MIME) ?: throw IllegalArgumentException("Unknown audio format")
+            val durationSeconds = if (format.containsKey(MediaFormat.KEY_DURATION)) format.getLong(MediaFormat.KEY_DURATION) / 1e6 else 0.0
             var channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
             var sampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
             var encoding = AudioFormat.ENCODING_PCM_16BIT
@@ -50,12 +30,11 @@ object WaveformReader {
                 codec.configure(format, null, null, 0)
                 codec.start()
                 val info = MediaCodec.BufferInfo()
-                var chunk = ByteArray(0)
-                var floats = FloatArray(0)
+                var bytes = ByteArray(0)
                 var inputDone = false
                 var outputDone = false
                 while (!outputDone) {
-                    coroutineContext.ensureActive()
+                    currentCoroutineContext().ensureActive()
                     if (!inputDone) {
                         val index = codec.dequeueInputBuffer(10_000)
                         if (index >= 0) {
@@ -79,30 +58,21 @@ object WaveformReader {
                     } else if (index >= 0) {
                         val buffer = codec.getOutputBuffer(index)
                         if (buffer != null && info.size > 0) {
+                            // Android is little-endian, as PcmChunk is.
                             buffer.position(info.offset)
                             buffer.limit(info.offset + info.size)
-                            if (encoding == AudioFormat.ENCODING_PCM_FLOAT) {
-                                val fb = buffer.order(ByteOrder.nativeOrder()).asFloatBuffer()
-                                val n = fb.remaining()
-                                if (floats.size < n) floats = FloatArray(n)
-                                fb.get(floats, 0, n)
-                                builder.addFloat(floats, n, channels, sampleRate)
-                                scrub.addFloat(floats, n, channels, sampleRate)
-                                announce()
-                            } else {
-                                if (chunk.size < info.size) chunk = ByteArray(info.size)
-                                buffer.get(chunk, 0, info.size)
-                                builder.addPcm16(chunk, 0, info.size, channels, sampleRate)
-                                scrub.addPcm16(chunk, 0, info.size, channels, sampleRate)
-                                announce()
-                            }
+                            if (bytes.size < info.size) bytes = ByteArray(info.size)
+                            buffer.get(bytes, 0, info.size)
+                            onChunk(PcmChunk(bytes, info.size, pcmEncoding(encoding), channels, sampleRate, info.presentationTimeUs / 1e6, durationSeconds))
                         }
                         codec.releaseOutputBuffer(index, false)
                         if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) outputDone = true
                     }
                 }
             } finally {
-                try { codec.stop() } catch (e: IllegalStateException) {
+                try {
+                    codec.stop()
+                } catch (e: IllegalStateException) {
                     // already stopped
                 }
                 codec.release()
@@ -110,6 +80,14 @@ object WaveformReader {
         } finally {
             extractor.release()
         }
-        return SongOutline(builder.build(), scrub.build())
+    }
+
+    private fun pcmEncoding(encoding: Int) = when (encoding) {
+        AudioFormat.ENCODING_PCM_8BIT -> PcmEncoding.Pcm8
+        AudioFormat.ENCODING_PCM_16BIT -> PcmEncoding.Pcm16
+        AudioFormat.ENCODING_PCM_24BIT_PACKED -> PcmEncoding.Pcm24
+        AudioFormat.ENCODING_PCM_32BIT -> PcmEncoding.Pcm32
+        AudioFormat.ENCODING_PCM_FLOAT -> PcmEncoding.Float
+        else -> throw IllegalArgumentException("Unsupported audio sample format $encoding")
     }
 }

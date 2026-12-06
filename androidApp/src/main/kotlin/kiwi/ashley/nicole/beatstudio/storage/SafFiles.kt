@@ -6,18 +6,25 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import android.provider.OpenableColumns
+import kiwi.ashley.nicole.beatstudio.platform.DocRef
+import kiwi.ashley.nicole.beatstudio.platform.FileEntry
+import kiwi.ashley.nicole.beatstudio.platform.Files
+import kiwi.ashley.nicole.beatstudio.platform.toDocRef
+import kiwi.ashley.nicole.beatstudio.platform.toUri
 import java.io.InputStream
 
 /** A file or folder in a folder picked through the Storage Access Framework. */
-data class SafEntry(val uri: Uri, val name: String, val isDirectory: Boolean, val lastModified: Long)
+data class SafEntry(val uri: Uri, val name: String, val isDirectory: Boolean, val lastModified: Long) {
+    fun toFileEntry() = FileEntry(uri.toDocRef(), name, isDirectory, lastModified)
+}
 
 /**
- * Every Storage Access Framework access of the app: file names, reads, folder listings and safe
- * writes. Folders are listed with one query (DocumentFile asks the provider again for every
- * child's name), and files are written to a `.part` copy first, so a crash or a full disk never
- * leaves a half-written file behind. All of it is blocking: call off the main thread.
+ * [Files] on the Storage Access Framework: every file access of the app. Folders are listed with
+ * one query (DocumentFile asks the provider again for every child's name), and files are written
+ * to a `.part` copy first, so a crash or a full disk never leaves a half-written file behind. All
+ * of it is blocking: call off the main thread. The Uri methods are for code not yet on [DocRef].
  */
-class SafFiles(private val context: Context) {
+class SafFiles(private val context: Context) : Files {
     private val resolver get() = context.contentResolver
 
     /** The name the user sees for [uri], or [fallback]. */
@@ -161,7 +168,39 @@ class SafFiles(private val context: Context) {
         return if (changed) list(dir) else existing
     }
 
+    override fun displayName(ref: DocRef, fallback: String) = displayName(ref.toUri(), fallback)
+
+    override fun readBytes(ref: DocRef) = readBytes(ref.toUri())
+
+    override fun head(ref: DocRef, n: Int) = head(ref.toUri(), n)
+
+    override fun keepAccess(ref: DocRef, write: Boolean) = keepAccess(ref.toUri(), write)
+
+    override fun isFolder(ref: DocRef) = isFolder(ref.toUri())
+
+    override fun folderName(ref: DocRef) = folderName(ref.toUri())
+
+    override fun list(dir: DocRef) = list(dir.toUri()).mapValues { it.value.toFileEntry() }
+
+    override fun makeFolder(parent: DocRef, name: String, existing: Map<String, FileEntry>) =
+        makeFolder(parent.toUri(), name, existing.toSaf()).toDocRef()
+
+    override fun rename(ref: DocRef, name: String) = rename(ref.toUri(), name).toDocRef()
+
+    override fun delete(ref: DocRef) = delete(ref.toUri())
+
+    override fun write(dir: DocRef, name: String, bytes: ByteArray, existing: Map<String, FileEntry>) =
+        write(dir.toUri(), name, bytes, existing.toSaf()).toDocRef()
+
+    override fun copy(source: DocRef, dir: DocRef, name: String, existing: Map<String, FileEntry>) =
+        open(source.toUri()).use { input -> write(dir.toUri(), name, existing.toSaf()) { input.copyTo(it) } }.toDocRef()
+
+    override fun recover(dir: DocRef, names: Collection<String>, existing: Map<String, FileEntry>) =
+        recover(dir.toUri(), names, existing.toSaf()).mapValues { it.value.toFileEntry() }
+
+    private fun Map<String, FileEntry>.toSaf() = mapValues { (_, e) -> SafEntry(e.ref.toUri(), e.name, e.isDirectory, e.lastModified) }
+
     companion object {
-        const val PART = ".part"
+        const val PART = Files.PART
     }
 }

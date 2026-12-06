@@ -1,0 +1,45 @@
+package kiwi.ashley.nicole.beatstudio.platform
+
+import android.content.Context
+import android.os.Build
+import kiwi.ashley.nicole.beatstudio.online.YouTubeSource
+import kiwi.ashley.nicole.beatstudio.player.AudioOutput
+import kiwi.ashley.nicole.beatstudio.player.Buzzer
+import kiwi.ashley.nicole.beatstudio.storage.SafFiles
+
+/** The Android [PlatformServices], one per process. */
+object AndroidPlatform {
+    @Volatile private var services: PlatformServices? = null
+
+    fun get(context: Context): PlatformServices =
+        services ?: synchronized(this) { services ?: create(context.applicationContext).also { services = it } }
+
+    private fun create(app: Context) = PlatformServices(
+        files = SafFiles(app),
+        settings = { name -> SharedPrefsStore(app.getSharedPreferences(name, Context.MODE_PRIVATE)) },
+        audioDecoder = MediaCodecDecoder(app),
+        vorbis = LibVorbisEncoder,
+        pcmOut = PcmOutFactory(::AudioTrackPcmOut),
+        audioRoute = { onChange -> AudioOutput(app, onChange) },
+        haptics = { Buzzer(app) },
+        http = UrlConnectionHttp,
+        app = appInfo(app),
+        installer = PackageAppInstaller(app),
+        video = YouTubeSource(app),
+        nanoTime = System::nanoTime,
+    )
+
+    private fun appInfo(app: Context): AppInfo {
+        val info = app.packageManager.getPackageInfo(app.packageName, 0)
+        val versionCode = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else @Suppress("DEPRECATION") info.versionCode.toLong()
+        // The package that installed the app, or null (adb, unknown).
+        val installer = runCatching {
+            if (Build.VERSION.SDK_INT >= 30) {
+                app.packageManager.getInstallSourceInfo(app.packageName).installingPackageName
+            } else {
+                @Suppress("DEPRECATION") app.packageManager.getInstallerPackageName(app.packageName)
+            }
+        }.getOrNull()
+        return AppInfo(info.versionName.orEmpty(), versionCode, Build.SUPPORTED_ABIS.toList(), installer)
+    }
+}

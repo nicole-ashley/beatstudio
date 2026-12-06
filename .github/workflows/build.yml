@@ -44,7 +44,7 @@ jobs:
       # Dependencies and the Gradle build cache; written on main only.
       - uses: gradle/actions/setup-gradle@ac638b010cf58a27ee6c972d7336334ccaf61c96 # v4.4.1
 
-      # The Kotlin/Native compiler, which compiles core's common code for iOS (see core/build.gradle.kts).
+      # The Kotlin/Native compiler, which compiles the common code for iOS (see core/build.gradle.kts).
       - name: Kotlin/Native toolchain
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
@@ -124,7 +124,7 @@ jobs:
           CLEAN: ${{ steps.version.outputs.kind == 'release' }}
         run: |
           build() {
-            ./gradlew :core:jvmTest :core:compileKotlinIosArm64 :core:compileTestKotlinIosArm64 :androidApp:assembleRelease $([[ "$CLEAN" == true ]] && echo --no-build-cache)
+            ./gradlew :core:jvmTest :core:compileKotlinIosArm64 :core:compileTestKotlinIosArm64 :shared:jvmTest :shared:compileKotlinIosArm64 :shared:compileTestKotlinIosArm64 :shared-testing:compileKotlinIosArm64 :androidApp:assembleRelease $([[ "$CLEAN" == true ]] && echo --no-build-cache)
           }
           log="$RUNNER_TEMP/gradle.log"
           build 2>&1 | tee "$log" && exit 0

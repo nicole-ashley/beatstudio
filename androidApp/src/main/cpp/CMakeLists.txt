@@ -1,4 +1,4 @@
-# The Ogg Vorbis encoder (libogg + libvorbis/vorbisenc, BSD licence) behind VorbisEncoder.kt.
+# The Ogg Vorbis encoder (libogg + libvorbis/vorbisenc, BSD licence) behind LibVorbisEncoder.kt.
 # The sources are downloaded at build time, so no third-party code is kept in this repository.
 cmake_minimum_required(VERSION 3.22.1)
 project(beatvorbis C)

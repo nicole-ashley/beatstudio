@@ -11,14 +11,19 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException
-import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
+import kiwi.ashley.nicole.beatstudio.platform.AndroidPlatform
+import kiwi.ashley.nicole.beatstudio.platform.DownloadedVideo
+import kiwi.ashley.nicole.beatstudio.platform.VideoPreview
+import kiwi.ashley.nicole.beatstudio.platform.VideoResult
+import kiwi.ashley.nicole.beatstudio.platform.VideoSearch
+import kiwi.ashley.nicole.beatstudio.platform.VideoSource
+import kiwi.ashley.nicole.beatstudio.platform.VideoStream
+import kiwi.ashley.nicole.beatstudio.platform.getBytes
 
 /** The "Search YouTube Music" page: the search, the preview of a song, and its download. */
 class YouTubeViewModel(app: Application) : AndroidViewModel(app) {
@@ -33,7 +38,9 @@ class YouTubeViewModel(app: Application) : AndroidViewModel(app) {
     /** 0 to 1, or below 0 while the size is unknown. */
     var progress by mutableFloatStateOf(0f); private set
 
-    private var search: YouTube.Search? = null
+    private val platform = AndroidPlatform.get(app)
+    private val source: VideoSource = requireNotNull(platform.video) { "No video source on this platform" }
+    private var search: VideoSearch? = null
     private var searchJob: Job? = null
     private var downloadJob: Job? = null
     private val thumbnails = LruCache<String, ImageBitmap>(80)
@@ -45,12 +52,12 @@ class YouTubeViewModel(app: Application) : AndroidViewModel(app) {
     /** True while the preview plays (or is starting). */
     var previewing by mutableStateOf(false); private set
     private var previewJob: Job? = null
-    private var preview: SongPreview? = null
+    private var preview: VideoPreview? = null
     /** Songs whose audio was found for a preview, so the download does not look again. */
-    private val streams = HashMap<String, YouTube.SongStream>()
+    private val streams = HashMap<String, VideoStream>()
 
     /** The song's details read before, while its stream address still works. */
-    private fun freshStream(url: String): YouTube.SongStream? = streams[url]?.takeIf { it.isFresh }
+    private fun freshStream(url: String): VideoStream? = streams[url]?.takeIf { it.isFresh }
 
     /** Taps a song: plays its preview, or stops it when it is the one playing. */
     fun tap(video: VideoResult) {
@@ -66,10 +73,10 @@ class YouTubeViewModel(app: Application) : AndroidViewModel(app) {
         previewing = true
         previewJob = viewModelScope.launch {
             try {
-                val song = freshStream(video.url) ?: withContext(Dispatchers.IO) { YouTube.songStream(video.url) }.also { streams[video.url] = it }
+                val song = freshStream(video.url) ?: withContext(Dispatchers.IO) { source.stream(video.url) }.also { streams[video.url] = it }
                 if (selected != video) return@launch
-                val player = preview ?: SongPreview(
-                    getApplication(), viewModelScope,
+                val player = preview ?: source.preview(
+                    viewModelScope,
                     onEnded = { previewing = false },
                     onError = { message ->
                         error = message
@@ -114,7 +121,7 @@ class YouTubeViewModel(app: Application) : AndroidViewModel(app) {
         selected = null
         searchJob = viewModelScope.launch {
             try {
-                val (s, first) = withContext(Dispatchers.IO) { YouTube.Search(text).let { it to it.first() } }
+                val (s, first) = withContext(Dispatchers.IO) { source.search(text).let { it to it.first() } }
                 search = s
                 results = first
                 hasMore = s.hasMore
@@ -160,11 +167,7 @@ class YouTubeViewModel(app: Application) : AndroidViewModel(app) {
         downloadJob = viewModelScope.launch {
             try {
                 val downloaded = withContext(Dispatchers.IO) {
-                    val root = File(getApplication<Application>().cacheDir, "youtube")
-                    cleanOld(root)
-                    // A new folder each time: an open project may still be copying the last one.
-                    val dir = File(root, System.currentTimeMillis().toString())
-                    YouTube.download(video, freshStream(video.url), dir) { p -> viewModelScope.launch { progress = p } }
+                    source.download(video, freshStream(video.url)) { p -> viewModelScope.launch { progress = p } }
                 }
                 onReady(downloaded)
             } catch (e: CancellationException) {
@@ -187,7 +190,7 @@ class YouTubeViewModel(app: Application) : AndroidViewModel(app) {
         thumbnails.get(url)?.let { return it }
         val image = withContext(Dispatchers.IO) {
             try {
-                HttpDownloader.getBytes(url).let { BitmapFactory.decodeByteArray(it, 0, it.size) }?.asImageBitmap()
+                platform.http.getBytes(url).let { BitmapFactory.decodeByteArray(it, 0, it.size) }?.asImageBitmap()
             } catch (e: Exception) {
                 null
             }
@@ -198,20 +201,5 @@ class YouTubeViewModel(app: Application) : AndroidViewModel(app) {
 
     fun cachedThumbnail(url: String): ImageBitmap? = thumbnails.get(url)
 
-    /** Downloads older than a day: their projects have long copied them. */
-    private fun cleanOld(root: File) {
-        val dayAgo = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
-        root.listFiles()?.filter { it.lastModified() < dayAgo }?.forEach { it.deleteRecursively() }
-    }
-
-    private fun explain(what: String, e: Exception): String = when (e) {
-        is ReCaptchaException -> "$what: YouTube wants to check you are not a robot. Try again later."
-        is ContentNotAvailableException -> "$what: ${e.message ?: "this video is not available"}"
-        // Also what Android throws when the app may not use the network (a per-app network
-        // switch, a firewall or a private DNS that blocks the host).
-        is java.net.UnknownHostException ->
-            "$what: could not find ${e.message ?: "YouTube"}. Check the internet connection, and that Beatstudio may use the network " +
-                "(the app's Network or mobile data setting, a VPN, firewall or Private DNS)."
-        else -> "$what: ${e.message ?: e}"
-    }
+    private fun explain(what: String, e: Exception): String = "$what: ${source.explain(e) ?: e.message ?: e}"
 }

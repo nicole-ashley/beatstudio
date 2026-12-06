@@ -20,10 +20,10 @@ dependencyResolutionManagement {
 
 rootProject.name = "beatstudio"
 
-include(":core")
+include(":core", ":shared", ":shared-testing")
 
 // The Android app needs the Android SDK. Set BEATSTUDIO_CORE_ONLY=1 to build
-// and test only the pure-Kotlin core on a machine without it.
+// and test only the common modules on a machine without it.
 if (System.getenv("BEATSTUDIO_CORE_ONLY") == null) {
     include(":androidApp")
 }

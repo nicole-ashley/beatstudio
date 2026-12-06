@@ -48,6 +48,9 @@ import kiwi.ashley.nicole.beatstudio.core.moonscraper.MoonscraperWriter
 import kiwi.ashley.nicole.beatstudio.core.moonscraper.RailMode
 import kiwi.ashley.nicole.beatstudio.core.moonscraper.SongMeta
 import kiwi.ashley.nicole.beatstudio.core.play.Cues
+import kiwi.ashley.nicole.beatstudio.platform.AndroidPlatform
+import kiwi.ashley.nicole.beatstudio.platform.AudioDevice
+import kiwi.ashley.nicole.beatstudio.platform.toDocRef
 import kiwi.ashley.nicole.beatstudio.core.play.CueOptions
 import kiwi.ashley.nicole.beatstudio.core.play.CueScheduler
 import kiwi.ashley.nicole.beatstudio.core.play.HapticKind
@@ -153,6 +156,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     var rate by mutableDoubleStateOf(1.0); private set
     /** The metronome clicks (see [vibrateMetronome] for its vibration; both can be on). */
     var metronome by mutableStateOf(false)
+    private val platform = AndroidPlatform.get(app)
     private val prefs = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
     /** Notes play a hit sound (see [vibrateNotes] for their vibration; both can be on). */
     var hitSounds by mutableStateOf(false)
@@ -497,7 +501,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             val self = coroutineContext[Job]
             try {
                 val outline = withContext(Dispatchers.Default) {
-                    WaveformReader.read(getApplication<Application>(), uri) { partial ->
+                    platform.audioDecoder.readOutline(uri.toDocRef()) { partial ->
                         // Scrubbing sounds from the first decoded second, while the rest is read.
                         viewModelScope.launch { if (waveformJob === self && self?.isActive == true) setScrubAudio(partial) }
                     }
@@ -522,7 +526,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         if (audio != null && audio === scrubAudio) return
         scrubAudio = audio
         scrubber?.release()
-        scrubber = audio?.let(::ScrubPlayer)
+        scrubber = audio?.let { ScrubPlayer(it, platform.pcmOut) }
     }
 
     /** The metronome is heard or felt. */
@@ -961,7 +965,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The click player and the buzzer, made once and shared by the song and the calibration. */
     private fun ensureCuePlayers(): CueScheduler {
-        val c = clicks ?: ClickPlayer().also { clicks = it }
+        val c = clicks ?: ClickPlayer(platform.pcmOut).also { clicks = it }
         val b = buzzer ?: Buzzer(getApplication()).also { buzzer = it }
         return cueScheduler ?: CueScheduler(c, b, System::nanoTime).also { cueScheduler = it }
     }
@@ -1345,7 +1349,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         message = "Tap delay set to $tapDelayMs ms"
     }
 
-    private fun audioDelayKey(device: AudioOutput.Device) = PREF_AUDIO_DELAY + device.key
+    private fun audioDelayKey(device: AudioDevice) = PREF_AUDIO_DELAY + device.key
 
     // --- audio delay calibration ---
 
@@ -2111,7 +2115,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         private const val PREF_SCRUB_SOUND = "scrubSound"
         private const val PREF_VIBRATE_METRONOME = "vibrateMetronome"
         private const val PREF_VIBRATE_NOTES = "vibrateNotes"
-        /** Followed by the output device's key (see [AudioOutput.Device.key]). */
+        /** Followed by the output device's key (see [AudioDevice.key]). */
         private const val PREF_AUDIO_DELAY = "audioDelayMs:"
         val AUDIO_DELAY_RANGE = -100..500
         private const val PREF_TAP_DELAY = "tapDelayMs"

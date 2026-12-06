@@ -15,9 +15,11 @@ for Beatstar mods.
 | Module | What it is |
 | --- | --- |
 | `core` | Kotlin Multiplatform common code, no Android or JVM APIs: chart model and formats (ChartProto, UnityFS bundles, Moonscraper `.chart`), Wwise audio, editing, tempo, checks, play logic, projects and export. Targets: JVM, and iOS (compile check only). |
-| `androidApp` | Jetpack Compose app. |
+| `shared` | Kotlin Multiplatform code that uses the platform: the interfaces each platform implements (`platform/`: files, settings, audio decoding and output, Vorbis, HTTP, app install, video import) and the code built on them. Targets: JVM, and iOS (compile check only). |
+| `shared-testing` | Fakes of the `shared` platform interfaces, for tests. |
+| `androidApp` | Jetpack Compose app, and the Android implementations of the `shared` interfaces (`platform/`). |
 
-CI compiles `core` for iOS on Linux, so a JVM-only call in common code fails the build. The rules for
+CI compiles `core` and `shared` for iOS on Linux, so a JVM-only call in common code fails the build. The rules for
 new code are in [CLAUDE.md](CLAUDE.md).
 
 ## Build
@@ -25,13 +27,13 @@ new code are in [CLAUDE.md](CLAUDE.md).
 Requirements: JDK 17 or newer, and the Android SDK for the app.
 
 ```sh
-./gradlew :core:jvmTest                # core tests, no Android SDK needed
-./gradlew :core:compileKotlinIosArm64   # iOS compile check of core
+./gradlew :core:jvmTest :shared:jvmTest                            # tests, no Android SDK needed
+./gradlew :core:compileKotlinIosArm64 :shared:compileKotlinIosArm64   # iOS compile check
 ./gradlew :androidApp:assembleDebug     # APKs in androidApp/build/outputs/apk/debug/
 ```
 
 `assembleDebug` builds one APK per ABI (`arm64-v8a`, `armeabi-v7a`, `x86_64`, `x86`) and a universal
-one. Without the Android SDK, set `BEATSTUDIO_CORE_ONLY=1` to build only `core`.
+one. Without the Android SDK, set `BEATSTUDIO_CORE_ONLY=1` to build only `core` and `shared`.
 
 The native Vorbis encoder (`androidApp/src/main/cpp`) downloads libogg 1.3.5 and libvorbis 1.3.7 on the first
 build, so that build needs internet.
@@ -62,7 +64,7 @@ override the version, app ID and app name.
 
 ### CI
 
-`.github/workflows/build.yml` runs the core tests, the iOS compile check of `core` and `assembleRelease`:
+`.github/workflows/build.yml` runs the `core` and `shared` tests, their iOS compile check and `assembleRelease`:
 
 | Event | Output | Version | App ID |
 | --- | --- | --- | --- |
