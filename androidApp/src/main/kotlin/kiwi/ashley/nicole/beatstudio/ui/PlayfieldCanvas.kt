@@ -29,7 +29,6 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.changedToDown
@@ -619,14 +618,11 @@ fun PlayfieldCanvas(
             val done = session != null && index >= 0 && session.isDone(index)
             if (acceptInput && done && !hitTap) continue
             if (!acceptInput && !keepPassed && songSeconds > playfield.timing.secondsAt(note.endBeat) + 0.05) continue
-            // Holds and rails are cut off at the hit line once they reach it.
-            fun rail(rail: Note.Rail, holdHead: Boolean) = clipRect(bottom = if (keepPassed || beatNow <= rail.startBeat) size.height else hitY) {
-                drawRail(
-                    rail, ::laneX, ::yOf, tileW, tileH, headReach(note), tailReach(note),
-                    if (keepPassed) Double.NEGATIVE_INFINITY else beatNow, hitY,
-                    heldColour, playing = playing, holdHead = holdHead,
-                )
-            }
+            fun rail(rail: Note.Rail, holdHead: Boolean) = drawRail(
+                rail, ::laneX, ::yOf, tileW, tileH, headReach(note), tailReach(note),
+                if (keepPassed) Double.NEGATIVE_INFINITY else beatNow, hitY,
+                heldColour, playing = playing, holdHead = holdHead,
+            )
             when (note) {
                 is Note.Tap -> {
                     val age = songSeconds - playfield.timing.secondsAt(note.beat)
@@ -1271,8 +1267,8 @@ private fun DrawScope.drawRail(
     // True while playing (a rail only turns white when it is held); false: it turns white at the hit line.
     playing: Boolean = false,
 ) {
-    // Once the rail reaches the hit line, start drawing from the current position on the line; the
-    // caller clips it there, and its head (dot or line across) is left out.
+    // Once the rail reaches the hit line, start drawing from the current position on the line,
+    // without its head (dot or line across).
     val started = beatNow > note.startBeat
     // As in the game: a long dark tile with a light bevelled edge along the rail, a white line
     // glowing in the note colour down its middle and a glowing dot at the head. Once pressed it
