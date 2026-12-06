@@ -12,7 +12,7 @@ import sys
 import xml.etree.ElementTree as ET
 
 # Kover counter type -> row label. Kover measures JVM bytecode, so instructions stand in for statements.
-COUNTERS = {"LINE": "📏 Lines", "INSTRUCTION": "⚙️ Instructions", "BRANCH": "🔀 Branches", "METHOD": "🧩 Functions"}
+COUNTERS = {"LINE": "Lines", "INSTRUCTION": "Instructions", "BRANCH": "Branches", "METHOD": "Functions"}
 PACKAGE_ROOT = "kiwi/ashley/nicole/beatstudio/"
 TOP_FILES = 10
 
@@ -54,7 +54,7 @@ def module(path):
 def main(args):
     totals, files = read(args[0])
     base_totals, base_files = read(args[1]) if len(args) > 1 else (None, {})
-    out = ["### 🧪 Unit test coverage gaps", ""]
+    out = ["### Unit test coverage gaps", ""]
     if base_totals is None:
         out.append("Code that the `core` and `shared` unit tests do not reach. No coverage from main yet, so nothing to compare.")
         out += ["", "| | Uncovered |", "| --- | ---: |"]
@@ -68,7 +68,7 @@ def main(args):
                 for key, label in COUNTERS.items()]
 
     # Uncovered lines of each module.
-    out += ["", "| Module | 📏 Lines | 🔀 Branches | 🧩 Functions |", "| --- | ---: | ---: | ---: |"]
+    out += ["", "| Module | Lines | Branches | Functions |", "| --- | ---: | ---: | ---: |"]
     for name in ("core", "shared"):
         counts = [c for path, c in files.items() if module(path) == name]
         out.append(f"| `{name}` | " + " | ".join(str(sum(c.get(k, 0) for c in counts)) for k in ("LINE", "BRANCH", "METHOD")) + " |")
@@ -83,17 +83,17 @@ def main(args):
         )
         changed = [(path, delta) for path, delta in changed if delta]
         if changed:
-            out += ["", "**📈 Files whose uncovered lines changed**", "", "| File | 📏 Lines | Change |", "| --- | ---: | ---: |"]
+            out += ["", "**Files whose uncovered lines changed**", "", "| File | Lines | Change |", "| --- | ---: | ---: |"]
             out += [f"| `{path}` | {files.get(path, {}).get('LINE', 0)} | {change(delta)} |" for path, delta in changed]
 
     top = sorted(files.items(), key=lambda item: (-item[1].get("LINE", 0), item[0]))[:TOP_FILES]
-    out += ["", f"<details><summary>📂 The {TOP_FILES} files with the most uncovered lines</summary>", "",
-            "| File | 📏 Lines | 🔀 Branches | 🧩 Functions |", "| --- | ---: | ---: | ---: |"]
+    out += ["", f"<details><summary>The {TOP_FILES} files with the most uncovered lines</summary>", "",
+            "| File | Lines | Branches | Functions |", "| --- | ---: | ---: | ---: |"]
     out += [f"| `{path}` | {c.get('LINE', 0)} | {c.get('BRANCH', 0)} | {c.get('METHOD', 0)} |" for path, c in top]
     out += ["", "</details>", ""]
 
     if base_totals is not None:
-        out.append(f"❌ Uncovered lines went up by {lines}." if lines > 0 else "✅ No new uncovered lines.")
+        out.append(f"🔴 Uncovered lines went up by {lines}." if lines > 0 else "🟢 No new uncovered lines.")
     print("\n".join(out))
     return 1 if lines > 0 else 0
 
