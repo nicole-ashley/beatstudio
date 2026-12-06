@@ -7,10 +7,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.performScrollToIndex
-import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.github.takahirom.roborazzi.captureRoboImage
+import com.github.takahirom.roborazzi.captureScreenRoboImage
 import kiwi.ashley.nicole.beatstudio.core.audio.WaveformBuilder
 import kiwi.ashley.nicole.beatstudio.core.export.SongColours
 import kiwi.ashley.nicole.beatstudio.core.model.Difficulty
@@ -67,6 +68,14 @@ class ReadmeScreenshots {
     }) { vm -> EditorScreen(vm) }
 
     @Test
+    fun stats() = shoot("stats", setUp = { vm ->
+        vm.selectMode(PlayMode.Edit)
+        vm.seekTo(SHOT_SECONDS)
+    }, after = {
+        compose.onNodeWithText("notes · stats", substring = true).performClick()
+    }) { vm -> EditorScreen(vm) }
+
+    @Test
     fun colours() = shoot("colours", setUp = { vm ->
         vm.changeColours(SongColours.fromBase(0x26A69A))
     }, after = {
@@ -99,7 +108,8 @@ class ReadmeScreenshots {
         compose.mainClock.advanceTimeBy(1_000)
         after()
         compose.mainClock.advanceTimeBy(1_000)
-        compose.onRoot().captureRoboImage("../docs/screenshots/$name.png")
+        // The whole screen, so popups show too.
+        captureScreenRoboImage("../docs/screenshots/$name.png")
     }
 
     /** The demo chart with its music, ready in the editor. */
