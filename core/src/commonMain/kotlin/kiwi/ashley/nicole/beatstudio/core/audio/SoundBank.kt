@@ -50,9 +50,6 @@ object SoundBank {
         return candidates.maxByOrNull { it.size } ?: throw WwiseFormatException("No Wwise audio found in this bundle")
     }
 
-    /** Converts a Beatstar audio bundle straight to Ogg Vorbis. */
-    fun bundleToOgg(bundleBytes: ByteArray): ByteArray = WwiseVorbis(extractWem(bundleBytes)).toOgg()
-
     private fun ByteArray.startsWith(tag: String) =
         size >= 4 && tag.indices.all { this[it] == tag[it].code.toByte() }
 }

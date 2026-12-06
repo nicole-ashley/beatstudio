@@ -85,7 +85,7 @@ class GameScoreTest {
                     i <= 50 -> 750
                     i <= 100 -> 1000
                     else -> 1250
-                }.toInt()
+                }
             }
             val s = GameScore(d, stageCount = 5, rawMax = raw.toDouble())
             repeat(notes) { s.judged(tap, PerfectPlus) }

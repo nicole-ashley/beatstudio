@@ -125,7 +125,6 @@ dependencies {
     implementation(libs.compose.ui.graphics)
     // Compose's native path library: the first 16 KB page aligned release, in case Compose pulls an older one.
     implementation(libs.androidx.graphics.path)
-    implementation(libs.compose.ui.tooling.preview)
     debugImplementation(libs.compose.ui.tooling)
     debugImplementation(libs.compose.ui.test.manifest)
     testImplementation(project(":shared-testing"))

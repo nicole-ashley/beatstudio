@@ -14,7 +14,8 @@ See the refactor plan for the target layout (`core`, `shared`, `shared-testing`,
   only in `androidApp`, as an adapter for an interface declared in common code. Screens reach the platform through
   `LocalPlatform` (pickers, keep-screen-on, dates...), never through Android APIs.
 - No `java.*`, `javax.*` or `android.*` imports in common code. CI compiles common code for iosArm64 on
-  Linux (`:core:compileKotlinIosArm64`, `:shared:compileKotlinIosArm64`), so a JVM-only call fails the build. Common replacements already in
+  Linux (`:core:compileKotlinIosArm64`, `:shared:compileKotlinIosArm64`), so a JVM-only call fails the build, and
+  `tools/ci/check_imports.sh` rejects these imports before that. Common replacements already in
   `core`: `ByteArrayOutput`, `fixed()`/`hex()`/`grouped()`/`zeroPadded()` (for `String.format`), `degrees()`/`radians()`,
   `Hsv` (for Android's `Color.colorToHSV`), `monotonicNanos()`, atomicfu locks. Icons are copied into `ui/AppIcons.kt`
   (the Material icons library is not updated for Compose Multiplatform).

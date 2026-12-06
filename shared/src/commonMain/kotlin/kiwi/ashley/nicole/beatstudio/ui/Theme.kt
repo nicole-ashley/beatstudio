@@ -58,14 +58,11 @@ object Palette {
     // Notes
     val tile = Color(0xFFFFFFFF)
     val tileShade get() = themed.tileShade
-    val tileEdge = Color(0xFFFFFFFF)
     val tileGlow get() = themed.tileGlow
     /** The mark in the middle of a tap tile, and swipe arrows drawn on a tile. */
     val tileMark get() = themed.tileMark
     val hold get() = themed.hold
     val rail = Color(0xFFFFFFFF)
-    val railGlow = Color(0xFF7FDBFF)
-    val railCore = Color(0xFFCFF3FF)
     val swipe = Color(0xFFFFC94D)
 
     // Accents

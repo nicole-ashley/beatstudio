@@ -16,10 +16,11 @@ for Beatstar mods.
 | --- | --- |
 | `core` | Kotlin Multiplatform common code, no Android or JVM APIs: chart model and formats (ChartProto, UnityFS bundles, Moonscraper `.chart`), Wwise audio, editing, tempo, checks, play logic, projects and export. Targets: JVM, and iOS (compile check only). |
 | `shared` | Kotlin Multiplatform code that uses the platform: the interfaces each platform implements (`platform/`: files, settings, pictures, audio decoding, playback and output, Vorbis, HTTP, app install, video import, file pickers, keeping the screen on, dates as text, licence texts) and the code built on them: the ViewModels, projects, song loading and all the screens (Compose Multiplatform, `ui/`). Targets: Android, JVM (tests), and iOS (compile check only). |
-| `shared-testing` | Fakes of the `shared` platform interfaces, for tests. |
-| `androidApp` | The Android app shell (`MainActivity` shows `App` from `shared`), and the Android implementations of the `shared` interfaces (`platform/`). |
+| `shared-testing` | Fakes of the `shared` platform interfaces, and the contract suites every implementation must pass (`testing/contract/`). |
+| `androidApp` | The Android app shell (`MainActivity` shows `App` from `shared`), and the Android implementations of the `shared` interfaces (`platform/`, with the larger ones in `storage/`, `player/`, `online/` and `update/`). |
 
-CI compiles `core` and `shared` for iOS on Linux, so a JVM-only call in common code fails the build. The rules for
+CI compiles `core` and `shared` for iOS on Linux, so a JVM-only call in common code fails the build, and
+`tools/ci/check_imports.sh` rejects `android.*` imports outside `androidApp`. The rules for
 new code are in [CLAUDE.md](CLAUDE.md).
 
 ## Build
@@ -78,7 +79,8 @@ override the version, app ID and app name.
 
 ### CI
 
-`.github/workflows/build.yml` runs the `core` and `shared` tests, their iOS compile check and `assembleRelease`:
+`.github/workflows/build.yml` runs the import check, the `core` and `shared` tests, their iOS compile check and
+`assembleRelease`:
 
 | Event | Output | Version | App ID |
 | --- | --- | --- | --- |

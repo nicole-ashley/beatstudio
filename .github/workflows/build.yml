@@ -32,6 +32,9 @@ jobs:
         with:
           fetch-depth: 0  # tags and history for the version number
 
+      - name: No platform imports in common code
+        run: tools/ci/check_imports.sh
+
       - name: Version
         id: version
         run: tools/ci/version.sh

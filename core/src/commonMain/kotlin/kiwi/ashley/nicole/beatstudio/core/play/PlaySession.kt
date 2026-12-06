@@ -187,7 +187,6 @@ class PlaySession(
     fun judgementOf(index: Int): Judgement? = (states[index] as? State.Done)?.judgement
     /** The note at [index] of [events] and [noteIndex]. */
     fun note(index: Int): Note = notes[index]
-    fun isHeld(index: Int) = states[index] is State.Holding
     /** Whether note [index] was touched in time: being swiped or held, or done and not missed. */
     fun wasHit(index: Int): Boolean = when (val s = states[index]) {
         State.Pending -> false

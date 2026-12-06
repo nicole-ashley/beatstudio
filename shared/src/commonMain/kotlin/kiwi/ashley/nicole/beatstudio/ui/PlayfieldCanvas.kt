@@ -245,7 +245,7 @@ fun PlayfieldCanvas(
                     val (hitY, unit) = trackGeometry(size.height.toFloat(), trackLayout.first, trackLayout.second, trackLayout.third)
                     for (change in event.changes) {
                         val id = change.id
-                        val laneX = (change.position.x / laneWidth + 0.5).toDouble()
+                        val laneX = change.position.x / laneWidth + 0.5
                         when {
                             change.changedToDown() -> {
                                 trails[id] = ArrayDeque<Pair<Long, Offset>>().apply { addLast(change.uptimeMillis to change.position) }
@@ -291,7 +291,7 @@ fun PlayfieldCanvas(
                 val laneWidth = size.width.toFloat() / laneCount
                 val (hitY, unit) = trackGeometry(size.height.toFloat(), trackLayout.first, trackLayout.second, trackLayout.third)
                 val slop = viewConfiguration.touchSlop
-                fun laneX(p: Offset) = (p.x / laneWidth + 0.5).toDouble()
+                fun laneX(p: Offset) = p.x / laneWidth + 0.5
                 fun position(p: Offset) = ((hitY - p.y) / unit).toDouble()
                 val first = awaitFirstDown()
                 first.consume()
