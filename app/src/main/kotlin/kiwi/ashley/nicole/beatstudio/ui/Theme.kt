@@ -1,6 +1,10 @@
 package kiwi.ashley.nicole.beatstudio.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Modifier
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
@@ -212,6 +216,12 @@ private val AppShapes = Shapes(
     large = RoundedCornerShape(22.dp),
     extraLarge = RoundedCornerShape(28.dp),
 )
+
+/** The frame under every page: the backdrop and the default text colour. */
+@Composable
+fun AppSurface(content: @Composable () -> Unit) {
+    Surface(Modifier.fillMaxSize().background(Palette.backdrop), color = Color.Transparent, contentColor = Palette.onSurface, content = content)
+}
 
 /** The app's theme; [colours] (the open project's) tint it, null keeps the app's own look. */
 @Composable

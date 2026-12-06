@@ -104,7 +104,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     var audioUri by mutableStateOf<Uri?>(null); private set
 
     /** The music's loudness outline for the scrub bar, or null while it is read (or without music). */
-    var waveform by mutableStateOf<Waveform?>(null); private set
+    var waveform by mutableStateOf<Waveform?>(null); internal set
     private var waveformJob: Job? = null
     /** True while the music is converted or its waveform is read: the bars show a loading indicator. */
     var waveformLoading by mutableStateOf(false); private set
