@@ -146,7 +146,6 @@ class PlaySession(
 
     private val states = Array<State>(notes.size) { State.Pending }
     private val pointerNotes = HashMap<Long, Int>()
-    private val untouched = HashSet<Int>()
     /** Where each finger is, in lanes (see the class comment). */
     private val pointerX = HashMap<Long, Double>()
     /** The lane each finger came down in. */
@@ -195,8 +194,6 @@ class PlaySession(
         is State.Done -> s.judgement != Judgement.Miss
         else -> true
     }
-    /** Whether note [index] went by without being touched at all. */
-    fun isUntouchedMiss(index: Int): Boolean = index in untouched
     /** How the press of a hold or rail that is being held was judged, or null when it is not held. */
     fun heldJudgement(index: Int): Judgement? = (states[index] as? State.Holding)?.startJudgement
     // Equal notes can appear twice, so the lookup is by equality, then by identity among the matches.
@@ -210,7 +207,6 @@ class PlaySession(
     /** Judges a tap, or a whole hold or rail missed at its start (with its end swipe, if any), and closes it. */
     private fun finish(index: Int, judgement: Judgement, at: Double, error: Double = 0.0, touched: Boolean = judgement != Judgement.Miss) {
         report(index, judgement, at, error, touched = touched)
-        if (!touched) untouched += index
         score?.judged(notes[index], judgement)
         close(index, judgement)
     }

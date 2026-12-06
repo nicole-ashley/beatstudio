@@ -40,16 +40,13 @@ class PlaySessionTest {
     }
 
     @Test
-    fun `tells hit notes from untouched misses`() {
+    fun `tells hit notes from missed ones`() {
         val s = PlaySession(chart(Note.Tap(1.0, 1), Note.Tap(2.0, 2)), timing)
         assertEquals(false, s.wasHit(0))
         s.pointerDown(1, 1.0, 1.0)
-        s.pointerUp(1, 1.08)
         assertEquals(true, s.wasHit(0))
-        assertEquals(false, s.isUntouchedMiss(0))
         s.update(3.0)
         assertEquals(false, s.wasHit(1))
-        assertEquals(true, s.isUntouchedMiss(1))
     }
 
     @Test
