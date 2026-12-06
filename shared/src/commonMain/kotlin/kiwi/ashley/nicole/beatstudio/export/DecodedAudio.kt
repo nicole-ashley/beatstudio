@@ -54,6 +54,12 @@ private class Pcm16Buffer(expectedBytes: Long) {
         val frames = chunk.size / (bytesPerSample * chunk.channels)
         val keep = minOf(chunk.channels, 2)
         ensure(frames * keep * 2)
+        if (chunk.encoding == PcmEncoding.Pcm16 && chunk.channels == keep) {
+            // The usual case: already what is kept.
+            chunk.bytes.copyInto(data, size, 0, frames * keep * 2)
+            size += frames * keep * 2
+            return
+        }
         for (f in 0 until frames) {
             val frame = f * bytesPerSample * chunk.channels
             for (c in 0 until keep) {
