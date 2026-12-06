@@ -63,7 +63,10 @@ class ReadmeScreenshots {
         vm.selectMode(PlayMode.Test)
         vm.seekTo(TEST_SECONDS)
         vm.session?.let { playUntil(it, TEST_SECONDS) }
-    }) { vm -> EditorScreen(vm) }
+    }, after = { vm ->
+        // Playing, as in a real run: one frame after the music starts.
+        vm.play()
+    }, settleMs = 16) { vm -> EditorScreen(vm) }
 
     @Test
     fun colours() = shoot("colours", setUp = { vm ->
@@ -83,11 +86,12 @@ class ReadmeScreenshots {
     private fun EditorScreen(vm: PlayerViewModel) =
         PlayerScreen(vm, onBack = {}, onExport = {}, onOpenProject = {}, onOpenSettings = {})
 
-    /** Sets up the demo song with [setUp], draws [page], runs [after] on it, and saves it to docs/screenshots/[name].png. */
+    /** Sets up the demo song with [setUp], draws [page], runs [after], waits [settleMs] and saves docs/screenshots/[name].png. */
     private fun shoot(
         name: String,
         setUp: (PlayerViewModel) -> Unit,
-        after: () -> Unit = {},
+        after: (PlayerViewModel) -> Unit = {},
+        settleMs: Long = 1_000,
         page: @Composable (PlayerViewModel) -> Unit,
     ) {
         val vm = demoSong()
@@ -96,8 +100,8 @@ class ReadmeScreenshots {
         compose.mainClock.autoAdvance = false
         compose.setContent { BeatstudioTheme(vm.songColours) { AppSurface { page(vm) } } }
         compose.mainClock.advanceTimeBy(1_000)
-        after()
-        compose.mainClock.advanceTimeBy(1_000)
+        after(vm)
+        compose.mainClock.advanceTimeBy(settleMs)
         // The whole screen, so popups show too.
         captureScreenRoboImage("../docs/screenshots/$name.png")
     }
