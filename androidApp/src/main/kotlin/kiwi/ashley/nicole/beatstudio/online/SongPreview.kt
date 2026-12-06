@@ -15,6 +15,7 @@ import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import java.io.IOException
+import kiwi.ashley.nicole.beatstudio.platform.VideoPreview
 import java.io.InputStream
 import java.net.HttpURLConnection
 import kotlinx.coroutines.CoroutineScope
@@ -33,7 +34,7 @@ class SongPreview(
     /** The song played to its end. */
     private val onEnded: () -> Unit,
     private val onError: (String) -> Unit,
-) {
+) : VideoPreview {
     private val player = ExoPlayer.Builder(context)
         .setMediaSourceFactory(ProgressiveMediaSource.Factory(DataSource.Factory { YouTubeDataSource() }))
         .build()
@@ -50,8 +51,7 @@ class SongPreview(
         }
     private var fade: Job? = null
 
-    /** Starts [url] (an audio stream address), [durationSeconds] long (0 or less when unknown). */
-    fun play(url: String, durationSeconds: Long) {
+    override fun play(url: String, durationSeconds: Long) {
         fade?.cancel()
         val start = if (durationSeconds <= 0 || durationSeconds > START_SECONDS + 15) START_SECONDS * 1000L else 0L
         player.volume = 0f
@@ -70,8 +70,7 @@ class SongPreview(
         }
     }
 
-    /** Fades out, then stops. */
-    fun stop() {
+    override fun stop() {
         fade?.cancel()
         if (!player.isPlaying) {
             player.stop()
@@ -84,7 +83,7 @@ class SongPreview(
         }
     }
 
-    fun release() {
+    override fun release() {
         fade?.cancel()
         player.release()
     }

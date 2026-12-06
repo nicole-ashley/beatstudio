@@ -1,21 +1,17 @@
 package kiwi.ashley.nicole.beatstudio.update
 
-import android.annotation.SuppressLint
-import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
-import android.content.pm.PackageInstaller
-import android.os.Build
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import java.io.IOException
 import kiwi.ashley.nicole.beatstudio.core.update.AppRelease
-import kiwi.ashley.nicole.beatstudio.core.update.InstallResult
 import kiwi.ashley.nicole.beatstudio.core.update.ReleaseChannel
 import kiwi.ashley.nicole.beatstudio.core.update.UpdateState
 import kiwi.ashley.nicole.beatstudio.core.update.Updates
-import kiwi.ashley.nicole.beatstudio.online.HttpDownloader
+import kiwi.ashley.nicole.beatstudio.platform.AndroidPlatform
+import kiwi.ashley.nicole.beatstudio.platform.AppInstaller
+import kiwi.ashley.nicole.beatstudio.platform.HttpException
+import kiwi.ashley.nicole.beatstudio.platform.PlatformServices
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -26,17 +22,17 @@ import kotlinx.coroutines.withContext
 
 /**
  * Checks GitHub Releases for a newer version on the chosen channel, then downloads the APK for
- * this device and installs it with [PackageInstaller]. One per process ([get]), shared by the
- * startup check and the About page.
+ * this device and installs it with the platform's [AppInstaller]. One per process ([get]), shared
+ * by the startup check and the About page.
  */
-class AppUpdater private constructor(private val app: Context) {
-    private val prefs = app.getSharedPreferences("updates", Context.MODE_PRIVATE)
+class AppUpdater private constructor(private val platform: PlatformServices) {
+    private val prefs = platform.settings("updates")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var job: Job? = null
     private var startupChecked = false
 
-    val installedVersion: String
-    /** False for builds with no channel (PR previews, development builds): they never update. */
+    val installedVersion: String = platform.app.versionName
+    /** False for builds with no channel (PR previews, development builds), and where the app cannot update itself. */
     val updatable: Boolean
     var channel by mutableStateOf(ReleaseChannel.Stable); private set
     var state by mutableStateOf<UpdateState>(UpdateState.Idle); private set
@@ -44,24 +40,21 @@ class AppUpdater private constructor(private val app: Context) {
     var notice by mutableStateOf<AppRelease?>(null); private set
 
     init {
-        val info = app.packageManager.getPackageInfo(app.packageName, 0)
-        installedVersion = info.versionName.orEmpty()
-        val versionCode = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else @Suppress("DEPRECATION") info.versionCode.toLong()
-        val stored = prefs.getString(PREF_CHANNEL, null)?.let { name -> ReleaseChannel.entries.firstOrNull { it.name == name } }
+        val versionCode = platform.app.versionCode
+        val stored = prefs.getString(PREF_CHANNEL)?.let { name -> ReleaseChannel.entries.firstOrNull { it.name == name } }
         val startup = Updates.startupChannel(stored, prefs.getLong(PREF_SEEN_VERSION_CODE, -1), installedVersion, versionCode)
-        updatable = startup.updatable
+        updatable = startup.updatable && platform.installer != null
         channel = startup.channel
-        if (startup.save) prefs.edit().putString(PREF_CHANNEL, channel.name).putLong(PREF_SEEN_VERSION_CODE, versionCode).apply()
-    }
-
-    /** The package that installed the app, or null (adb, unknown). */
-    private fun installer(): String? = runCatching {
-        if (Build.VERSION.SDK_INT >= 30) {
-            app.packageManager.getInstallSourceInfo(app.packageName).installingPackageName
-        } else {
-            @Suppress("DEPRECATION") app.packageManager.getInstallerPackageName(app.packageName)
+        if (startup.save) {
+            prefs.edit {
+                putString(PREF_CHANNEL, channel.name)
+                putLong(PREF_SEEN_VERSION_CODE, versionCode)
+            }
         }
-    }.getOrNull()
+        platform.installer?.onResult = { result ->
+            scope.launch { state = Updates.afterInstall(state, result, platform.app.abis) }
+        }
+    }
 
     /**
      * Checks once per process at startup. A newer version shows the startup dialog, unless a store
@@ -70,13 +63,13 @@ class AppUpdater private constructor(private val app: Context) {
     fun checkAtStartup() {
         if (startupChecked || !updatable) return
         startupChecked = true
-        check(notify = !Updates.installedByManager(installer()))
+        check(notify = !Updates.installedByManager(platform.app.installer))
     }
 
     fun changeChannel(to: ReleaseChannel) {
         if (to == channel) return
         channel = to
-        prefs.edit().putString(PREF_CHANNEL, to.name).apply()
+        prefs.edit { putString(PREF_CHANNEL, to.name) }
         if (state !is UpdateState.Downloading && state !is UpdateState.Installing) check()
     }
 
@@ -89,7 +82,7 @@ class AppUpdater private constructor(private val app: Context) {
             state = try {
                 val channel = channel
                 withContext(Dispatchers.IO) {
-                    Updates.check(fetchReleases(), channel, installedVersion, Build.SUPPORTED_ABIS.toList())
+                    Updates.check(fetchReleases(), channel, installedVersion, platform.app.abis)
                 }.also {
                     if (notify && it is UpdateState.Available) notice = it.release
                 }
@@ -103,26 +96,42 @@ class AppUpdater private constructor(private val app: Context) {
     }
 
     private fun fetchReleases(): String {
-        val connection = HttpDownloader.open(Updates.RELEASES_URL)
-        try {
-            connection.setRequestProperty("Accept", "application/vnd.github+json")
-            val code = connection.responseCode
-            if (code !in 200..299) throw IOException("GitHub answered HTTP $code")
-            return connection.inputStream.use { HttpDownloader.readCapped(it, HttpDownloader.MAX_PAGE_BYTES).decodeToString() }
-        } finally {
-            connection.disconnect()
-        }
+        val response = platform.http.get(Updates.RELEASES_URL, mapOf("Accept" to "application/vnd.github+json"))
+        if (!response.isSuccess) throw HttpException("GitHub answered HTTP ${response.code}", response.code)
+        return response.body.decodeToString()
     }
 
-    /** Downloads the available update straight into an install session, then asks the system to install it. */
+    /** Downloads the available update straight into the installer, then asks the system to install it. */
     fun install() {
         val available = state as? UpdateState.Available ?: return
+        val installer = platform.installer ?: return
         notice = null
         job?.cancel()
         state = UpdateState.Downloading(available.release, 0f)
         job = scope.launch {
             try {
-                withContext(Dispatchers.IO) { download(available) }
+                withContext(Dispatchers.IO) {
+                    installer.install(available.apk.name, available.apk.size.takeIf { it > 0 } ?: -1) { sink ->
+                        var total: Long? = null
+                        var done = 0L
+                        var shown = -1
+                        platform.http.download(
+                            available.apk.url,
+                            onStart = { length -> total = length ?: available.apk.size.takeIf { it > 0 } },
+                            onData = { bytes, count ->
+                                sink(bytes, count)
+                                done += count
+                                val t = total
+                                val percent = if (t != null) (done * 100 / t).toInt() else -1
+                                if (percent != shown) {
+                                    shown = percent
+                                    val progress = t?.let { done.toFloat() / it }
+                                    scope.launch { state = UpdateState.Downloading(available.release, progress) }
+                                }
+                            },
+                        )
+                    }
+                }
                 state = UpdateState.Installing(available.release)
             } catch (e: CancellationException) {
                 throw e
@@ -132,75 +141,13 @@ class AppUpdater private constructor(private val app: Context) {
         }
     }
 
-    private suspend fun download(available: UpdateState.Available) {
-        val installer = app.packageManager.packageInstaller
-        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
-        if (Build.VERSION.SDK_INT >= 31) {
-            // An update of an app we installed ourselves goes ahead without asking again.
-            params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
-        }
-        val sessionId = installer.createSession(params)
-        var committed = false
-        try {
-            installer.openSession(sessionId).use { session ->
-                val connection = HttpDownloader.open(available.apk.url)
-                try {
-                    val code = connection.responseCode
-                    if (code !in 200..299) throw IOException("Download failed: HTTP $code")
-                    val total = connection.contentLengthLong.takeIf { it > 0 } ?: available.apk.size.takeIf { it > 0 }
-                    session.openWrite(available.apk.name, 0, total ?: -1).use { out ->
-                        connection.inputStream.use { input ->
-                            val buffer = ByteArray(64 * 1024)
-                            var done = 0L
-                            var shown = -1
-                            while (true) {
-                                val n = input.read(buffer)
-                                if (n < 0) break
-                                out.write(buffer, 0, n)
-                                done += n
-                                val percent = if (total != null) (done * 100 / total).toInt() else -1
-                                if (percent != shown) {
-                                    shown = percent
-                                    withContext(Dispatchers.Main) {
-                                        state = UpdateState.Downloading(available.release, total?.let { done.toFloat() / it })
-                                    }
-                                }
-                            }
-                        }
-                        session.fsync(out)
-                    }
-                } finally {
-                    connection.disconnect()
-                }
-                val intent = Intent(app, InstallReceiver::class.java)
-                val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
-                session.commit(PendingIntent.getBroadcast(app, sessionId, intent, flags).intentSender)
-                committed = true
-            }
-        } finally {
-            if (!committed) runCatching { installer.abandonSession(sessionId) }
-        }
-    }
-
-    /** The install session's result, from [InstallReceiver]. */
-    internal fun onInstallResult(status: Int) {
-        val result = when (status) {
-            PackageInstaller.STATUS_SUCCESS -> InstallResult.Success
-            PackageInstaller.STATUS_FAILURE_ABORTED -> InstallResult.Cancelled
-            else -> InstallResult.Failed
-        }
-        state = Updates.afterInstall(state, result, Build.SUPPORTED_ABIS.toList())
-    }
-
     companion object {
         private const val PREF_CHANNEL = "channel"
         private const val PREF_SEEN_VERSION_CODE = "seenVersionCode"
 
-        // Holds the application context only, which lives as long as the process.
-        @SuppressLint("StaticFieldLeak")
         @Volatile private var instance: AppUpdater? = null
 
         fun get(context: Context): AppUpdater =
-            instance ?: synchronized(this) { instance ?: AppUpdater(context.applicationContext).also { instance = it } }
+            instance ?: synchronized(this) { instance ?: AppUpdater(AndroidPlatform.get(context)).also { instance = it } }
     }
 }

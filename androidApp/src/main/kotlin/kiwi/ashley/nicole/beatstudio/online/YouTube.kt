@@ -2,13 +2,21 @@ package kiwi.ashley.nicole.beatstudio.online
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.Uri
 import kiwi.ashley.nicole.beatstudio.core.online.AudioChoice
 import kiwi.ashley.nicole.beatstudio.core.online.AudioOption
 import kiwi.ashley.nicole.beatstudio.core.online.CoverCrop
 import kiwi.ashley.nicole.beatstudio.core.online.ImageOption
-import kiwi.ashley.nicole.beatstudio.core.online.SongName
 import kiwi.ashley.nicole.beatstudio.core.online.ThumbnailChoice
 import kiwi.ashley.nicole.beatstudio.core.online.VideoTitles
+import kiwi.ashley.nicole.beatstudio.platform.DownloadedVideo
+import kiwi.ashley.nicole.beatstudio.platform.HttpException
+import kiwi.ashley.nicole.beatstudio.platform.UrlConnectionHttp
+import kiwi.ashley.nicole.beatstudio.platform.VideoResult
+import kiwi.ashley.nicole.beatstudio.platform.VideoSearch
+import kiwi.ashley.nicole.beatstudio.platform.VideoStream
+import kiwi.ashley.nicole.beatstudio.platform.getBytes
+import kiwi.ashley.nicole.beatstudio.platform.toDocRef
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -30,25 +38,6 @@ import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
 import org.schabi.newpipe.extractor.stream.StreamType
 
-/** A video in the search results. */
-data class VideoResult(
-    val url: String,
-    val name: String,
-    val channel: String?,
-    /** Seconds, or 0 or less when unknown. */
-    val durationSeconds: Long,
-    /** A small thumbnail for the list. */
-    val thumbnailUrl: String?,
-)
-
-/** A video's music and cover, downloaded to the app's cache. */
-data class DownloadedVideo(
-    val song: SongName,
-    val audio: File,
-    /** The cover, cut to a square JPEG; null when no thumbnail could be read. */
-    val cover: File?,
-)
-
 /**
  * Searches YouTube and downloads a video's audio and thumbnail, with NewPipe Extractor
  * (GPL v3, https://github.com/TeamNewPipe/NewPipeExtractor). Everything here blocks: call it
@@ -58,7 +47,7 @@ object YouTube {
     private val ready: Unit by lazy { NewPipe.init(HttpDownloader()) }
 
     /** One YouTube Music song search (square covers, clean names), page by page. */
-    class Search(query: String) {
+    class Search(query: String) : VideoSearch {
         private val extractor: SearchExtractor
         private var next: Page? = null
 
@@ -67,16 +56,16 @@ object YouTube {
             extractor = ServiceList.YouTube.getSearchExtractor(query, listOf(YoutubeSearchQueryHandlerFactory.MUSIC_SONGS), "")
         }
 
-        val hasMore: Boolean get() = next != null
+        override val hasMore: Boolean get() = next != null
 
-        fun first(): List<VideoResult> {
+        override fun first(): List<VideoResult> {
             extractor.fetchPage()
             val page = extractor.initialPage
             next = if (page.hasNextPage()) page.nextPage else null
             return page.items.mapNotNull(::toResult)
         }
 
-        fun more(): List<VideoResult> {
+        override fun more(): List<VideoResult> {
             val from = next ?: return emptyList()
             val page = extractor.getPage(from)
             next = if (page.hasNextPage()) page.nextPage else null
@@ -101,14 +90,14 @@ object YouTube {
         images.minByOrNull { if (it.width > 0) abs(it.width - 320) else Int.MAX_VALUE }?.url
 
     /** A song's details and the audio stream chosen for it (for the preview and the download). */
-    class SongStream(val info: StreamInfo, val stream: AudioStream) {
+    class SongStream(val info: StreamInfo, val stream: AudioStream) : VideoStream {
         /** The stream's address; it expires after a few hours. */
-        val url: String get() = stream.content
+        override val url: String get() = stream.content
 
         private val readAt = System.currentTimeMillis()
 
         /** Whether [url] is recent enough to still work (YouTube's addresses last a few hours). */
-        val isFresh: Boolean get() = System.currentTimeMillis() - readAt < FRESH_MS
+        override val isFresh: Boolean get() = System.currentTimeMillis() - readAt < FRESH_MS
     }
 
     private const val FRESH_MS = 60 * 60 * 1000L
@@ -154,7 +143,7 @@ object YouTube {
         } catch (e: Exception) {
             null
         }
-        return DownloadedVideo(name, audio, cover)
+        return DownloadedVideo(name, Uri.fromFile(audio).toDocRef(), audio.name, cover?.let { Uri.fromFile(it).toDocRef() })
     }
 
     /** A file name from the song title: letters, digits and a few signs. */
@@ -241,8 +230,10 @@ object YouTube {
             val i = ThumbnailChoice.pick(remaining.map { ImageOption(it.width, it.height) }) ?: break
             val image = remaining.removeAt(i)
             val bitmap = try {
-                HttpDownloader.getBytes(image.url).let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+                UrlConnectionHttp.getBytes(image.url).let { BitmapFactory.decodeByteArray(it, 0, it.size) }
             } catch (e: IOException) {
+                null
+            } catch (e: HttpException) {
                 null
             } ?: continue
             try {

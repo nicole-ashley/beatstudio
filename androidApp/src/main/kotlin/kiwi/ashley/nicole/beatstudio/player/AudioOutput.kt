@@ -8,18 +8,15 @@ import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import kiwi.ashley.nicole.beatstudio.platform.AudioDevice
+import kiwi.ashley.nicole.beatstudio.platform.AudioRoute
 
-/**
- * The audio output in use (the phone's speaker, wired or Bluetooth headphones...), for settings
- * kept per device such as the audio delay. [onChange] runs on the main thread when it changes.
- */
-class AudioOutput(context: Context, private val onChange: (Device) -> Unit) {
-    /** [key] identifies the device in settings; [name] is shown. */
-    data class Device(val key: String, val name: String, val bluetooth: Boolean)
+/** [AudioRoute] with Android's AudioManager. [onChange] runs on the main thread when the output changes. */
+class AudioOutput(context: Context, private val onChange: (AudioDevice) -> Unit) : AudioRoute {
 
     private val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
 
-    var current: Device = find()
+    override var current: AudioDevice = find()
         private set
 
     private val handler = Handler(Looper.getMainLooper())
@@ -41,7 +38,7 @@ class AudioOutput(context: Context, private val onChange: (Device) -> Unit) {
     }
 
     /** Looks at the output again (devices can switch without being added or removed). */
-    fun refresh() {
+    override fun refresh() {
         val device = find()
         if (device != current) {
             current = device
@@ -49,12 +46,12 @@ class AudioOutput(context: Context, private val onChange: (Device) -> Unit) {
         }
     }
 
-    fun release() {
+    override fun release() {
         handler.removeCallbacksAndMessages(this)
         audio.unregisterAudioDeviceCallback(callback)
     }
 
-    private fun find(): Device {
+    private fun find(): AudioDevice {
         val routed = if (Build.VERSION.SDK_INT >= 33) {
             val media = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build()
             audio.getAudioDevicesForAttributes(media).firstOrNull()?.let { routed ->
@@ -68,18 +65,18 @@ class AudioOutput(context: Context, private val onChange: (Device) -> Unit) {
         return info?.let(::describe) ?: SPEAKER
     }
 
-    private fun describe(info: AudioDeviceInfo): Device {
+    private fun describe(info: AudioDeviceInfo): AudioDevice {
         val name = info.productName?.toString()?.takeIf { it.isNotBlank() }
         return when (info.type) {
             AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> SPEAKER
-            AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET -> Device("wired", "Wired headphones", bluetooth = false)
-            else -> Device("${info.type}:${name.orEmpty()}", name ?: "Audio device", bluetooth = info.type in BLUETOOTH)
+            AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET -> AudioDevice("wired", "Wired headphones", bluetooth = false)
+            else -> AudioDevice("${info.type}:${name.orEmpty()}", name ?: "Audio device", bluetooth = info.type in BLUETOOTH)
         }
     }
 
     private companion object {
         const val SETTLE_MS = 1000L
-        val SPEAKER = Device("speaker", "Phone speaker", bluetooth = false)
+        val SPEAKER = AudioDevice("speaker", "Phone speaker", bluetooth = false)
 
         val BLUETOOTH: Set<Int> = buildSet {
             add(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP)

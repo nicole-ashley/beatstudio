@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.os.Build
+import kiwi.ashley.nicole.beatstudio.platform.AndroidPlatform
+import kiwi.ashley.nicole.beatstudio.platform.PackageAppInstaller
 
 /** Receives the update's install session status: shows the system's confirmation, or reports the result. */
 class InstallReceiver : BroadcastReceiver() {
@@ -19,6 +21,8 @@ class InstallReceiver : BroadcastReceiver() {
             confirm?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)?.let(context::startActivity)
             return
         }
-        AppUpdater.get(context).onInstallResult(status)
+        // The updater listens to the installer; make sure it exists after a process restart.
+        AppUpdater.get(context)
+        (AndroidPlatform.get(context).installer as? PackageAppInstaller)?.deliver(status)
     }
 }

@@ -9,14 +9,15 @@
 Beatstudio is Android-only today, but all new work must keep iOS a matter of adding code, not refactoring.
 See the refactor plan for the target layout (`core`, `shared`, `shared-testing`, `androidApp`, later `iosApp`).
 
-- New logic goes in common code: `core/src/commonMain` (no UI) or, once it exists, `shared/src/commonMain`
-  (state, ViewModels, screens). Android code is allowed only in `androidApp`, as an adapter for an interface
+- New logic goes in common code: `core/src/commonMain` (no platform use, no UI) or `shared/src/commonMain`
+  (code that uses a platform interface; later state, ViewModels and screens). Android code is allowed only in `androidApp`, as an adapter for an interface
   declared in common code.
 - No `java.*`, `javax.*` or `android.*` imports in common code. CI compiles common code for iosArm64 on
-  Linux (`:core:compileKotlinIosArm64`), so a JVM-only call fails the build. Common replacements already in
+  Linux (`:core:compileKotlinIosArm64`, `:shared:compileKotlinIosArm64`), so a JVM-only call fails the build. Common replacements already in
   `core`: `ByteArrayOutput`, `fixed()`/`hex()` (for `String.format`), `degrees()`, `monotonicNanos()`, atomicfu locks.
 - New platform needs (a sensor, a system service, a file type, a library that is JVM- or Android-only) get an
-  interface in common code, an Android adapter in `androidApp`, a fake and a contract test. Do not use
+  interface in `shared/src/commonMain/.../platform`, an Android adapter in `androidApp/.../platform`, a fake in
+  `shared-testing` and a contract test. Do not use
   `expect`/`actual`: an `expect` without an iOS `actual` breaks the iOS compile.
 - A feature that cannot exist on every platform (YouTube import, self-update) takes a nullable service; the
   UI hides the feature when it is null.
