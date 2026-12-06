@@ -123,7 +123,7 @@ python3 tools/inspect_bundles.py /path/to/UnityCache
 
 ## Moonscraper
 
-Beatstudio opens and writes Moonscraper `.chart` files, so a chart can go back and forth between the
+Beatstudio can open and write Moonscraper `.chart` files, so a chart can go back and forth between the
 two. Moonscraper has no rails, swipes or Beatstar settings, so a `.chart` stores them as events (the
 community's conventions). In Beatstudio they are ordinary notes and settings that you edit directly.
 
