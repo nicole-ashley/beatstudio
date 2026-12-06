@@ -53,10 +53,6 @@ override the version, app ID and app name.
 `<next>` is the minor version after the latest `vX.Y.Z` tag (`0.1.0` before the first), `<commits>` the
 commits since that tag. The versionCode is the workflow run number.
 
-The app updates itself from these releases (About page). The Stable channel sees `vX.Y.Z` releases,
-Beta sees betas too. Installs from a store or app manager (Google Play, F-Droid, Obtainium...) are not
-offered updates. PR and development builds never update.
-
 Repository secrets:
 
 | Secret | Use |
@@ -81,125 +77,17 @@ BEATSTUDIO_SAMPLES=/path/to/bundles ./gradlew :core:test
 Chart bundles must re-encode byte for byte, community chart and audio bundles must be rebuilt byte for
 byte, and audio bundles are converted to Ogg in `core/build/sample-ogg/`.
 
-## Using the app
+## Export format
 
-### Projects
+A mod song folder in `beatstar/songs`, read by both mods:
 
-Each song is a project: a folder inside the **projects folder** you pick on first use. The first page
-lists projects under **Continue a project**; **Hide** takes one off the list. Projects save
-automatically.
-
-**Start a new project** offers:
-
-- **From YouTube Music**: search, preview, then **Use this song** to download its audio and cover.
-  Uses NewPipe Extractor and may break when YouTube changes; for sideloading only.
-- **From a local audio file**: title, artist and cover come from its tags.
-- **From an existing chart**: a Moonscraper `.chart` or a `chart.bundle`, then pick the music (an audio
-  file, an `audio.bundle`, a game cache `__data` file or a `.wem`).
-- **From a mod song folder**: `info.json`, `chart.bundle` and `audio.bundle`.
-
-The tempo page opens when the chart has no tempo or offset. For a lone `chart.bundle`, the app
-estimates the offset from the music.
-
-A project folder holds:
-
-| File | What it is |
+| File | Contents |
 | --- | --- |
-| `project.json` | Song details, tempo, difficulty, Deluxe, song id, export options and editor state |
-| `chart.json` | The chart with exact beats |
-| `music.*` | A copy of the music |
-| `artwork.*` | A copy of the cover |
-| `history/` | Earlier versions |
-
-Audio and tap delays are app settings, not project settings; the audio delay is kept per output device.
-
-**History** (**Project settings > Versions**): a version is kept when the project opens, every 10
-minutes while it changes, and on **Keep version**. **Restore** brings back the chart, tempo and song
-details, and keeps the current state as a version first. Automatic versions are thinned: newest 10,
-then one per day for 30 days, then one per week.
-
-### Editor
-
-Modes: **Edit**, **Test** and **Record**. While paused, drag the track or the position bar to scrub.
-The back button next to Play returns to where you last pressed play.
-
-- **Project** (Project settings): title, artist, song id, cover, music, colours, difficulty, Deluxe,
-  default speed and perfect tables for export, tempo and history.
-- The gear (Editor settings): music speed, recording snap, audio and tap delays, metronome and note
-  sounds and vibration, scrub sound and scroll time.
-- **Export**: **Beatstar (mod song folder)** or **Moonscraper .chart**. Before writing a `.chart`, the
-  app warns about notes it cannot store exactly.
-
-### Tempo
-
-1. **Find the tempo in the music**: detects the BPM, offset and tempo changes.
-2. **Or tap the tempo**: tap along; it shows the expected drift over 3 minutes.
-3. **Check and fine-tune**: metronome, BPM, audio offset, **Put the grid on the music's hits**,
-   **First beat of the bar**, and **Read the BPM from an info.json**.
-4. **Tempo changes**: **Add a tempo change** at the paused position.
-
-Beatstar has one BPM per song, so the export flattens tempo changes; notes keep their time. When the
-tempo changes, notes can **Stay on their beats** or **Stay at their time**.
-
-### Record
-
-The red record button plays and records. A short touch makes a tap, a longer one a hold, a flick a
-swipe, and moving to another lane a rail. Notes snap to the grid. Recording makes no effects.
-
-The audio delay (per output device) and the tap delay correct timing. **Calibrate** plays a clicking,
-vibrating metronome: use **Vibrate sooner** or **Vibrate later** until they match. While recording,
-**Correct** adjusts the tap delay when your touches are consistently off the beat.
-
-### Test
-
-Touches are judged (Perfect+, Perfect, Great, Miss) and scored like the game (`GameScore` in `core`):
-
-- A song is worth 50,000 (Normal), 75,000 (Hard) or 100,000 (Extreme); each stage end adds 2,000.
-- A note scores Perfect+ 100%, Perfect 80%, Great 40%, times the multiplier.
-- The multiplier steps up at streaks of 10, 25, 50 and 100 (x5 at 100 is a guess). A Great drops it
-  back one step, a Miss to x1.
-
-**Tap timing** (`TapTimings` in `core`) uses your taps to flag passages and notes that seem off the
-music: orange from 15 ms (30 ms for a single note), red from 30 ms (50 ms). **Next** jumps to the next one.
-
-Hit windows and scroll speed are approximations.
-
-### Edit
-
-Tools: **Select**, **Tap**, **Hold**, **Rail**, **Mark** (stage ends, speed, perfect size and effects)
-and **Erase**. Pinch to zoom. With Select, long press for multi-selection, or use **Stage** or
-**From here** to select a section, then copy and paste. Without **Deluxe**, rails and diagonal swipes
-are unavailable.
-
-**Chart checks** mark problems in red; **⚠ issues** jumps to the next one. Limits (`CheckLimits` in
-`core`) are our own, not the game's:
-
-| Difficulty | Same-lane gap | Swipe after a hold | Notes per second (over 4 s) |
-|---|---|---|---|
-| Normal | 200 ms | 300 ms | 4.0 |
-| Hard | 150 ms | 250 ms | 5.5 |
-| Extreme | 100 ms | 200 ms | 7.5 |
-
-**N notes · stats** under the scrub bar shows chart statistics (`ChartStats` in `core`).
-
-## Exporting to Beatstar
-
-**Export > Beatstar (mod song folder)** writes a folder into `beatstar/songs`:
-
-- `info.json`: song details, BPM, stage count, max score and type (`Promode` for Deluxe charts; the game
-  fails with error 948377998 on a `Regular` chart with a rail). Re-export with the same id to update.
-- `chart.bundle`: byte for byte what the community converter makes. The audio offset is applied by
-  moving the notes, or by adding silence when the app encodes the audio.
-- `audio.bundle`: Wwise audio is reused as is. Other audio is encoded with libvorbis at 44.1 kHz and
-  rewritten as Wwise Vorbis (`WwiseVorbisWriter` in `core`). Without the native library, the app
-  writes 48 kHz PCM instead.
-- `config.json`: the song's colours (**Project settings > Colours**), or only title and artist.
-- `artwork.bundle`: the cover as a 512 x 512 ETC1 texture.
-
-**Export & play** exports, then opens the game (the Beatstar replacement mod, or the app picked with
-**Choose game**). If the game was already running, tap **Support** in its menu to reload songs.
-
-A new chart gets five equal stages with the Normal default speeds and perfect sizes.
+| `info.json` | Song details, BPM, stage count, max score, type (`Regular` or `Promode`) |
+| `chart.bundle` | The chart (Unity 2019.4, uncompressed), byte for byte like the community converter's |
+| `audio.bundle` | A Wwise bank with one Wwise Vorbis `.wem` (48 kHz PCM if the native encoder is missing) |
+| `config.json` | Song colours (`SongTemplate` format) |
+| `artwork.bundle` | The cover, 512 x 512 ETC1 |
 
 ## Tools
 
