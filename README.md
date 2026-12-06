@@ -101,7 +101,7 @@ A mod song folder in `beatstar/songs`, read by both mods:
 | --- | --- |
 | `info.json` | Song details, BPM, stage count, max score, type (`Regular` or `Promode`) |
 | `chart.bundle` | The chart (Unity 2019.4, uncompressed), byte for byte like the community converter's |
-| `audio.bundle` | A Wwise bank with one Wwise Vorbis `.wem` (48 kHz PCM if the native encoder is missing) |
+| `audio.bundle` | A Wwise bank with one `.wem`: Beatstar audio (a `.wem` or audio bundle) is copied as it is; other music is encoded as Wwise Vorbis (48 kHz PCM if the native encoder is missing) |
 | `config.json` | Song colours (`SongTemplate` format) |
 | `artwork.bundle` | The cover, 512 x 512 ETC1 |
 
@@ -121,20 +121,34 @@ python3 tools/inspect_bundles.py /path/to/UnityCache
 - Notes: tap (1), hold (2) and rail (5), with optional swipe (1 to 8; diagonals are Deluxe) and size.
 - `ProtoLayout` reproduces both the game's and the community converter's layouts (see `ChartProtoTest`).
 
-### Moonscraper conventions
+## Moonscraper
 
-| Moonscraper | Beatstar |
+Beatstudio opens and writes Moonscraper `.chart` files, so a chart can go back and forth between the
+two. Moonscraper has no rails, swipes or Beatstar settings, so a `.chart` stores them as events (the
+community's conventions). In Beatstudio they are ordinary notes and settings that you edit directly.
+
+| Beatstar | In a `.chart` |
 | --- | --- |
-| Green, red, yellow notes (frets 0, 1, 2) | Lanes 1, 2, 3; length > 0 makes a hold |
-| Global event `section ...` | Stage end (1 to 5) |
-| Other global events (`LargeDrop`, `Clap`...) | Effects |
-| Local event `u1`, `dl2`... | Swipe on the note (or the end of a hold) in that lane |
-| `/1`, `/2`, `/s1` ... `/e` | Note size |
-| `s050`, `p075` | Speed 0.50, perfect size 0.75 |
-| `h1>2` | Rail point: current system uses the lane the hold started in; legacy uses the lane it is in now |
-| `n2+192` | Extra note in lane 2, 192 ticks long (can overlap rails) |
+| Lanes 1, 2, 3 | Green, red, yellow notes (frets 0, 1, 2) |
+| Hold | A sustain |
+| Rail | A sustain, plus an `h1>2` event at each point |
+| Swipe | Local event `u1`, `dl2`... in the note's lane (on a hold, at its end) |
+| Note size | `/1`, `/2`, `/s1` ... `/e` |
+| Speed, perfect size | `s050`, `p075` (0.50, 0.75) |
+| Stage end | Global event `section ...` |
+| Effects | Other global events (`LargeDrop`, `Clap`...) |
+| BPM changes | BPM markers |
 
-Tokens can be combined with commas in one event. BPM changes are flattened to the first BPM.
+Several tokens can share one event, separated by commas.
+
+Differences to keep in mind:
+
+- When opening a `.chart`, rail events can be read two ways: Current (`h1>2` names the lane the
+  rail started in) or Legacy (the lane it is in at that moment). Beatstudio writes Current.
+- BPM changes are kept and can be edited. They are flattened to the first BPM only in the Beatstar
+  export, because the game has one BPM per song.
+- Writing a `.chart` warns about notes it would not keep, such as a note in the lane where a hold
+  or rail started while it is still going (Moonscraper shortens the sustain).
 
 ## Credits
 
