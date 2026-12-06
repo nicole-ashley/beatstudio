@@ -123,7 +123,17 @@ jobs:
           ORG_GRADLE_PROJECT_beatstudioAppName: ${{ steps.version.outputs.app_name }}
           CLEAN: ${{ steps.version.outputs.kind == 'release' }}
         run: |
-          ./gradlew :core:jvmTest :core:compileKotlinIosArm64 :core:compileTestKotlinIosArm64 :androidApp:assembleRelease $([[ "$CLEAN" == true ]] && echo --no-build-cache)
+          build() {
+            ./gradlew :core:jvmTest :core:compileKotlinIosArm64 :core:compileTestKotlinIosArm64 :androidApp:assembleRelease $([[ "$CLEAN" == true ]] && echo --no-build-cache)
+          }
+          log="$RUNNER_TEMP/gradle.log"
+          build 2>&1 | tee "$log" && exit 0
+          # Kotlin's incremental data in the warm state can go stale when a class moves between
+          # source sets. Build once more without it; any other failure fails the step.
+          grep -q 'Incremental compilation failed' "$log" || exit 1
+          echo "::warning::Kotlin incremental compilation failed on the warm build state: building again without its incremental data."
+          find . -path '*/build/kotlin' -type d -prune -exec rm -rf {} +
+          build
 
       - name: Save warm build state
         if: steps.version.outputs.kind != 'release'
