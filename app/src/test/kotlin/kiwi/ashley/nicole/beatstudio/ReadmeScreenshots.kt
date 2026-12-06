@@ -3,12 +3,15 @@ package kiwi.ashley.nicole.beatstudio
 import android.app.Application
 import android.net.Uri
 import android.os.Looper
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.captureRoboImage
 import kiwi.ashley.nicole.beatstudio.core.audio.WaveformBuilder
+import kiwi.ashley.nicole.beatstudio.core.model.Note
+import kiwi.ashley.nicole.beatstudio.core.play.PlaySession
 import kiwi.ashley.nicole.beatstudio.player.PlayMode
 import kiwi.ashley.nicole.beatstudio.player.PlayerViewModel
 import kiwi.ashley.nicole.beatstudio.ui.AppSurface
@@ -22,13 +25,16 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
+import kotlin.random.Random
 
 /**
- * The README's screenshots, drawn from a made-up chart (demo.chart) and a synthetic waveform.
- * Only written when recording: ./gradlew :app:recordRoborazziDebug
+ * The README's screenshots: a made-up chart (demo.chart) with synthetic music, played through
+ * the app's own view model. Only written when recording: ./gradlew :app:recordRoborazziDebug
  */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -38,71 +44,140 @@ class ReadmeScreenshots {
     val compose = createComposeRule()
 
     @Test
-    fun editor() = shoot("editor") { vm ->
+    fun editor() = shoot("editor", setUp = { vm ->
         vm.selectMode(PlayMode.Edit)
         vm.zoomBy(2.0)
         vm.seekTo(SHOT_SECONDS)
-        PlayerScreen(vm, onBack = {}, onExport = {}, onOpenProject = {}, onOpenSettings = {})
-    }
+    }) { vm -> EditorScreen(vm) }
 
     @Test
-    fun tempo() = shoot("tempo") { vm ->
-        vm.enterTempoPage()
-        TempoScreen(vm, fromSettings = true, onDone = {}, onBack = {}, onCalibrate = {})
-    }
-
-    @Test
-    fun test() = shoot("test") { vm ->
+    fun test() = shoot("test", setUp = { vm ->
         vm.selectMode(PlayMode.Test)
         vm.seekTo(SHOT_SECONDS)
-        PlayerScreen(vm, onBack = {}, onExport = {}, onOpenProject = {}, onOpenSettings = {})
-    }
+        vm.session?.let(::playUntilShot)
+    }) { vm -> EditorScreen(vm) }
 
-    private fun shoot(name: String, content: @androidx.compose.runtime.Composable (PlayerViewModel) -> Unit) {
+    @Test
+    fun tempo() = shoot("tempo", setUp = { vm ->
+        vm.enterTempoPage()
+        vm.seekTo(SHOT_SECONDS)
+    }) { vm -> TempoScreen(vm, fromSettings = true, onDone = {}, onBack = {}, onCalibrate = {}) }
+
+    @Composable
+    private fun EditorScreen(vm: PlayerViewModel) =
+        PlayerScreen(vm, onBack = {}, onExport = {}, onOpenProject = {}, onOpenSettings = {})
+
+    /** Sets up the demo song with [setUp], then draws [page] into docs/screenshots/[name].png. */
+    private fun shoot(name: String, setUp: (PlayerViewModel) -> Unit, page: @Composable (PlayerViewModel) -> Unit) {
         val vm = demoSong()
+        setUp(vm)
         // The editor draws every frame, so the clock is moved by hand.
         compose.mainClock.autoAdvance = false
-        compose.setContent { BeatstudioTheme(vm.songColours) { AppSurface { content(vm) } } }
+        compose.setContent { BeatstudioTheme(vm.songColours) { AppSurface { page(vm) } } }
         compose.mainClock.advanceTimeBy(1_000)
         compose.onRoot().captureRoboImage("../docs/screenshots/$name.png")
     }
 
-    /** The demo chart in the editor, with a waveform but no music to play. */
+    /** The demo chart with its music, ready in the editor. */
     private fun demoSong(): PlayerViewModel {
         val app = ApplicationProvider.getApplicationContext<Application>()
-        val file = File(app.cacheDir, "demo.chart")
-        file.writeBytes(javaClass.getResourceAsStream("/demo.chart")!!.readBytes())
+        val chart = File(app.cacheDir, "demo.chart")
+        chart.writeBytes(javaClass.getResourceAsStream("/demo.chart")!!.readBytes())
+        val music = File(app.cacheDir, "demo.wav")
+        val samples = demoMusic()
+        music.writeBytes(wav(samples))
         val vm = PlayerViewModel(app)
-        vm.openChart(Uri.fromFile(file))
-        val deadline = System.currentTimeMillis() + 10_000
-        while (vm.loaded == null) {
-            check(System.currentTimeMillis() < deadline) { "demo.chart did not load: ${vm.error}" }
-            shadowOf(Looper.getMainLooper()).idle()
-            Thread.sleep(10)
+        vm.openChart(Uri.fromFile(chart))
+        waitFor { vm.loaded != null }
+        vm.openAudio(Uri.fromFile(music))
+        waitFor { vm.audioUri != null && !vm.waveformLoading }
+        // Android's decoder does not run here; the waveform is built from the same samples.
+        vm.waveform = WaveformBuilder().run {
+            addFloat(samples, samples.size, 1, RATE)
+            build()
         }
-        vm.skipAudio()
-        vm.waveform = demoWaveform()
         vm.startPlayer()
         return vm
     }
 
-    /** A kick on every beat over a quieter tone, louder from the drop (bar 8) on. */
-    private fun demoWaveform() = WaveformBuilder().run {
-        val rate = 4000
+    private fun waitFor(done: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + 10_000
+        while (!done()) {
+            check(System.currentTimeMillis() < deadline) { "Timed out" }
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(10)
+        }
+    }
+
+    /**
+     * Plays every note that starts before [SHOT_SECONDS] as a good player would: a little early or
+     * late, following rails and swiping where the note asks. A hold still going is left held.
+     */
+    private fun playUntilShot(session: PlaySession) {
+        val random = Random(1)
+        val actions = ArrayList<Pair<Double, () -> Unit>>()
+        fun at(t: Double, action: () -> Unit) {
+            if (t < SHOT_SECONDS) actions += t to action
+        }
+        val timing = session.timing
+        for (i in 0 until session.noteCount) {
+            val note = session.note(i)
+            val start = timing.secondsAt(note.startBeat)
+            val end = timing.secondsAt(note.endBeat)
+            val pointer = i.toLong()
+            val down = start + random.nextDouble(-0.05, 0.05)
+            if (down >= SHOT_SECONDS) continue
+            at(down) { session.pointerDown(pointer, note.lane.toDouble(), down) }
+            if (note is Note.Tap) {
+                note.swipe?.let { s -> at(down + 0.03) { session.swipe(pointer, s, down + 0.03) } }
+                at(down + 0.08) { session.pointerUp(pointer, down + 0.08) }
+            } else {
+                var t = down + 0.05
+                while (t < end) {
+                    val now = t
+                    val x = (note as? Note.Rail)?.laneAt(timing.beatAt(now)) ?: note.lane.toDouble()
+                    at(now) { session.pointerMove(pointer, x, now) }
+                    t += 0.05
+                }
+                note.swipe?.let { s -> at(end) { session.swipe(pointer, s, end) } }
+                at(end + 0.02) { session.pointerUp(pointer, end + 0.02) }
+            }
+        }
+        for ((t, action) in actions.sortedBy { it.first }) {
+            session.update(t)
+            action()
+        }
+        session.update(SHOT_SECONDS)
+    }
+
+    /** A kick on every beat over a slowly swelling chord, louder from the drop (bar 8) on. */
+    private fun demoMusic(): FloatArray {
         val beat = 60.0 / BPM
-        val samples = FloatArray((SONG_SECONDS * rate).toInt()) { i ->
-            val t = i.toDouble() / rate
+        return FloatArray((SONG_SECONDS * RATE).toInt()) { i ->
+            val t = i.toDouble() / RATE
             val sinceBeat = t % beat
             val level = if (t < 8 * 4 * beat) 0.5 else 0.9
             val kick = exp(-sinceBeat * 18) * sin(2 * PI * 60 * t)
-            val tone = 0.25 * sin(2 * PI * 220 * t) * (0.6 + 0.4 * sin(2 * PI * t / (4 * beat)))
-            (level * (kick + tone)).toFloat()
+            val chord = 0.12 * (sin(2 * PI * 220 * t) + sin(2 * PI * 277 * t) + sin(2 * PI * 330 * t)) *
+                (0.6 + 0.4 * sin(2 * PI * t / (4 * beat)))
+            (level * (kick + chord)).toFloat()
         }
-        addFloat(samples, samples.size, 1, rate)
-        build()
+    }
+
+    /** Mono 16-bit PCM WAV. */
+    private fun wav(samples: FloatArray): ByteArray {
+        val data = samples.size * 2
+        return ByteBuffer.allocate(44 + data).order(ByteOrder.LITTLE_ENDIAN).apply {
+            put("RIFF".toByteArray()); putInt(36 + data); put("WAVE".toByteArray())
+            put("fmt ".toByteArray()); putInt(16); putShort(1); putShort(1)
+            putInt(RATE); putInt(RATE * 2); putShort(2); putShort(16)
+            put("data".toByteArray()); putInt(data)
+            for (s in samples) putShort((s.coerceIn(-1f, 1f) * 32767).toInt().toShort())
+        }.array()
     }
 
     private companion object {
+        const val RATE = 8000
         const val BPM = 128.0
         const val SONG_SECONDS = 40 * 4 * 60.0 / BPM
         const val SHOT_SECONDS = 20.0
