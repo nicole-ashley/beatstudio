@@ -1007,7 +1007,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             soundLeadMs = soundLeadMs,
         )
         // The player's own position is exact to the millisecond; the smoothed clock can lag it a little.
-        val exact = { player?.let { heardMs(it) / 1000.0 } ?: now }
+        // The song clock, not the player's position: over Bluetooth that wanders (see PlaybackClock).
+        val exact = { clock.now() }
         scheduler.update(cueFinder, isPlaying, now, exact, rate, options)
     }
 
@@ -1347,6 +1348,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private fun setAudioDelay(ms: Int) {
         if (ms != audioDelayMs) clearTimings()
         audioDelayMs = ms
+        clock.resettle()
     }
 
     /** Another output device: its own audio delay. */

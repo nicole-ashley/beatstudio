@@ -101,6 +101,53 @@ class PlaybackClockTest {
     }
 
     @Test
+    fun onceSettledIgnoresThePlayerWandering() {
+        val music = FakeMusic(delayMs = 200)
+        val clock = music.clock()
+        music.play()
+        clock.start()
+        frames(music, clock, 3_000)
+        val start = clock.now()
+        // The player's position falls 120 ms behind the sound over 8 s (as over Bluetooth); the
+        // sound itself keeps time, so the clock must too.
+        var shift = 0L
+        val times = (0 until 8_000 / 16).map {
+            music.advance(16)
+            if (it % 4 == 0 && shift < 120) { shift += 1; music.seek(music.playerPosition() - 1) }
+            clock.now()
+        }
+        assertNeverGoesBack(times, start)
+        assertEquals(start + 8.0, times.last(), 0.002)
+    }
+
+    @Test
+    fun onceSettledStillFollowsABigJump() {
+        val music = FakeMusic(delayMs = 0)
+        val clock = music.clock()
+        music.play()
+        clock.start()
+        frames(music, clock, 3_000)
+        // The music stalls for half a second (a glitch): the clock must come back to it.
+        music.seek(music.playerPosition() - 500)
+        val times = frames(music, clock, 500)
+        assertEquals(music.heard() / 1000.0, times.last(), 0.005)
+    }
+
+    @Test
+    fun aNewAudioDelayIsFollowedAtOnce() {
+        var delayMs = 100L
+        val music = FakeMusic(delayMs = 0)
+        val clock = PlaybackClock({ music.heard() - delayMs }) { music.nanos }
+        music.play()
+        clock.start()
+        frames(music, clock, 3_000)
+        delayMs = 150
+        clock.resettle()
+        val times = frames(music, clock, 1_000)
+        assertEquals((music.heard() - delayMs) / 1000.0, times.last(), 0.005)
+    }
+
+    @Test
     fun stuckMusicStopsHoldingAfterAWhile() {
         val music = FakeMusic(delayMs = 0)
         val clock = music.clock()
