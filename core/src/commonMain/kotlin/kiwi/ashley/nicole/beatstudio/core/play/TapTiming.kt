@@ -337,7 +337,7 @@ class TapTimings {
                 val joins = prev != null && index == lastIndex + 1 && prev.level == p.level &&
                     (p.level == TimingLevel.Ok || sign(prev.offset) == sign(p.offset))
                 if (joins) {
-                    val taps = prev!!.taps + p.taps
+                    val taps = prev.taps + p.taps
                     out[out.size - 1] = prev.copy(
                         endBeat = p.endBeat,
                         offset = (prev.offset * prev.taps + p.offset * p.taps) / taps,

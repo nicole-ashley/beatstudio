@@ -98,10 +98,6 @@ class ExportViewModel(private val platform: PlatformServices) : ViewModel() {
         warnings = emptyList()
     }
 
-    fun newId() {
-        idText = SongDetails.randomId().toString()
-    }
-
     fun pickSongsFolder(uri: DocRef) {
         files.keepAccess(uri)
         songsFolder = uri
