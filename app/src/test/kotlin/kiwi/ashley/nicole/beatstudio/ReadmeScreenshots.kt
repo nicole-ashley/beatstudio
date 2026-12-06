@@ -47,6 +47,10 @@ class ReadmeScreenshots {
     fun editor() = shoot("editor", setUp = { vm ->
         vm.selectMode(PlayMode.Edit)
         vm.zoomBy(2.0)
+        // Select the rail (bar 11, lane 1) as a tap on it at the hit line would.
+        vm.seekTo(RAIL_SECONDS)
+        vm.editTap(1.0, 0.0)
+        check(vm.editor?.selected is Note.Rail) { "The rail is not selected" }
         vm.seekTo(SHOT_SECONDS)
     }) { vm -> EditorScreen(vm) }
 
@@ -181,5 +185,6 @@ class ReadmeScreenshots {
         const val BPM = 128.0
         const val SONG_SECONDS = 40 * 4 * 60.0 / BPM
         const val SHOT_SECONDS = 20.0
+        const val RAIL_SECONDS = 11 * 4 * 60.0 / BPM
     }
 }
