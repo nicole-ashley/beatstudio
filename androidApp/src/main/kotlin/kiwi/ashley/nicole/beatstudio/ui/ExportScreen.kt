@@ -28,13 +28,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kiwi.ashley.nicole.beatstudio.export.ExportViewModel
-import kiwi.ashley.nicole.beatstudio.export.GameApp
+import kiwi.ashley.nicole.beatstudio.platform.InstalledApp
+import kiwi.ashley.nicole.beatstudio.platform.toDocRef
 
 @Composable
 fun ExportScreen(vm: ExportViewModel, onBack: () -> Unit, onEditProject: () -> Unit) {
     val input = vm.input ?: return
     BackHandler { onBack() }
-    val pickSongs = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let(vm::pickSongsFolder) }
+    val pickSongs = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let { vm.pickSongsFolder(it.toDocRef()) } }
 
     Column(Modifier.fillMaxSize()) {
         PageHeader("Export to Beatstar", onBack)
@@ -78,18 +79,20 @@ fun ExportScreen(vm: ExportViewModel, onBack: () -> Unit, onEditProject: () -> U
             Button(onClick = vm::export, enabled = vm.canExport, modifier = Modifier.fillMaxWidth()) {
                 Text(if (vm.busy) "Exporting..." else "Export")
             }
-            var choosingGame by remember { mutableStateOf(false) }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedButton(onClick = vm::exportAndPlay, enabled = vm.canExportAndPlay, modifier = Modifier.weight(1f)) {
-                    Text("Export & play" + (vm.game?.let { " in ${it.label}" } ?: ""))
+            if (vm.canPlayGame) {
+                var choosingGame by remember { mutableStateOf(false) }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(onClick = vm::exportAndPlay, enabled = vm.canExportAndPlay, modifier = Modifier.weight(1f)) {
+                        Text("Export & play" + (vm.game?.let { " in ${it.label}" } ?: ""))
+                    }
+                    OutlinedButton(onClick = { choosingGame = true }) { Text(if (vm.game == null) "Choose game" else "Change game") }
                 }
-                OutlinedButton(onClick = { choosingGame = true }) { Text(if (vm.game == null) "Choose game" else "Change game") }
+                Text(
+                    "If the game was already open, tap Support in its menu to reload the songs.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                if (choosingGame) GameDialog(vm, onDismiss = { choosingGame = false })
             }
-            Text(
-                "If the game was already open, tap Support in its menu to reload the songs.",
-                style = MaterialTheme.typography.bodySmall,
-            )
-            if (choosingGame) GameDialog(vm, onDismiss = { choosingGame = false })
             if (vm.busy) BusyDialog("Exporting") { vm.progress }
         }
 
@@ -101,7 +104,7 @@ fun ExportScreen(vm: ExportViewModel, onBack: () -> Unit, onEditProject: () -> U
 @Composable
 private fun GameDialog(vm: ExportViewModel, onDismiss: () -> Unit) {
     var showAll by remember { mutableStateOf(false) }
-    val apps: List<GameApp> = remember(showAll) { if (showAll) vm.allApps() else vm.gameCandidates() }
+    val apps: List<InstalledApp> = remember(showAll) { if (showAll) vm.allApps() else vm.gameCandidates() }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Game app") },
@@ -110,10 +113,10 @@ private fun GameDialog(vm: ExportViewModel, onDismiss: () -> Unit) {
                 if (apps.isEmpty()) Text("No app with \"beat\" in its name was found.", style = MaterialTheme.typography.bodyMedium)
                 apps.forEach { app ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(selected = vm.game?.packageName == app.packageName, onClick = { vm.pickGame(app); onDismiss() })
+                        RadioButton(selected = vm.game?.id == app.id, onClick = { vm.pickGame(app); onDismiss() })
                         Column {
                             Text(app.label, style = MaterialTheme.typography.bodyMedium)
-                            Text(app.packageName, style = MaterialTheme.typography.bodySmall)
+                            Text(app.id, style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }

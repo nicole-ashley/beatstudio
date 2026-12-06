@@ -1,23 +1,20 @@
 package kiwi.ashley.nicole.beatstudio.online
 
-import android.app.Application
-import android.graphics.BitmapFactory
-import android.util.LruCache
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kiwi.ashley.nicole.beatstudio.platform.AndroidPlatform
 import kiwi.ashley.nicole.beatstudio.platform.DownloadedVideo
+import kiwi.ashley.nicole.beatstudio.platform.Pixels
+import kiwi.ashley.nicole.beatstudio.platform.PlatformServices
 import kiwi.ashley.nicole.beatstudio.platform.VideoPreview
 import kiwi.ashley.nicole.beatstudio.platform.VideoResult
 import kiwi.ashley.nicole.beatstudio.platform.VideoSearch
@@ -26,7 +23,7 @@ import kiwi.ashley.nicole.beatstudio.platform.VideoStream
 import kiwi.ashley.nicole.beatstudio.platform.getBytes
 
 /** The "Search YouTube Music" page: the search, the preview of a song, and its download. */
-class YouTubeViewModel(app: Application) : AndroidViewModel(app) {
+class YouTubeViewModel(private val platform: PlatformServices) : ViewModel() {
     var query by mutableStateOf("")
     var results by mutableStateOf<List<VideoResult>>(emptyList()); private set
     var searching by mutableStateOf(false); private set
@@ -38,12 +35,12 @@ class YouTubeViewModel(app: Application) : AndroidViewModel(app) {
     /** 0 to 1, or below 0 while the size is unknown. */
     var progress by mutableFloatStateOf(0f); private set
 
-    private val platform = AndroidPlatform.get(app)
     private val source: VideoSource = requireNotNull(platform.video) { "No video source on this platform" }
     private var search: VideoSearch? = null
     private var searchJob: Job? = null
     private var downloadJob: Job? = null
-    private val thumbnails = LruCache<String, ImageBitmap>(80)
+    /** The last thumbnails read, least recently used first. */
+    private val thumbnails = LinkedHashMap<String, Pixels>()
 
     /** The song tapped last: its preview plays, and it can be confirmed. */
     var selected by mutableStateOf<VideoResult?>(null); private set
@@ -186,20 +183,28 @@ class YouTubeViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** A result's thumbnail, from the cache or the web (null when it cannot be read). */
-    suspend fun thumbnail(url: String): ImageBitmap? {
-        thumbnails.get(url)?.let { return it }
+    suspend fun thumbnail(url: String): Pixels? {
+        cachedThumbnail(url)?.let { return it }
         val image = withContext(Dispatchers.IO) {
             try {
-                platform.http.getBytes(url).let { BitmapFactory.decodeByteArray(it, 0, it.size) }?.asImageBitmap()
+                platform.images.decode(platform.http.getBytes(url))
             } catch (e: Exception) {
                 null
             }
         }
-        image?.let { thumbnails.put(url, it) }
+        if (image != null) {
+            thumbnails[url] = image
+            if (thumbnails.size > THUMBNAILS) thumbnails.remove(thumbnails.keys.first())
+        }
         return image
     }
 
-    fun cachedThumbnail(url: String): ImageBitmap? = thumbnails.get(url)
+    /** A thumbnail read before, or null (marked as just used). */
+    fun cachedThumbnail(url: String): Pixels? = thumbnails.remove(url)?.also { thumbnails[url] = it }
 
     private fun explain(what: String, e: Exception): String = "$what: ${source.explain(e) ?: e.message ?: e}"
+
+    private companion object {
+        const val THUMBNAILS = 80
+    }
 }

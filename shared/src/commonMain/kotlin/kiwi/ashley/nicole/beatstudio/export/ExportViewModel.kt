@@ -1,15 +1,9 @@
 package kiwi.ashley.nicole.beatstudio.export
 
-import android.app.Application
-import android.content.Context
-import android.content.Intent
-import android.net.Uri
-import android.os.Handler
-import android.os.Looper
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kiwi.ashley.nicole.beatstudio.core.audio.AudioFileKind
 import kiwi.ashley.nicole.beatstudio.core.audio.PcmWem
@@ -24,10 +18,12 @@ import kiwi.ashley.nicole.beatstudio.core.export.SongSettings
 import kiwi.ashley.nicole.beatstudio.core.export.SongExport
 import kiwi.ashley.nicole.beatstudio.core.model.BeatstarChart
 import kiwi.ashley.nicole.beatstudio.core.model.Difficulty
-import kiwi.ashley.nicole.beatstudio.platform.AndroidPlatform
-import kiwi.ashley.nicole.beatstudio.platform.toDocRef
-import kiwi.ashley.nicole.beatstudio.storage.SafFiles
+import kiwi.ashley.nicole.beatstudio.platform.DocRef
+import kiwi.ashley.nicole.beatstudio.platform.InstalledApp
+import kiwi.ashley.nicole.beatstudio.platform.InstalledApps
+import kiwi.ashley.nicole.beatstudio.platform.PlatformServices
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -40,21 +36,18 @@ data class ExportInput(
     /** Title, artist, difficulty, Deluxe, song id and colours as set in the player. */
     val song: SongSettings,
     /** The music file as the user picked it (before any conversion for playback). */
-    val musicUri: Uri?,
+    val musicUri: DocRef?,
     val musicName: String?,
     /** From the song project: the cover and the default-tables choice. */
-    val artworkUri: Uri? = null,
+    val artworkUri: DocRef? = null,
     val useDefaultTimelines: Boolean? = null,
 )
 
-/** An installed app that "Export & play" can open: the modded Beatstar or Beatclone. */
-data class GameApp(val packageName: String, val label: String)
-
-class ExportViewModel(app: Application) : AndroidViewModel(app) {
-    private val prefs = app.getSharedPreferences("export", Context.MODE_PRIVATE)
-    private val platform = AndroidPlatform.get(app)
-    private val files = SafFiles(app)
-    private val main = Handler(Looper.getMainLooper())
+class ExportViewModel(private val platform: PlatformServices) : ViewModel() {
+    private val prefs = platform.settings("export")
+    private val files = platform.files
+    private val apps = platform.apps
+    private val artwork = ArtworkEncoder(platform.images)
 
     var input by mutableStateOf<ExportInput?>(null); private set
     var title by mutableStateOf("")
@@ -66,14 +59,14 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
     /** Replace the chart's speeds and perfect sizes with the defaults of [difficulty]. */
     var useDefaultTimelines by mutableStateOf(false); private set
 
-    var picture by mutableStateOf<Uri?>(null); private set
+    var picture by mutableStateOf<DocRef?>(null); private set
     var pictureName by mutableStateOf<String?>(null); private set
 
-    var songsFolder by mutableStateOf(prefs.getString(KEY_SONGS, null)?.let(Uri::parse)); private set
-    var songsFolderName by mutableStateOf(prefs.getString(KEY_SONGS_NAME, null)); private set
+    var songsFolder by mutableStateOf(prefs.getString(KEY_SONGS)?.let(::DocRef)); private set
+    var songsFolderName by mutableStateOf(prefs.getString(KEY_SONGS_NAME)); private set
 
-    /** The game app opened by [exportAndPlay], chosen once and remembered. */
-    var game by mutableStateOf(prefs.getString(KEY_GAME, null)?.let { GameApp(it, prefs.getString(KEY_GAME_NAME, null) ?: it) }); private set
+    /** The game app opened by [exportAndPlay], chosen once and remembered. Null where other apps cannot be started. */
+    var game by mutableStateOf(prefs.getString(KEY_GAME)?.takeIf { apps != null }?.let { InstalledApp(it, prefs.getString(KEY_GAME_NAME) ?: it) }); private set
 
     var busy by mutableStateOf(false); private set
     var status by mutableStateOf<String?>(null); private set
@@ -109,52 +102,43 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
         idText = SongDetails.randomId().toString()
     }
 
-    fun pickSongsFolder(uri: Uri) {
+    fun pickSongsFolder(uri: DocRef) {
         files.keepAccess(uri)
         songsFolder = uri
-        songsFolderName = files.folderName(uri) ?: uri.lastPathSegment
-        prefs.edit().putString(KEY_SONGS, uri.toString()).putString(KEY_SONGS_NAME, songsFolderName).apply()
+        songsFolderName = files.folderName(uri) ?: uri.value.substringAfterLast('/')
+        prefs.edit {
+            putString(KEY_SONGS, uri.value)
+            putString(KEY_SONGS_NAME, songsFolderName)
+        }
     }
 
     /**
      * Installed apps that look like Beatstar builds (the label or package mentions "beat"), the
      * chosen one first. The mod builds have no fixed package name, so the user picks one once.
      */
-    fun gameCandidates(): List<GameApp> {
+    fun gameCandidates(): List<InstalledApp> {
         val all = allApps()
-        val beat = all.filter { "beat" in it.label.lowercase() || "beat" in it.packageName.lowercase() }
-        val chosen = game?.let { g -> all.firstOrNull { it.packageName == g.packageName } }
-        return (listOfNotNull(chosen) + beat).distinctBy { it.packageName }
+        val beat = all.filter { "beat" in it.label.lowercase() || "beat" in it.id.lowercase() }
+        val chosen = game?.let { g -> all.firstOrNull { it.id == g.id } }
+        return (listOfNotNull(chosen) + beat).distinctBy { it.id }
     }
 
     /** Before the user picks one: the Beatstar replacement mod, when it is installed under the official package. */
-    private fun defaultGame(): GameApp? {
-        val pm = getApplication<Application>().packageManager
-        if (pm.getLaunchIntentForPackage(BEATSTAR_PACKAGE) == null) return null
-        val label = try {
-            pm.getApplicationLabel(pm.getApplicationInfo(BEATSTAR_PACKAGE, 0)).toString()
-        } catch (e: Exception) {
-            "Beatstar"
-        }
-        return GameApp(BEATSTAR_PACKAGE, label)
-    }
+    private fun defaultGame(): InstalledApp? = apps?.find(BEATSTAR_PACKAGE)
 
-    /** Every launchable app, for when the game is not found by [gameCandidates]. */
-    fun allApps(): List<GameApp> {
-        val pm = getApplication<Application>().packageManager
-        val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val own = getApplication<Application>().packageName
-        return pm.queryIntentActivities(launcher, 0)
-            .map { GameApp(it.activityInfo.packageName, it.loadLabel(pm).toString()) }
-            .filter { it.packageName != own }
-            .distinctBy { it.packageName }
-            .sortedBy { it.label.lowercase() }
-    }
+    /** Every app that can be started, for when the game is not found by [gameCandidates]. */
+    fun allApps(): List<InstalledApp> = apps?.launchable().orEmpty()
 
-    fun pickGame(app: GameApp) {
+    fun pickGame(app: InstalledApp) {
         game = app
-        prefs.edit().putString(KEY_GAME, app.packageName).putString(KEY_GAME_NAME, app.label).apply()
+        prefs.edit {
+            putString(KEY_GAME, app.id)
+            putString(KEY_GAME_NAME, app.label)
+        }
     }
+
+    /** The platform can start the game after an export (see [InstalledApps]). */
+    val canPlayGame: Boolean get() = apps != null
 
     val canExportAndPlay: Boolean get() = canExport && game != null
 
@@ -164,20 +148,19 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
         export { launchGame(app) }
     }
 
-    /** Opens the game. Returns false (and sets [error]) when it is not installed any more. */
-    private fun launchGame(app: GameApp): Boolean {
-        val context = getApplication<Application>()
-        val intent = context.packageManager.getLaunchIntentForPackage(app.packageName)
-        if (intent == null) {
+    /**
+     * Opens the game. Returns false (and sets [error]) when it is not installed any more. The game
+     * reads the songs folder when it starts. If it is already running, the Beatstar mod reloads the
+     * songs when "Support" is tapped in its menu.
+     */
+    private fun launchGame(app: InstalledApp): Boolean {
+        val installed = apps ?: return false
+        if (installed.find(app.id) == null) {
             error = "${app.label} is not installed. Choose the game again."
             return false
         }
-        // The game reads the songs folder when it starts. If it is already running, the Beatstar mod
-        // reloads the songs when "Support" is tapped in its menu.
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
         return try {
-            context.startActivity(intent)
-            true
+            installed.launch(app.id).also { if (!it) error = "Could not open ${app.label}" }
         } catch (e: Exception) {
             error = "Could not open ${app.label}: ${e.message ?: e}"
             false
@@ -204,7 +187,7 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
                     val audio = gameAudio(inp)
                     report("Making the cover...", 0.95f)
                     val artwork = ArtworkBundle.write(
-                        if (pic != null) ArtworkEncoder.fromPicture(getApplication(), pic) else ArtworkEncoder.placeholder(details.title, details.artist),
+                        if (pic != null) artwork.fromPicture(pic) else artwork.placeholder(details.title, details.artist),
                     )
                     val chart = if (defaultTimelines) SongExport.withDefaultTimelines(inp.chart, details.difficulty) else inp.chart
                     SongExport.build(chart, inp.bpm, inp.offsetSeconds, details, WwiseBank.writeBundle(audio.wem), artwork, audioAligned = audio.aligned, colours = inp.song.colours)
@@ -213,7 +196,7 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
                 val name = SongExport.folderName(details)
                 withContext(Dispatchers.IO) { writeFolder(tree, name, folder.files) }
                 progress = 1f
-                prefs.edit().putInt(idKey(details.title, details.artist), songId).apply()
+                prefs.edit { putInt(idKey(details.title, details.artist), songId) }
                 warnings = folder.warnings
                 status = "Exported to ${songsFolderName ?: "the songs folder"}/$name"
                 onDone?.invoke()
@@ -228,7 +211,7 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Sets [status] and [progress] (never backwards) from a worker thread. */
     private fun report(text: String?, value: Float) {
-        main.post {
+        viewModelScope.launch(Dispatchers.Main) {
             if (busy) {
                 if (text != null) status = text
                 progress = maxOf(progress, value)
@@ -245,7 +228,7 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
         val uri = requireNotNull(inp.musicUri) { "Load the music in the player first" }
         beatstarWem(uri)?.let { return GameAudio(it, aligned = false) }
         report("Decoding the music...", 0f)
-        var decoded: DecodedAudio? = platform.audioDecoder.decodeAll(uri.toDocRef()) { p -> report(null, 0.5f * p) }
+        var decoded: DecodedAudio? = platform.audioDecoder.decodeAll(uri) { p -> report(null, 0.5f * p) }
         val channels = decoded!!.channels
         val inRate = decoded.sampleRate
         // Audio we write ourselves takes the offset (a little silence in front), so the notes
@@ -275,7 +258,7 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** The .wem inside Wwise audio (an audio bundle or any .wem), or null for other files. */
-    private fun beatstarWem(uri: Uri): ByteArray? =
+    private fun beatstarWem(uri: DocRef): ByteArray? =
         when (files.head(uri, AudioFileKind.HEAD_BYTES)?.let(AudioFileKind::of)) {
             AudioFileKind.UnityBundle -> SoundBank.extractWem(files.readBytes(uri))
             AudioFileKind.Riff -> WemAudio.forGame(files.readBytes(uri))
@@ -283,7 +266,7 @@ class ExportViewModel(app: Application) : AndroidViewModel(app) {
         }
 
     /** Writes the song folder file by file through `.part` copies, `info.json` last, so the game never sees a half-written song. */
-    private fun writeFolder(tree: Uri, name: String, songFiles: Map<String, ByteArray>) {
+    private fun writeFolder(tree: DocRef, name: String, songFiles: Map<String, ByteArray>) {
         val dir = files.makeFolder(tree, name)
         val existing = files.list(dir)
         for ((fileName, bytes) in songFiles.entries.sortedBy { it.key == SongExport.INFO_FILE }) files.write(dir, fileName, bytes, existing)

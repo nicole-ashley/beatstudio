@@ -3,16 +3,20 @@ package kiwi.ashley.nicole.beatstudio.testing
 import kiwi.ashley.nicole.beatstudio.core.audio.ClickSound
 import kiwi.ashley.nicole.beatstudio.core.play.ClickOutput
 import kiwi.ashley.nicole.beatstudio.core.play.HapticKind
-import kiwi.ashley.nicole.beatstudio.core.play.HapticOutput
 import kiwi.ashley.nicole.beatstudio.platform.AudioDecoder
 import kiwi.ashley.nicole.beatstudio.platform.AudioDevice
 import kiwi.ashley.nicole.beatstudio.platform.AudioRoute
+import kiwi.ashley.nicole.beatstudio.platform.AudioTagReader
+import kiwi.ashley.nicole.beatstudio.platform.AudioTags
 import kiwi.ashley.nicole.beatstudio.platform.DocRef
+import kiwi.ashley.nicole.beatstudio.platform.Haptics
 import kiwi.ashley.nicole.beatstudio.platform.PcmChunk
 import kiwi.ashley.nicole.beatstudio.platform.PcmOut
 import kiwi.ashley.nicole.beatstudio.platform.PcmOutFactory
 import kiwi.ashley.nicole.beatstudio.platform.PcmSource
 import kiwi.ashley.nicole.beatstudio.platform.PcmSpec
+import kiwi.ashley.nicole.beatstudio.platform.SongPlayer
+import kiwi.ashley.nicole.beatstudio.platform.SongPlayerFactory
 import kiwi.ashley.nicole.beatstudio.platform.VorbisEncoder
 import kiwi.ashley.nicole.beatstudio.platform.VorbisStream
 import kotlinx.coroutines.currentCoroutineContext
@@ -108,8 +112,8 @@ class FakeClickOutput : ClickOutput {
     override fun cancelScheduled() = scheduled.clear()
 }
 
-/** [HapticOutput] that records what is scheduled. */
-class FakeHaptics : HapticOutput {
+/** [Haptics] that records what is scheduled; [now] records at time 0. */
+class FakeHaptics : Haptics {
     val scheduled = mutableListOf<Triple<Long, HapticKind, Any?>>()
 
     override fun schedule(atNanos: Long, kind: HapticKind, tag: Any?) {
@@ -121,6 +125,14 @@ class FakeHaptics : HapticOutput {
     }
 
     override fun cancelScheduled() = scheduled.clear()
+
+    override fun now(kind: HapticKind) = schedule(0L, kind)
+
+    var released = false
+
+    override fun release() {
+        released = true
+    }
 }
 
 /** [AudioRoute] the test switches with [switchTo]. */
@@ -142,5 +154,54 @@ class FakeAudioRoute(private val onChange: (AudioDevice) -> Unit) : AudioRoute {
 
     companion object {
         val SPEAKER = AudioDevice("speaker", "Phone speaker", bluetooth = false)
+    }
+}
+
+/** [AudioTagReader] with the tags given for each file. */
+class FakeAudioTags : AudioTagReader {
+    val tags = mutableMapOf<DocRef, AudioTags>()
+
+    override fun readTags(ref: DocRef) = tags[ref] ?: AudioTags.NONE
+}
+
+/** [SongPlayerFactory] whose players move only when the test sets [FakeSongPlayer.positionMs]. */
+class FakeSongPlayerFactory : SongPlayerFactory {
+    val opened = mutableListOf<FakeSongPlayer>()
+    /** The length the next players report, or null for unknown. */
+    var durationMs: Long? = null
+
+    override fun open(ref: DocRef, onBuffering: () -> Unit) = FakeSongPlayer(ref, durationMs, onBuffering).also { opened += it }
+}
+
+class FakeSongPlayer(val ref: DocRef, override val durationMs: Long?, val onBuffering: () -> Unit) : SongPlayer {
+    override var positionMs = 0L
+    var playing = false
+        private set
+    var rate = 1.0
+        private set
+    var released = false
+        private set
+    val seeks = mutableListOf<Long>()
+
+    override fun play() {
+        playing = true
+    }
+
+    override fun pause() {
+        playing = false
+    }
+
+    override fun seekTo(ms: Long) {
+        seeks += ms
+        positionMs = ms
+    }
+
+    override fun setRate(rate: Double) {
+        this.rate = rate
+    }
+
+    override fun release() {
+        released = true
+        playing = false
     }
 }

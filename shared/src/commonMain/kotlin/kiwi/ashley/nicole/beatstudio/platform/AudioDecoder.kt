@@ -26,3 +26,16 @@ interface AudioDecoder {
      */
     suspend fun decode(ref: DocRef, onChunk: (PcmChunk) -> Unit)
 }
+
+/** A song file's title and artist tags and its embedded picture (a PNG or JPEG file's bytes). */
+class AudioTags(val title: String?, val artist: String?, val picture: ByteArray?) {
+    companion object {
+        val NONE = AudioTags(null, null, null)
+    }
+}
+
+/** Reads the tags of song files. Blocking: call off the main thread. */
+fun interface AudioTagReader {
+    /** The tags of [ref]; [AudioTags.NONE] when it has none or cannot be read. */
+    fun readTags(ref: DocRef): AudioTags
+}

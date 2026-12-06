@@ -30,7 +30,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kiwi.ashley.nicole.beatstudio.R
 import kiwi.ashley.nicole.beatstudio.core.reflowText
-import kiwi.ashley.nicole.beatstudio.update.AppUpdater
+import kiwi.ashley.nicole.beatstudio.platform.AndroidPlatform
 
 private const val SOURCE_URL = "https://github.com/nicole-ashley/beatstudio"
 
@@ -65,7 +65,7 @@ fun AboutScreen(onBack: () -> Unit) {
         LicenceText(shown.first, shown.second, onBack = { open = null })
     } else {
         val context = LocalContext.current
-        val updater = remember { AppUpdater.get(context) }
+        val updater = remember { AndroidPlatform.updater(context) }
         AboutPage(updater.installedVersion, updates = if (updater.updatable) ({ UpdateSection(updater) }) else null, onBack, onOpen = { title, file -> open = title to file })
     }
 }

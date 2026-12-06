@@ -47,6 +47,9 @@ interface Files {
     /** Writes [bytes] as [name] in the folder [dir], safely (see [Files]). [existing] is [dir]'s listing. */
     fun write(dir: DocRef, name: String, bytes: ByteArray, existing: Map<String, FileEntry> = list(dir)): DocRef
 
+    /** Replaces the contents of the file [ref] (one the user picked to save to) with [bytes]. */
+    fun overwrite(ref: DocRef, bytes: ByteArray)
+
     /** Copies the file [source] to [name] in the folder [dir], safely (see [Files]). */
     fun copy(source: DocRef, dir: DocRef, name: String, existing: Map<String, FileEntry> = list(dir)): DocRef
 

@@ -1,6 +1,5 @@
 package kiwi.ashley.nicole.beatstudio.update
 
-import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -8,13 +7,13 @@ import kiwi.ashley.nicole.beatstudio.core.update.AppRelease
 import kiwi.ashley.nicole.beatstudio.core.update.ReleaseChannel
 import kiwi.ashley.nicole.beatstudio.core.update.UpdateState
 import kiwi.ashley.nicole.beatstudio.core.update.Updates
-import kiwi.ashley.nicole.beatstudio.platform.AndroidPlatform
 import kiwi.ashley.nicole.beatstudio.platform.AppInstaller
 import kiwi.ashley.nicole.beatstudio.platform.HttpException
 import kiwi.ashley.nicole.beatstudio.platform.PlatformServices
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
@@ -22,10 +21,9 @@ import kotlinx.coroutines.withContext
 
 /**
  * Checks GitHub Releases for a newer version on the chosen channel, then downloads the APK for
- * this device and installs it with the platform's [AppInstaller]. One per process ([get]), shared
- * by the startup check and the About page.
+ * this device and installs it with the platform's [AppInstaller]. One per process (the platform's app shell keeps it), shared by the startup check and the About page.
  */
-class AppUpdater private constructor(private val platform: PlatformServices) {
+class AppUpdater(private val platform: PlatformServices) {
     private val prefs = platform.settings("updates")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var job: Job? = null
@@ -144,10 +142,5 @@ class AppUpdater private constructor(private val platform: PlatformServices) {
     companion object {
         private const val PREF_CHANNEL = "channel"
         private const val PREF_SEEN_VERSION_CODE = "seenVersionCode"
-
-        @Volatile private var instance: AppUpdater? = null
-
-        fun get(context: Context): AppUpdater =
-            instance ?: synchronized(this) { instance ?: AppUpdater(AndroidPlatform.get(context)).also { instance = it } }
     }
 }

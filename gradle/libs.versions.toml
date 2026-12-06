@@ -4,6 +4,9 @@ kotlin = "2.4.21"
 atomicfu = "0.33.0"
 kotlinxIo = "0.9.3"
 kotlinxCoroutines = "1.11.0"
+kotlinxDatetime = "0.7.1"
+# Compose Multiplatform: the common Compose runtime (state) for :shared. Its Android variant is androidx.compose.runtime.
+composeMultiplatform = "1.9.3"
 composeBom = "2025.10.00"
 activityCompose = "1.11.0"
 coreKtx = "1.17.0"
@@ -28,6 +31,10 @@ kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotl
 atomicfu = { module = "org.jetbrains.kotlinx:atomicfu", version.ref = "atomicfu" }
 kotlinx-io = { module = "org.jetbrains.kotlinx:kotlinx-io-core", version.ref = "kotlinxIo" }
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "kotlinxCoroutines" }
+kotlinx-datetime = { module = "org.jetbrains.kotlinx:kotlinx-datetime", version.ref = "kotlinxDatetime" }
+compose-mp-runtime = { module = "org.jetbrains.compose.runtime:runtime", version.ref = "composeMultiplatform" }
+# Multiplatform (Android, JVM, iOS) ViewModel.
+androidx-lifecycle-viewmodel = { module = "androidx.lifecycle:lifecycle-viewmodel", version.ref = "lifecycle" }
 kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "kotlinxCoroutines" }
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }

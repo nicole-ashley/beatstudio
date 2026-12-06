@@ -9,14 +9,14 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import kiwi.ashley.nicole.beatstudio.core.play.HapticKind
-import kiwi.ashley.nicole.beatstudio.core.play.HapticOutput
+import kiwi.ashley.nicole.beatstudio.platform.Haptics
 
 /**
  * Short, light vibrations for feeling the rhythm: a metronome beat, a stronger one on the first
  * beat of a bar, and a note. They are scheduled for an exact time ([System.nanoTime]), like the
  * clicks of [ClickPlayer], on a thread of their own so a busy frame does not make them late.
  */
-class Buzzer(context: Context) : HapticOutput {
+class Buzzer(context: Context) : Haptics {
 
     private val vibrator: Vibrator? = if (Build.VERSION.SDK_INT >= 31) {
         (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
@@ -44,7 +44,7 @@ class Buzzer(context: Context) : HapticOutput {
     }
 
     /** Vibrates now. */
-    fun now(kind: HapticKind) = schedule(System.nanoTime(), kind)
+    override fun now(kind: HapticKind) = schedule(System.nanoTime(), kind)
 
     override fun cancel(tag: Any) {
         handler.removeCallbacksAndMessages(tag)
@@ -54,7 +54,7 @@ class Buzzer(context: Context) : HapticOutput {
         handler.removeCallbacksAndMessages(null)
     }
 
-    fun release() {
+    override fun release() {
         cancelScheduled()
         thread.quitSafely()
     }

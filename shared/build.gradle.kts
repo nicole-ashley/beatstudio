@@ -18,6 +18,9 @@ kotlin {
             dependencies {
                 api(project(":core"))
                 api(libs.kotlinx.coroutines.core)
+                api(libs.compose.mp.runtime)
+                api(libs.androidx.lifecycle.viewmodel)
+                implementation(libs.kotlinx.datetime)
                 implementation(libs.atomicfu)
             }
         }

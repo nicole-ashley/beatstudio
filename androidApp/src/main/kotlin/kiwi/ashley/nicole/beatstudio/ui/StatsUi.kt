@@ -1,5 +1,6 @@
 package kiwi.ashley.nicole.beatstudio.ui
 
+import kiwi.ashley.nicole.beatstudio.player.timingOffsetText
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -29,7 +30,6 @@ import kiwi.ashley.nicole.beatstudio.core.play.SongTiming
 import kiwi.ashley.nicole.beatstudio.core.play.TimingLevel
 import kiwi.ashley.nicole.beatstudio.core.play.TimingFinding
 import kiwi.ashley.nicole.beatstudio.core.play.TimingNote
-import kotlin.math.roundToInt
 import kiwi.ashley.nicole.beatstudio.core.play.TimingReport
 
 /**
@@ -81,10 +81,6 @@ internal fun DensityBackdrop(stats: ChartStats, lengthSeconds: Double, limit: Do
         }
     }
 }
-
-/** How far off taps were, as the notes' fault: taps late on a note mean it comes too early. */
-internal fun timingOffsetText(offset: Double): String =
-    "${kotlin.math.abs(offset * 1000).roundToInt()} ms " + if (offset > 0) "early" else "late"
 
 /** What the taps say about the passage or note at the hit line. */
 internal fun timingHere(f: TimingFinding): String {

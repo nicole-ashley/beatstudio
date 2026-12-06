@@ -1,6 +1,6 @@
 package kiwi.ashley.nicole.beatstudio.ui
 
-import android.net.Uri
+import kiwi.ashley.nicole.beatstudio.platform.DocRef
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -96,7 +96,7 @@ fun SongPreviewCard(
     artist: String,
     difficulty: Difficulty,
     deluxe: Boolean,
-    cover: Uri?,
+    cover: DocRef?,
     facts: String,
     modifier: Modifier = Modifier,
     colours: SongColours? = null,

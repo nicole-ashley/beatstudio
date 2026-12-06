@@ -1,31 +1,20 @@
 package kiwi.ashley.nicole.beatstudio.player
 
-import android.app.Application
-import android.content.Context
-import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kiwi.ashley.nicole.beatstudio.core.plainNumber
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withContext
-import androidx.media3.common.C
-import androidx.media3.common.MediaItem
-import androidx.media3.common.PlaybackParameters
-import androidx.media3.common.Player
-import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import androidx.media3.extractor.DefaultExtractorsFactory
-import androidx.media3.extractor.mp3.Mp3Extractor
 import kiwi.ashley.nicole.beatstudio.core.compose.BeatSnap
 import kiwi.ashley.nicole.beatstudio.core.compose.ChartDraft
 import kiwi.ashley.nicole.beatstudio.core.compose.ChartEditor
@@ -48,9 +37,14 @@ import kiwi.ashley.nicole.beatstudio.core.moonscraper.MoonscraperWriter
 import kiwi.ashley.nicole.beatstudio.core.moonscraper.RailMode
 import kiwi.ashley.nicole.beatstudio.core.moonscraper.SongMeta
 import kiwi.ashley.nicole.beatstudio.core.play.Cues
-import kiwi.ashley.nicole.beatstudio.platform.AndroidPlatform
+import kiwi.ashley.nicole.beatstudio.core.hex
+import kiwi.ashley.nicole.beatstudio.core.wallClockMillis
 import kiwi.ashley.nicole.beatstudio.platform.AudioDevice
-import kiwi.ashley.nicole.beatstudio.platform.toDocRef
+import kiwi.ashley.nicole.beatstudio.platform.DocRef
+import kiwi.ashley.nicole.beatstudio.platform.Haptics
+import kiwi.ashley.nicole.beatstudio.platform.PlatformServices
+import kiwi.ashley.nicole.beatstudio.platform.SongPlayer
+import kotlin.math.roundToLong
 import kiwi.ashley.nicole.beatstudio.core.play.CueOptions
 import kiwi.ashley.nicole.beatstudio.core.play.CueScheduler
 import kiwi.ashley.nicole.beatstudio.core.play.HapticKind
@@ -79,7 +73,6 @@ import kiwi.ashley.nicole.beatstudio.core.play.TempoChange
 import kiwi.ashley.nicole.beatstudio.core.play.TapTimings
 import kiwi.ashley.nicole.beatstudio.core.play.TimingLevel
 import kiwi.ashley.nicole.beatstudio.core.play.TimingFinding
-import kiwi.ashley.nicole.beatstudio.ui.timingOffsetText
 import kiwi.ashley.nicole.beatstudio.core.play.TimingNote
 import kiwi.ashley.nicole.beatstudio.core.play.TimingPassage
 import kiwi.ashley.nicole.beatstudio.core.play.TimingReport
@@ -104,20 +97,20 @@ enum class PlayMode { Edit, Test, Record }
 /** Where an unconfirmed tempo ([PlayerViewModel.needsTempo]) came from, for the tempo page's notice. */
 enum class TempoSource { Placeholder, Detected, Tapped, Typed }
 
-class PlayerViewModel(app: Application) : AndroidViewModel(app) {
-    private val loader = SongLoader(app)
+class PlayerViewModel(private val platform: PlatformServices) : ViewModel() {
+    private val loader = SongLoader(platform.files, platform.cache)
 
     var loaded by mutableStateOf<LoadedChart?>(null); private set
-    var audioUri by mutableStateOf<Uri?>(null); private set
+    var audioUri by mutableStateOf<DocRef?>(null); private set
 
     /** The music's loudness outline for the scrub bar, or null while it is read (or without music). */
-    var waveform by mutableStateOf<Waveform?>(null); internal set
+    var waveform by mutableStateOf<Waveform?>(null); private set
     private var waveformJob: Job? = null
     /** True while the music is converted or its waveform is read: the bars show a loading indicator. */
     var waveformLoading by mutableStateOf(false); private set
     var audioName by mutableStateOf<String?>(null); private set
     /** The music file as picked, before any conversion for playback (used by the export). */
-    var audioSourceUri by mutableStateOf<Uri?>(null); private set
+    var audioSourceUri by mutableStateOf<DocRef?>(null); private set
     /** True while Beatstar audio is being converted. */
     var audioConverting by mutableStateOf(false); private set
     /** The first BPM, as text. */
@@ -156,8 +149,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     var rate by mutableDoubleStateOf(1.0); private set
     /** The metronome clicks (see [vibrateMetronome] for its vibration; both can be on). */
     var metronome by mutableStateOf(false)
-    private val platform = AndroidPlatform.get(app)
-    private val prefs = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    private val prefs = platform.settings("settings")
     /** Notes play a hit sound (see [vibrateNotes] for their vibration; both can be on). */
     var hitSounds by mutableStateOf(false)
     /** The metronome vibrates on each beat, stronger on the first of a bar (see [Buzzer]). */
@@ -177,7 +169,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     var draft by mutableStateOf<ChartDraft?>(null); private set
     var snap by mutableStateOf(BeatSnap.Quarter); private set
     /** The audio output in use; the audio delay is kept for each one. */
-    private val audioOutput = AudioOutput(app) { onOutputChanged() }
+    private val audioOutput = platform.audioRoute { onOutputChanged() }
     var outputDevice by mutableStateOf(audioOutput.current); private set
     /**
      * How long sound takes to be heard on [outputDevice] beyond what the phone reports, in ms
@@ -232,17 +224,17 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
      */
     var frame by mutableIntStateOf(0); private set
 
-    /** [frame] keeps going until this time ([System.nanoTime]): see [keepDrawing]. */
+    /** [frame] keeps going until this time ([PlatformServices.nanoTime]): see [keepDrawing]. */
     private var drawUntilNanos = 0L
 
-    private var player: ExoPlayer? = null
+    private var player: SongPlayer? = null
     private var clicks: ClickPlayer? = null
-    private var buzzer: Buzzer? = null
+    private var buzzer: Haptics? = null
     private var cues: Cues? = null
     private var lastFrameSeconds = 0.0
     private var lastEventCount = 0
     private var clock = PlaybackClock(null)
-    private var lastChartUri: Uri? = null
+    private var lastChartUri: DocRef? = null
 
     /** Seconds on screen at speed 1.0 right now: the editor has its own zoom. */
     private val viewScale: Double get() = if (mode == PlayMode.Edit) editScale else scrollScale
@@ -293,7 +285,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Opens a chart file, then calls [onOpened] if it loaded. */
-    fun openChart(uri: Uri, onOpened: () -> Unit = {}) {
+    fun openChart(uri: DocRef, onOpened: () -> Unit = {}) {
         val rails = railMode
         openOffMain({ loader.loadChart(uri, rails) }, onOpened) { chart ->
             closeProject()
@@ -304,7 +296,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Opens a mod song folder and starts converting its audio.bundle, then calls [onOpened] if the chart loaded. */
-    fun openSongFolder(uri: Uri, onOpened: () -> Unit = {}) {
+    fun openSongFolder(uri: DocRef, onOpened: () -> Unit = {}) {
         openOffMain({ loader.loadSongFolder(uri) }, onOpened) { song ->
             closeProject()
             clearAudio()
@@ -314,7 +306,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Reads the BPM (and title, artist) from a song's info.json. Game audio starts on beat 0. */
-    fun openInfo(uri: Uri) = openOffMain({ loader.loadInfo(uri) }) { info ->
+    fun openInfo(uri: DocRef) = openOffMain({ loader.loadInfo(uri) }) { info ->
         loaded = loaded?.copy(maxScore = info.maxScore ?: loaded?.maxScore)
         song = info.settings.or(song)
         info.bpm?.let {
@@ -337,7 +329,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
      * Starts a new, empty chart for a downloaded song: its title and artist, its music and its
      * cover (copied into the project when it is made). The tempo page comes next.
      */
-    fun newChartFromSong(title: String, artist: String?, music: Uri, musicName: String, cover: Uri?) {
+    fun newChartFromSong(title: String, artist: String?, music: DocRef, musicName: String, cover: DocRef?) {
         closeProject()
         lastChartUri = null
         clearAudio()
@@ -352,7 +344,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
      * from its tags (or the file name). The music is marked as converting until the tags are read,
      * so the next page waits for them.
      */
-    fun newChartFromAudio(uri: Uri) {
+    fun newChartFromAudio(uri: DocRef) {
         val fileName = loader.displayName(uri)
         newChart()
         audioConverting = true
@@ -364,35 +356,21 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 artist = tags.artist ?: fromName.artist,
                 music = uri,
                 musicName = fileName,
-                cover = tags.cover?.let(Uri::fromFile),
+                cover = tags.cover,
             )
         }
     }
 
-    private class AudioTags(val title: String?, val artist: String?, val cover: java.io.File?)
+    private class ReadTags(val title: String?, val artist: String?, val cover: DocRef?)
 
     /** The song file's title and artist tags and its embedded picture (copied to the cache). */
-    private fun readTags(uri: Uri): AudioTags {
-        val retriever = android.media.MediaMetadataRetriever()
-        return try {
-            retriever.setDataSource(getApplication<Application>(), uri)
-            fun tag(key: Int) = retriever.extractMetadata(key)?.trim()?.takeIf { it.isNotEmpty() }
-            val picture = retriever.embeddedPicture
-            val cover = picture?.let { bytes ->
-                val png = bytes.size > 4 && bytes[0] == 0x89.toByte() && bytes[1] == 'P'.code.toByte()
-                val dir = java.io.File(getApplication<Application>().cacheDir, "covers").apply { mkdirs() }
-                java.io.File(dir, "%08x.%s".format(bytes.contentHashCode(), if (png) "png" else "jpg")).apply { writeBytes(bytes) }
-            }
-            AudioTags(
-                tag(android.media.MediaMetadataRetriever.METADATA_KEY_TITLE),
-                tag(android.media.MediaMetadataRetriever.METADATA_KEY_ARTIST) ?: tag(android.media.MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST),
-                cover,
-            )
-        } catch (e: Exception) {
-            AudioTags(null, null, null)
-        } finally {
-            retriever.release()
+    private fun readTags(uri: DocRef): ReadTags {
+        val tags = platform.audioTags.readTags(uri)
+        val cover = tags.picture?.let { bytes ->
+            val png = bytes.size > 4 && bytes[0] == 0x89.toByte() && bytes[1] == 'P'.code.toByte()
+            platform.cache.put(COVER_CACHE, "${hex(bytes.contentHashCode(), 8)}.${if (png) "png" else "jpg"}", bytes)
         }
+        return ReadTags(tags.title, tags.artist, cover)
     }
 
     private fun clearAudio() {
@@ -411,7 +389,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         musicRemoved = true
     }
 
-    fun openAudio(uri: Uri, name: String = loader.displayName(uri)) {
+    fun openAudio(uri: DocRef, name: String = loader.displayName(uri)) {
         audioUri = null
         waveformJob?.cancel()
         waveform = null
@@ -439,7 +417,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
      * Project settings: replaces the project's music while the editor is open. The old music keeps
      * playing until the new one is ready, and stays if the new file cannot be read.
      */
-    fun changeMusic(uri: Uri) {
+    fun changeMusic(uri: DocRef) {
         val name = loader.displayName(uri)
         if (isPlaying) pause()
         audioConverting = true
@@ -468,40 +446,37 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
      * The song time being heard now, in ms: the music player's position less [audioDelayMs]. Every
      * use of the player's position goes through here, so the delay applies from the first frame.
      */
-    private fun heardMs(p: ExoPlayer): Long = p.currentPosition - audioDelayMs
+    private fun heardMs(p: SongPlayer): Long = p.positionMs - audioDelayMs
 
     /**
      * The song clock: the music as heard (see [heardMs]), or the system clock without music. On a
      * start or a seek it waits until the music is heard from there (see [PlaybackClock]).
      */
-    private fun songClock(p: ExoPlayer?) = PlaybackClock(p?.let { exo -> { heardMs(exo) } })
+    private fun songClock(p: SongPlayer?) = PlaybackClock(p?.let { exo -> { heardMs(exo) } })
 
     /** Gives the open player new music, keeping the position. */
-    private fun swapPlayerAudio(uri: Uri) {
+    private fun swapPlayerAudio(uri: DocRef) {
         val position = songSeconds
         player?.release()
-        val p = buildPlayer().apply {
-            setMediaItem(MediaItem.fromUri(uri))
-            prepare()
-        }
+        val p = openPlayer(uri)
         player = p
         clock = songClock(p)
         clock.rate = rate
-        p.playbackParameters = PlaybackParameters(rate.toFloat())
+        p.setRate(rate)
         audioDurationSeconds = null
         metronome = false
         seekTo(position)
     }
 
     /** Reads the waveform in the background. Without one, the scrub bar is a plain slider. */
-    private fun readWaveform(uri: Uri) {
+    private fun readWaveform(uri: DocRef) {
         waveformJob?.cancel()
         waveformLoading = true
         val job = viewModelScope.launch {
             val self = coroutineContext[Job]
             try {
                 val outline = withContext(Dispatchers.Default) {
-                    platform.audioDecoder.readOutline(uri.toDocRef()) { partial ->
+                    platform.audioDecoder.readOutline(uri) { partial ->
                         // Scrubbing sounds from the first decoded second, while the rest is read.
                         viewModelScope.launch { if (waveformJob === self && self?.isActive == true) setScrubAudio(partial) }
                     }
@@ -544,18 +519,18 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun changeVibrateMetronome(value: Boolean) {
         vibrateMetronome = value
-        prefs.edit().putBoolean(PREF_VIBRATE_METRONOME, value).apply()
+        prefs.edit { putBoolean(PREF_VIBRATE_METRONOME, value) }
     }
 
     fun changeVibrateNotes(value: Boolean) {
         vibrateNotes = value
-        prefs.edit().putBoolean(PREF_VIBRATE_NOTES, value).apply()
+        prefs.edit { putBoolean(PREF_VIBRATE_NOTES, value) }
     }
 
     fun changeScrubSound(value: Boolean) {
         scrubSound = value
         if (!value) scrubber?.stop()
-        prefs.edit().putBoolean(PREF_SCRUB_SOUND, value).apply()
+        prefs.edit { putBoolean(PREF_SCRUB_SOUND, value) }
     }
 
     fun changeRailMode(newMode: RailMode) {
@@ -579,7 +554,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         tempoSource = TempoSource.Placeholder
         // Without a tempo, a placeholder lets the player (and the tempo page) open.
         bpmText = formatBpm(chart.bpm ?: PLACEHOLDER_BPM)
-        audioOffsetMs = Math.round((chart.offsetSeconds ?: 0.0) * 1000).toInt()
+        audioOffsetMs = ((chart.offsetSeconds ?: 0.0) * 1000).roundToLong().toInt()
         tempoChanges = chart.tempoChanges
         barStartBeat = 0
         notesKeepTime = false
@@ -614,17 +589,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         cues = Cues(chart, timing)
         ensureCuePlayers()
         metronome = audioUri == null
-        val uri = audioUri
-        player = uri?.let {
-            buildPlayer().apply {
-                setMediaItem(MediaItem.fromUri(it))
-                prepare()
-            }
-        }
+        player = audioUri?.let(::openPlayer)
         val p = player
         clock = songClock(p)
         clock.rate = rate
-        p?.playbackParameters = PlaybackParameters(rate.toFloat())
+        p?.setRate(rate)
         clock.seek(0.0)
         songSeconds = 0.0
         pendingEditorState?.let(::applyEditorState)
@@ -632,24 +601,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         refreshChecks()
     }
 
-    /**
-     * MP3 files have no exact seek table, so by default ExoPlayer estimates seek positions from
-     * the bitrate and can land a second or more away. Index seeking scans the file once and
-     * seeks exactly.
-     */
-    @androidx.annotation.OptIn(UnstableApi::class)
-    private fun buildPlayer(): ExoPlayer {
-        val context = getApplication<Application>()
-        val extractors = DefaultExtractorsFactory().setMp3ExtractorFlags(Mp3Extractor.FLAG_ENABLE_INDEX_SEEKING)
-        val player = ExoPlayer.Builder(context, DefaultMediaSourceFactory(context, extractors)).build()
-        player.addListener(object : Player.Listener {
-            // The music stops while it buffers: the song clock waits for it to be heard again.
-            override fun onPlaybackStateChanged(state: Int) {
-                val vm = this@PlayerViewModel
-                if (state == Player.STATE_BUFFERING && vm.isPlaying) vm.clock.seek(vm.clock.now())
-            }
-        })
-        return player
+    private fun openPlayer(uri: DocRef): SongPlayer = platform.songPlayer.open(uri) {
+        // The music stops while it buffers: the song clock waits for it to be heard again.
+        if (isPlaying) clock.seek(clock.now())
     }
 
     /** Starts judging again from the current position, without moving the music. */
@@ -874,7 +828,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun changeRate(newRate: Double) {
         rate = newRate
         clock.rate = newRate
-        player?.playbackParameters = PlaybackParameters(newRate.toFloat())
+        player?.setRate(newRate)
     }
 
     fun changeScrollScale(value: Double) {
@@ -896,7 +850,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private fun setTiming(new: SongTiming, notesKeepTime: Boolean) {
         val old = playfield?.timing ?: timing
         bpmText = formatBpm(new.bpm)
-        audioOffsetMs = Math.round(new.offsetSeconds * 1000).toInt()
+        audioOffsetMs = (new.offsetSeconds * 1000).roundToLong().toInt()
         tempoChanges = new.changes
         if (notesKeepTime && old != null) {
             val map = { beat: Double -> new.beatAt(old.secondsAt(beat)) }
@@ -922,8 +876,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val t = clock.now()
         songSeconds = t
         if (audioDurationSeconds == null) {
-            val d = player?.duration ?: C.TIME_UNSET
-            if (d != C.TIME_UNSET && d > 0) audioDurationSeconds = d / 1000.0
+            val d = player?.durationMs
+            if (d != null && d > 0) audioDurationSeconds = d / 1000.0
         }
         // Judge only while the music plays: scrolling a paused track must not count misses.
         // On the touches' clock, so a late touch is not judged a miss before it can arrive.
@@ -938,7 +892,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         pf?.approachSecondsPerUnit = viewScale
         if (isPlaying && pf != null && player == null && mode != PlayMode.Record && !onTempoPage && t > pf.lengthSeconds + 2) pause()
         if (isPlaying) keepDrawing()
-        if (System.nanoTime() < drawUntilNanos) frame++
+        if (platform.nanoTime() < drawUntilNanos) frame++
     }
 
     /**
@@ -947,7 +901,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
      * music stops let the track settle.
      */
     fun keepDrawing() {
-        drawUntilNanos = System.nanoTime() + KEEP_DRAWING_NANOS
+        drawUntilNanos = platform.nanoTime() + KEEP_DRAWING_NANOS
     }
 
     fun now(): Double = clock.now()
@@ -966,8 +920,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** The click player and the buzzer, made once and shared by the song and the calibration. */
     private fun ensureCuePlayers(): CueScheduler {
         val c = clicks ?: ClickPlayer(platform.pcmOut).also { clicks = it }
-        val b = buzzer ?: Buzzer(getApplication()).also { buzzer = it }
-        return cueScheduler ?: CueScheduler(c, b, System::nanoTime).also { cueScheduler = it }
+        val b = buzzer ?: platform.haptics().also { buzzer = it }
+        return cueScheduler ?: CueScheduler(c, b, platform.nanoTime).also { cueScheduler = it }
     }
 
     /** Schedules the song's metronome and (outside Test) note hit sounds; see [CueScheduler]. */
@@ -1133,7 +1087,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             val tapped = tapTempo.offsetFor(bpm)
             val heard = waveform?.let { BeatAlign.offsetNear(it, bpm, tapped, toSeconds = firstChangeSeconds(t)) }
             val offset = if (heard != null && kotlin.math.abs(heard - tapped) <= 60.0 / bpm / 4) heard else tapped
-            TempoEdits.setBpm(t, 0, bpm, offsetSeconds = Math.round(offset * 1000) / 1000.0)
+            TempoEdits.setBpm(t, 0, bpm, offsetSeconds = (offset * 1000).roundToLong() / 1000.0)
         } else {
             TempoEdits.setBpm(t, index, bpm)
         }
@@ -1161,7 +1115,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val rough = BeatAlign.offsetNear(w, t.bpm, 0.0, toSeconds = minOf(w.seconds, firstChangeSeconds(t))) ?: return
         val chart = draft?.toChart() ?: loaded?.chart ?: return
         val offset = ChartOffset.refine(chart, t.bpm, rough) ?: rough
-        val ms = Math.round(offset * 1000).toInt()
+        val ms = (offset * 1000).roundToLong().toInt()
         if (kotlin.math.abs(ms) < 3) return
         setTiming(t.copy(offsetSeconds = ms / 1000.0), notesKeepTime = true)
         message = "Offset found in the music and the notes: $ms ms"
@@ -1215,7 +1169,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 } else {
                     val offset = BeatAlign.offsetNear(w, bpm, found.timing.offsetSeconds, toSeconds = minOf(w.seconds, firstChangeSeconds(t)))
                         ?: found.timing.offsetSeconds
-                    setTiming(TempoEdits.setBpm(t, 0, bpm, offsetSeconds = Math.round(offset * 1000) / 1000.0), notesKeepTime)
+                    setTiming(TempoEdits.setBpm(t, 0, bpm, offsetSeconds = (offset * 1000).roundToLong() / 1000.0), notesKeepTime)
                 }
                 tempoSource = TempoSource.Detected
                 detectedTempo = "Found ${formatBpm(bpm)} BPM, offset $audioOffsetMs ms" +
@@ -1239,13 +1193,13 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             message = "No steady beat found in the music"
             return
         }
-        setTiming(TempoEdits.setBpm(t, 0, t.bpm, offsetSeconds = Math.round(offset * 1000) / 1000.0), notesKeepTime = false)
+        setTiming(TempoEdits.setBpm(t, 0, t.bpm, offsetSeconds = (offset * 1000).roundToLong() / 1000.0), notesKeepTime = false)
         message = "Grid on the music's hits (offset $audioOffsetMs ms)"
     }
 
     /** Moves the first beat of the bars by [beats] (the accented click and the bar lines). */
     fun shiftBarStart(beats: Int) {
-        barStartBeat = Math.floorMod(barStartBeat + beats, BEATS_PER_BAR)
+        barStartBeat = (barStartBeat + beats).mod(BEATS_PER_BAR)
     }
 
 
@@ -1254,7 +1208,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun setSegmentBpm(index: Int, bpm: Double) {
         val t = playfield?.timing ?: return
         if (bpm !in 10.0..1000.0 || index !in t.segments.indices) return
-        setTiming(TempoEdits.setBpm(t, index, Math.round(bpm * 1000) / 1000.0), notesKeepTime)
+        setTiming(TempoEdits.setBpm(t, index, (bpm * 1000).roundToLong() / 1000.0), notesKeepTime)
         if (index == 0) tempoSource = TempoSource.Typed
     }
 
@@ -1316,7 +1270,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun changeAudioDelay(ms: Int) {
         setAudioDelay(ms.coerceIn(AUDIO_DELAY_RANGE))
         audioDelaySet = true
-        prefs.edit().putInt(audioDelayKey(outputDevice), audioDelayMs).apply()
+        prefs.edit { putInt(audioDelayKey(outputDevice), audioDelayMs) }
     }
 
     /** The song clock reads it from the music player's position, so it follows at once. */
@@ -1337,7 +1291,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val new = ms.coerceIn(TAP_DELAY_RANGE)
         if (new != tapDelayMs) clearTimings()
         tapDelayMs = new
-        prefs.edit().putInt(PREF_TAP_DELAY, tapDelayMs).apply()
+        prefs.edit { putInt(PREF_TAP_DELAY, tapDelayMs) }
         recorder?.resetCalibration()
         measuredLatenessMs = null
     }
@@ -1490,7 +1444,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         if (!isLiveRecording) return
         recorder?.let { r ->
             r.down(pointer, laneX, tapNow())
-            measuredLatenessMs = r.measuredLateness?.let { Math.round(it * 1000).toInt() }
+            measuredLatenessMs = r.measuredLateness?.let { (it * 1000).roundToLong().toInt() }
         }
         if (hitSounds) clicks?.play(ClickSound.Hit)
     }
@@ -1536,7 +1490,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Writes the current chart as a Moonscraper .chart file. */
-    fun saveChart(uri: Uri) {
+    fun saveChart(uri: DocRef) {
         val d = draft
         val timing = playfield?.timing ?: timing ?: return
         val chart = chartToSave() ?: return
@@ -1548,12 +1502,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         )
         viewModelScope.launch {
             try {
-                withContext(Dispatchers.IO) {
-                    val resolver = getApplication<Application>().contentResolver
-                    requireNotNull(resolver.openOutputStream(uri, "wt")) { "Cannot write the file" }.use {
-                        it.write(text.toByteArray())
-                    }
-                }
+                withContext(Dispatchers.IO) { platform.files.overwrite(uri, text.encodeToByteArray()) }
                 d?.markSaved()
                 editVersion++
                 message = "Saved ${chart.notes.size} notes"
@@ -1579,14 +1528,14 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     // --- song projects ---
 
-    private val projects = ProjectStore(app)
+    private val projects = ProjectStore(platform.files, platform.settings("projects"))
 
     /** The open project's folder, or null when the chart is not in a project. Changes are saved there by themselves. */
-    var projectUri by mutableStateOf<Uri?>(null); private set
+    var projectUri by mutableStateOf<DocRef?>(null); private set
     var projectName by mutableStateOf<String?>(null); private set
     private var savesRunning by mutableIntStateOf(0)
     val projectSaving: Boolean get() = savesRunning > 0
-    /** When the project was last written (System.currentTimeMillis), or null. */
+    /** When the project was last written ([wallClockMillis]), or null. */
     var projectSavedAt by mutableStateOf<Long?>(null); private set
     var projectError by mutableStateOf<String?>(null); private set
 
@@ -1608,13 +1557,13 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         saveProject()
     }
     /** The cover picture: the project's copy, or a picture picked on the export page. */
-    var artworkUri by mutableStateOf<Uri?>(null); private set
+    var artworkUri by mutableStateOf<DocRef?>(null); private set
 
     /** The files in the project folder and the picks they were copied from. */
     private var projectMusic: ProjectFile? = null
-    private var projectMusicSource: Uri? = null
+    private var projectMusicSource: DocRef? = null
     private var projectArtwork: ProjectFile? = null
-    private var projectArtworkSource: Uri? = null
+    private var projectArtworkSource: DocRef? = null
 
     /** "Continue without music" was chosen: the next save drops the project's music. */
     private var musicRemoved = false
@@ -1649,13 +1598,13 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private fun autosave() {
         saveProject()
         // Every few minutes, a version for the history (only if the song changed).
-        if (projectUri != null && System.currentTimeMillis() - lastVersionAt >= AUTO_VERSION_MS) {
-            lastVersionAt = System.currentTimeMillis()
+        if (projectUri != null && wallClockMillis() - lastVersionAt >= AUTO_VERSION_MS) {
+            lastVersionAt = wallClockMillis()
             keepVersion(VersionKind.Auto)
         }
     }
 
-    fun chooseProjectsFolder(tree: Uri) {
+    fun chooseProjectsFolder(tree: DocRef) {
         projects.chooseProjectsFolder(tree)
         projectsFolderName = projects.projectsFolderName
         refreshProjects()
@@ -1699,7 +1648,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
      * Opens a project folder: its chart, tempo and settings, and starts preparing its music.
      * [direct]: the folder was picked by itself, not from the projects folder (keep access to it).
      */
-    fun openProject(uri: Uri, direct: Boolean = false, onOpened: () -> Unit = {}) = openOffMain(
+    fun openProject(uri: DocRef, direct: Boolean = false, onOpened: () -> Unit = {}) = openOffMain(
         read = {
             if (direct) projects.keepAccess(uri)
             val p = projects.open(uri)
@@ -1735,7 +1684,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         if (s.music != null && p.musicUri == null) message = "The project's music file is missing: pick it again"
         // The start of a working session: keep the project as it was, to come back to it later.
         versions = emptyList()
-        lastVersionAt = System.currentTimeMillis()
+        lastVersionAt = wallClockMillis()
         keepVersion(VersionKind.Opened)
     }
 
@@ -1812,18 +1761,31 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
      * Sets the cover picture (copied into the project on the next save), or null for none. Every
      * new cover comes through here: picked by hand, from YouTube Music or from a file's tags.
      */
-    fun changeCover(picture: Uri?) {
+    fun changeCover(picture: DocRef?) {
         artworkUri = picture
         artworkName = picture?.let(projects::displayName)
         saveProject()
         // A project without its own colours gets a palette from its new cover, as "The cover" in Song colours does.
         if (picture != null && songColours == null) {
             viewModelScope.launch {
-                val base = withContext(Dispatchers.IO) { coverColour(getApplication(), picture) }
+                val base = artworkColour(picture)
                 if (base != null && songColours == null && artworkUri == picture) changeColours(SongColours.fromBase(base))
             }
         }
     }
+
+    /** Takes the song colours from a config.json (see [SongColours.parseConfig]). */
+    fun importColours(config: DocRef) {
+        viewModelScope.launch {
+            val colours = withContext(Dispatchers.IO) {
+                runCatching { SongColours.parseConfig(platform.files.readText(config)) }.getOrNull()
+            }
+            if (colours != null) changeColours(colours) else message = "No colours found in that file"
+        }
+    }
+
+    /** The main colour of [picture] (see [coverColour]), or null when it cannot be read. */
+    suspend fun artworkColour(picture: DocRef): Int? = withContext(Dispatchers.IO) { coverColour(platform.images, picture) }
 
     /**
      * Renames the project folder after the song title, when the project is in the projects folder
@@ -1881,7 +1843,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The editor state now, for the project. */
     private fun editorState() = EditorState(
-        positionSeconds = Math.round((editorSeconds ?: songSeconds) * 1000) / 1000.0,
+        positionSeconds = ((editorSeconds ?: songSeconds) * 1000).roundToLong() / 1000.0,
         mode = mode.name,
         snap = snap.name,
         tool = editTool.name,
@@ -1950,8 +1912,14 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                     // Checked again here: a save that ran meanwhile may have copied the files already.
                     val musicChanged = musicSource != projectMusicSource
                     val artChanged = artSource != projectArtworkSource
+                    // The copies such a save made: the settings must name them, or the save below removes them.
+                    val sameProject = projectUri == uri
+                    val base = settings.copy(
+                        music = if (sameProject) projectMusic else settings.music,
+                        artwork = if (sameProject) projectArtwork else settings.artwork,
+                    )
                     val written = withContext(Dispatchers.IO) {
-                        var s = settings
+                        var s = base
                         if (musicChanged) s = s.copy(music = projects.copyMusic(uri, musicSource, musicName))
                         if (artChanged) s = s.copy(artwork = projects.copyArtwork(uri, artSource))
                         projects.save(uri, s, chart)
@@ -1965,7 +1933,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                         projectArtworkSource = artSource
                         savedSettings = written
                         savedChart = chart
-                        projectSavedAt = System.currentTimeMillis()
+                        projectSavedAt = wallClockMillis()
                         projectError = null
                     }
                 }
@@ -1986,7 +1954,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     var versionsLoading by mutableStateOf(false); private set
     /** True while an older version is being restored. */
     var restoring by mutableStateOf(false); private set
-    /** When the last automatic version was tried (System.currentTimeMillis). */
+    /** When the last automatic version was tried ([wallClockMillis]). */
     private var lastVersionAt = 0L
 
     /**
@@ -2127,6 +2095,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         private const val AUTOSAVE_MS = 3000L
         /** How often an automatic version is kept while a project is open (if the song changed). */
         private const val AUTO_VERSION_MS = 10 * 60 * 1000L
+        /** The cache folder of covers read from song files' tags. */
+        private const val COVER_CACHE = "covers"
     }
 
     override fun onCleared() {
