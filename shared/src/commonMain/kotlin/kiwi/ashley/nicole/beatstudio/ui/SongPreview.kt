@@ -13,8 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -35,7 +33,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
@@ -75,8 +72,8 @@ private class DifficultyLook(val badge: Color, val text: Color, val icon: ImageV
 
 private fun Difficulty.look(): DifficultyLook = when (this) {
     Difficulty.Normal -> DifficultyLook(Color(0xFF14243A), Color.White, null)
-    Difficulty.Hard -> DifficultyLook(Color(0xFFF08A1A), Color(0xFF8A3300), Icons.Filled.LocalFireDepartment)
-    Difficulty.Extreme -> DifficultyLook(Color(0xFFC8141E), Color(0xFFFF8A8A), Icons.Filled.LocalFireDepartment)
+    Difficulty.Hard -> DifficultyLook(Color(0xFFF08A1A), Color(0xFF8A3300), AppIcons.LocalFireDepartment)
+    Difficulty.Extreme -> DifficultyLook(Color(0xFFC8141E), Color(0xFFFF8A8A), AppIcons.LocalFireDepartment)
 }
 
 /** The cover disc, and the box around it that leaves room for the Deluxe frame and the badge. */
@@ -201,7 +198,6 @@ private fun DifficultyBadge(difficulty: Difficulty, modifier: Modifier) {
                 fontSize = 11.sp,
                 letterSpacing = 1.sp,
                 lineHeight = 11.sp,
-                platformStyle = PlatformTextStyle(includeFontPadding = false),
                 lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both),
             ),
         )

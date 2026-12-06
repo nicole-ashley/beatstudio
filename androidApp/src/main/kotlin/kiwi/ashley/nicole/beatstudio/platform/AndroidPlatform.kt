@@ -2,6 +2,7 @@ package kiwi.ashley.nicole.beatstudio.platform
 
 import android.content.Context
 import android.os.Build
+import kiwi.ashley.nicole.beatstudio.R
 import kiwi.ashley.nicole.beatstudio.online.YouTubeSource
 import kiwi.ashley.nicole.beatstudio.player.AudioOutput
 import kiwi.ashley.nicole.beatstudio.player.Buzzer
@@ -38,6 +39,10 @@ object AndroidPlatform {
         video = YouTubeSource(app),
         apps = PackageApps(app),
         nanoTime = System::nanoTime,
+        pickers = ActivityPickers,
+        screen = ViewScreen,
+        dates = AndroidDateText,
+        licences = AssetLicences(app),
     )
 
     private fun appInfo(app: Context): AppInfo {
@@ -51,6 +56,6 @@ object AndroidPlatform {
                 @Suppress("DEPRECATION") app.packageManager.getInstallerPackageName(app.packageName)
             }
         }.getOrNull()
-        return AppInfo(info.versionName.orEmpty(), versionCode, Build.SUPPORTED_ABIS.toList(), installer)
+        return AppInfo(app.getString(R.string.app_name), info.versionName.orEmpty(), versionCode, Build.SUPPORTED_ABIS.toList(), installer)
     }
 }

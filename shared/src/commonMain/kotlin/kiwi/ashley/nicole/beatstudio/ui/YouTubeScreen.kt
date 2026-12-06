@@ -1,7 +1,6 @@
 package kiwi.ashley.nicole.beatstudio.ui
 
-import kiwi.ashley.nicole.beatstudio.platform.toImageBitmap
-import androidx.activity.compose.BackHandler
+import kiwi.ashley.nicole.beatstudio.core.zeroPadded
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -19,11 +18,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -74,7 +68,7 @@ fun YouTubeScreen(vm: YouTubeViewModel, onDownloaded: (DownloadedVideo) -> Unit,
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = leave) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+            IconButton(onClick = leave) { Icon(AppIcons.ArrowBack, "Back") }
             Text("Search YouTube Music", style = MaterialTheme.typography.titleMedium)
         }
         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -90,7 +84,7 @@ fun YouTubeScreen(vm: YouTubeViewModel, onDownloaded: (DownloadedVideo) -> Unit,
                     vm.search()
                 }),
                 trailingIcon = {
-                    IconButton(onClick = { focus.clearFocus(); vm.search() }, enabled = !busy) { Icon(Icons.Filled.Search, "Search") }
+                    IconButton(onClick = { focus.clearFocus(); vm.search() }, enabled = !busy) { Icon(AppIcons.Search, "Search") }
                 },
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -187,9 +181,10 @@ private fun ResultRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val url = video.thumbnailUrl
-            val cached = remember(url) { url?.let(vm::cachedThumbnail)?.toImageBitmap() }
+            val images = LocalPlatform.current.images
+            val cached = remember(url) { url?.let(vm::cachedThumbnail)?.let(images::bitmap) }
             val image by produceState(cached, url) {
-                if (value == null && url != null) value = vm.thumbnail(url)?.toImageBitmap()
+                if (value == null && url != null) value = vm.thumbnail(url)?.let(images::bitmap)
             }
             Box(Modifier.size(64.dp).clip(RoundedCornerShape(8.dp)).background(Palette.surfaceHigh), contentAlignment = Alignment.Center) {
                 image?.let {
@@ -200,8 +195,8 @@ private fun ResultRow(
                     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)), contentAlignment = Alignment.Center) {
                         when {
                             loading -> CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = Color.White)
-                            playing -> Icon(Icons.Filled.Stop, "Stop the preview", tint = Color.White)
-                            else -> Icon(Icons.Filled.PlayArrow, "Play a preview", tint = Color.White)
+                            playing -> Icon(AppIcons.Stop, "Stop the preview", tint = Color.White)
+                            else -> Icon(AppIcons.PlayArrow, "Play a preview", tint = Color.White)
                         }
                     }
                 }
@@ -228,5 +223,5 @@ private fun ResultRow(
 }
 
 private fun duration(seconds: Long): String =
-    if (seconds >= 3600) "%d:%02d:%02d".format(seconds / 3600, seconds / 60 % 60, seconds % 60)
-    else "%d:%02d".format(seconds / 60, seconds % 60)
+    if (seconds >= 3600) "${seconds / 3600}:${zeroPadded(seconds / 60 % 60, 2)}:${zeroPadded(seconds % 60, 2)}"
+    else "${seconds / 60}:${zeroPadded(seconds % 60, 2)}"

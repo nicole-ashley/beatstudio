@@ -58,5 +58,38 @@ class JvmParityTest {
         }
     }
 
+    @Test
+    fun `radians matches Math toRadians`() {
+        val random = Random(7)
+        repeat(10_000) {
+            val d = (random.nextDouble() - 0.5) * 1000
+            assertEquals(Math.toRadians(d), radians(d))
+        }
+    }
+
+    @Test
+    fun `grouped and zeroPadded match String format`() {
+        val random = Random(7)
+        val values = listOf(0L, 7L, -7L, 999L, 1000L, -1000L, 123456789L, Long.MAX_VALUE, Long.MIN_VALUE) + List(2000) { random.nextLong() shr random.nextInt(64) }
+        for (v in values) {
+            assertEquals(String.format(Locale.ENGLISH, "%,d", v), grouped(v))
+            assertEquals(String.format(Locale.ROOT, "%02d", v), zeroPadded(v, 2))
+            assertEquals(String.format(Locale.ROOT, "%05d", v), zeroPadded(v, 5))
+        }
+    }
+
+    @Test
+    fun `Hsv matches java awt Color`() {
+        val random = Random(7)
+        repeat(5000) {
+            val rgb = random.nextInt() and 0xFFFFFF
+            val hsb = java.awt.Color.RGBtoHSB((rgb shr 16) and 0xFF, (rgb shr 8) and 0xFF, rgb and 0xFF, null)
+            val ours = Hsv.of(rgb)
+            assertEquals(hsb[0] * 360, ours.hue, 0.01f)
+            assertEquals(hsb[1], ours.saturation, 1e-5f)
+            assertEquals(hsb[2], ours.value, 1e-5f)
+        }
+    }
+
     private fun Double.pow(n: Int) = Math.pow(this, n.toDouble())
 }

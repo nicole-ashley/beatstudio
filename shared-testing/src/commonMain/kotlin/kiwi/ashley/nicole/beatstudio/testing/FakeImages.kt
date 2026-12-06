@@ -1,5 +1,6 @@
 package kiwi.ashley.nicole.beatstudio.testing
 
+import androidx.compose.ui.graphics.ImageBitmap
 import kiwi.ashley.nicole.beatstudio.platform.DocRef
 import kiwi.ashley.nicole.beatstudio.platform.FileCache
 import kiwi.ashley.nicole.beatstudio.platform.Files
@@ -25,6 +26,9 @@ class FakeImages : Images {
         titleCards += title to artist
         return Pixels(size, size, IntArray(size * size) { TITLE_CARD })
     }
+
+    /** A blank picture of the same size. */
+    override fun bitmap(pixels: Pixels): ImageBitmap = ImageBitmap(pixels.width, pixels.height)
 
     companion object {
         const val TITLE_CARD = 0xFF1B1B26.toInt()

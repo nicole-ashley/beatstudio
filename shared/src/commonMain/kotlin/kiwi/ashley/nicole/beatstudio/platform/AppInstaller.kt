@@ -2,8 +2,10 @@ package kiwi.ashley.nicole.beatstudio.platform
 
 import kiwi.ashley.nicole.beatstudio.core.update.InstallResult
 
-/** The installed app: its version and the device's ABIs. */
+/** The installed app: its name, version and the device's ABIs. */
 data class AppInfo(
+    /** The name shown to the user (PR builds have their own). */
+    val name: String,
     val versionName: String,
     val versionCode: Long,
     /** The device's ABIs, most preferred first. */

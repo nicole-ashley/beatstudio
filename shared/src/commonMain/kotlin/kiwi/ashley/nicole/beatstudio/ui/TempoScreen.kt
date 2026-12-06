@@ -1,11 +1,10 @@
 package kiwi.ashley.nicole.beatstudio.ui
 
-import kiwi.ashley.nicole.beatstudio.platform.toDocRef
+import kotlin.math.roundToLong
+import kiwi.ashley.nicole.beatstudio.core.zeroPadded
+import kiwi.ashley.nicole.beatstudio.core.fixed
 import kiwi.ashley.nicole.beatstudio.core.plainNumber
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -24,11 +23,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -52,7 +46,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
@@ -88,14 +81,10 @@ fun TempoScreen(
 ) {
     val playfield = vm.playfield ?: return
     val timing = playfield.timing
-    val pickInfo = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.openInfo(it.toDocRef()) } }
+    val pickInfo = LocalPlatform.current.pickers.rememberOpenFile { uri -> uri?.let { vm.openInfo(it) } }
 
     BackHandler { onBack() }
-    val view = LocalView.current
-    DisposableEffect(Unit) {
-        view.keepScreenOn = true
-        onDispose { view.keepScreenOn = false }
-    }
+    LocalPlatform.current.screen.KeepOn()
     LaunchedEffect(Unit) {
         while (true) withFrameNanos { vm.onFrame() }
     }
@@ -112,7 +101,7 @@ fun TempoScreen(
     Column(Modifier.fillMaxSize().background(Palette.backdrop)) {
         // Header
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+            IconButton(onClick = onBack) { Icon(AppIcons.ArrowBack, "Back") }
             Column(Modifier.weight(1f)) {
                 Text("Tempo", style = MaterialTheme.typography.titleMedium)
                 Text(vm.song.title ?: vm.loaded?.sourceName ?: "", style = MaterialTheme.typography.bodySmall, maxLines = 1)
@@ -137,9 +126,9 @@ fun TempoScreen(
             }
             BeatView(vm.waveform, timing, vm.songSeconds, vm.barStartBeat, Modifier.fillMaxWidth().height(88.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                IconButton(onClick = vm::restart) { Icon(Icons.Filled.Replay, "Restart") }
+                IconButton(onClick = vm::restart) { Icon(AppIcons.Replay, "Restart") }
                 IconButton(onClick = vm::togglePlay) {
-                    Icon(if (vm.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (vm.isPlaying) "Pause" else "Play")
+                    Icon(if (vm.isPlaying) AppIcons.Pause else AppIcons.PlayArrow, if (vm.isPlaying) "Pause" else "Play")
                 }
                 Text(beatLabel(timing, vm.songSeconds, vm.barStartBeat), style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                 FilterChip(selected = vm.metronomeOn, onClick = vm::toggleMetronome, label = { Text("Metronome") })
@@ -218,9 +207,8 @@ fun TempoScreen(
                 Text(
                     when {
                         // Drift over 3 minutes tells whether the BPM is precise enough for a whole song.
-                        estimate != null -> "%.2f ± %.2f BPM, drift %d ms over 3 min (%d taps)".format(
-                            estimate.bpm, estimate.bpmError, Math.round(estimate.driftSeconds(180.0) * 1000), estimate.tapCount,
-                        )
+                        estimate != null -> "${fixed(estimate.bpm, 2)} ± ${fixed(estimate.bpmError, 2)} BPM, " +
+                            "drift ${(estimate.driftSeconds(180.0) * 1000).roundToLong()} ms over 3 min (${estimate.tapCount} taps)"
                         vm.tempoTapCount > 0 -> "${vm.tempoTapCount} taps, keep going"
                         else -> "At least 4 taps"
                     },
@@ -288,7 +276,7 @@ fun TempoScreen(
                 style = MaterialTheme.typography.bodySmall,
             )
             AudioDelaySetting(vm, onCalibrate)
-            TextButton(onClick = { pickInfo.launch(arrayOf("application/json", "*/*")) }) { Text("Read the BPM from an info.json") }
+            TextButton(onClick = { pickInfo.launch(listOf("application/json", "*/*")) }) { Text("Read the BPM from an info.json") }
 
             // 3. Tempo changes
             StepTitle(if (hasMusic) "4. Tempo changes" else "3. Tempo changes")
@@ -464,6 +452,6 @@ private fun beatLabel(timing: SongTiming, seconds: Double, barStart: Int): Strin
 private fun formatBpm(v: Double): String = plainNumber(v, maxDecimals = 3)
 
 internal fun formatClock(seconds: Double): String {
-    val tenths = Math.round(seconds.coerceAtLeast(0.0) * 10)
-    return "%d:%02d.%d".format(tenths / 600, tenths / 10 % 60, tenths % 10)
+    val tenths = (seconds.coerceAtLeast(0.0) * 10).roundToLong()
+    return "${tenths / 600}:${zeroPadded(tenths / 10 % 60, 2)}.${tenths % 10}"
 }

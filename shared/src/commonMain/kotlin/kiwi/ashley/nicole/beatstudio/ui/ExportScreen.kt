@@ -1,9 +1,7 @@
 package kiwi.ashley.nicole.beatstudio.ui
 
+import kiwi.ashley.nicole.beatstudio.platform.launch
 import kiwi.ashley.nicole.beatstudio.core.plainNumber
-import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -29,13 +27,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kiwi.ashley.nicole.beatstudio.export.ExportViewModel
 import kiwi.ashley.nicole.beatstudio.platform.InstalledApp
-import kiwi.ashley.nicole.beatstudio.platform.toDocRef
 
 @Composable
 fun ExportScreen(vm: ExportViewModel, onBack: () -> Unit, onEditProject: () -> Unit) {
     val input = vm.input ?: return
     BackHandler { onBack() }
-    val pickSongs = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let { vm.pickSongsFolder(it.toDocRef()) } }
+    val pickSongs = LocalPlatform.current.pickers.rememberOpenFolder { uri -> uri?.let { vm.pickSongsFolder(it) } }
 
     Column(Modifier.fillMaxSize()) {
         PageHeader("Export to Beatstar", onBack)
@@ -66,7 +63,7 @@ fun ExportScreen(vm: ExportViewModel, onBack: () -> Unit, onEditProject: () -> U
                     color = if (vm.songsFolderName == null) MaterialTheme.colorScheme.error else androidx.compose.ui.graphics.Color.Unspecified,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(onClick = { pickSongs.launch(null) }) { Text(if (vm.songsFolderName == null) "Choose" else "Change") }
+                TextButton(onClick = { pickSongs.launch() }) { Text(if (vm.songsFolderName == null) "Choose" else "Change") }
             }
             if (input.musicUri == null) {
                 Text("Load the music in the player first.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)

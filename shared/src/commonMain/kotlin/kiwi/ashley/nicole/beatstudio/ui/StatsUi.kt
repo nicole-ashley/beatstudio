@@ -1,5 +1,6 @@
 package kiwi.ashley.nicole.beatstudio.ui
 
+import kiwi.ashley.nicole.beatstudio.core.fixed
 import kiwi.ashley.nicole.beatstudio.player.timingOffsetText
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
@@ -173,18 +174,18 @@ internal fun ChartStatsDialog(stats: ChartStats, difficulty: Difficulty, limit: 
                     Text("${plural(stats.chords, "double note")} (two notes at once)", style = MaterialTheme.typography.bodySmall)
                 }
                 Text(
-                    "Average %.1f notes per second".format(stats.notesPerSecond),
+                    "Average ${fixed(stats.notesPerSecond, 1)} notes per second",
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 stats.peakSeconds?.let { at ->
                     Text(
-                        "Busiest %.0f s: %.1f notes per second, from %s".format(stats.windowSeconds, stats.peakNotesPerSecond, formatMinutes(at)),
+                        "Busiest ${fixed(stats.windowSeconds, 0)} s: ${fixed(stats.peakNotesPerSecond, 1)} notes per second, from ${minutesText(at)}",
                         style = MaterialTheme.typography.bodyMedium,
                         color = densityColor(stats.peakNotesPerSecond, limit),
                     )
                 }
                 Text(
-                    "${difficulty.name} charts usually stay under %.1f notes per second (dashed line).".format(limit),
+                    "${difficulty.name} charts usually stay under ${fixed(limit, 1)} notes per second (dashed line).",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 DensityGraph(stats, limit, Modifier.fillMaxWidth().height(72.dp).padding(vertical = 4.dp))
@@ -193,10 +194,10 @@ internal fun ChartStatsDialog(stats: ChartStats, difficulty: Difficulty, limit: 
                 for (s in stats.stages) {
                     StageRow(
                         "${s.index + 1}",
-                        "${formatMinutes(s.startSeconds)}–${formatMinutes(s.endSeconds)}",
+                        "${minutesText(s.startSeconds)}–${minutesText(s.endSeconds)}",
                         "${s.counts.total}",
-                        "%.1f".format(s.notesPerSecond),
-                        "%.1f".format(s.peakNotesPerSecond),
+                        fixed(s.notesPerSecond, 1),
+                        fixed(s.peakNotesPerSecond, 1),
                         peakColor = if (s.counts.total > 0) densityColor(s.peakNotesPerSecond, limit) else null,
                     )
                 }
@@ -241,8 +242,3 @@ private fun kinds(c: NoteCounts): String = listOfNotNull(
 ).joinToString(", ").ifEmpty { "none yet" }
 
 private fun plural(n: Int, word: String) = "$n $word" + if (n == 1) "" else "s"
-
-private fun formatMinutes(seconds: Double): String {
-    val s = seconds.coerceAtLeast(0.0).toInt()
-    return "%d:%02d".format(s / 60, s % 60)
-}
