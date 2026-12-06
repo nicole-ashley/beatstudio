@@ -13,8 +13,8 @@ import kotlin.math.abs
  *
  * Once the music is heard, the clock follows it for [SETTLE_NANOS], then runs on its own and
  * goes back to the music only when it is more than [RESYNC_SECONDS] off. The player's position
- * wanders over Bluetooth (by over 100 ms in a few seconds) while the sound itself keeps time with
- * the system clock, so following it all along made the track drift from what is heard.
+ * wanders over Bluetooth (it fell 240 ms behind in 11 s, then caught up) while the sound itself
+ * keeps time with the system clock, so following it made the track drift from what is heard.
  */
 class PlaybackClock(
     private val audioPositionMs: (() -> Long)?,
@@ -108,7 +108,7 @@ class PlaybackClock(
         /** How long the clock follows the music after it is first heard, to settle on it. */
         const val SETTLE_NANOS = 2_000_000_000L
         /** Once settled, the clock goes back to the music only when further off than this (a stall, a glitch). */
-        const val RESYNC_SECONDS = 0.2
+        const val RESYNC_SECONDS = 1.0
         /** Further off the music than this, the clock jumps onto it instead of easing. */
         const val SNAP_SECONDS = 0.030
         /** The share of the gap to the music closed at each position update. */

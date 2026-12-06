@@ -108,16 +108,19 @@ class PlaybackClockTest {
         clock.start()
         frames(music, clock, 3_000)
         val start = clock.now()
-        // The player's position falls 120 ms behind the sound over 8 s (as over Bluetooth); the
-        // sound itself keeps time, so the clock must too.
+        val startNanos = music.nanos
+        // The player's position falls 250 ms behind the sound over 10 s, then catches up (as seen
+        // over Bluetooth); the sound itself keeps time, so the clock must too.
         var shift = 0L
-        val times = (0 until 8_000 / 16).map {
+        val times = (0 until 10_000 / 16).map {
             music.advance(16)
-            if (it % 4 == 0 && shift < 120) { shift += 1; music.seek(music.playerPosition() - 1) }
+            if (shift < 250) { shift += 1; music.seek(music.playerPosition() - 1) }
             clock.now()
         }
-        assertNeverGoesBack(times, start)
-        assertEquals(start + 8.0, times.last(), 0.002)
+        music.seek(music.playerPosition() + shift)
+        val after = frames(music, clock, 1_000)
+        assertNeverGoesBack(times + after, start)
+        assertEquals(start + (music.nanos - startNanos) / 1e9, after.last(), 0.002)
     }
 
     @Test
@@ -127,8 +130,8 @@ class PlaybackClockTest {
         music.play()
         clock.start()
         frames(music, clock, 3_000)
-        // The music stalls for half a second (a glitch): the clock must come back to it.
-        music.seek(music.playerPosition() - 500)
+        // The music stalls for two seconds (a glitch): the clock must come back to it.
+        music.seek(music.playerPosition() - 2_000)
         val times = frames(music, clock, 500)
         assertEquals(music.heard() / 1000.0, times.last(), 0.005)
     }
