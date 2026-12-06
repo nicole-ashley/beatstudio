@@ -40,15 +40,16 @@ class PlaySessionTest {
     }
 
     @Test
-    fun `a hit tap is pressed until its finger lets go`() {
+    fun `tells hit notes from untouched misses`() {
         val s = PlaySession(chart(Note.Tap(1.0, 1), Note.Tap(2.0, 2)), timing)
-        assertEquals(false, s.isPressed(0))
+        assertEquals(false, s.wasHit(0))
         s.pointerDown(1, 1.0, 1.0)
-        assertEquals(true, s.isPressed(0))
         s.pointerUp(1, 1.08)
-        assertEquals(false, s.isPressed(0))
+        assertEquals(true, s.wasHit(0))
+        assertEquals(false, s.isUntouchedMiss(0))
         s.update(3.0)
-        assertEquals(false, s.isPressed(1))
+        assertEquals(false, s.wasHit(1))
+        assertEquals(true, s.isUntouchedMiss(1))
     }
 
     @Test

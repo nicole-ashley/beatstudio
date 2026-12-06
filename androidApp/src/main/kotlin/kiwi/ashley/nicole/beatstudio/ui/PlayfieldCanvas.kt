@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.changedToDown
@@ -131,8 +132,9 @@ interface EditInput {
  * In record mode, [composeInput] gets the touches, [grid] draws the beat grid and
  * [pressedLanes] lights the lanes with a finger down.
  * The track always runs the same way, as in the game: notes come down from the top to the hit line.
- * Notes stay drawn after they pass the hit line, until they leave the screen. With [showPassed]
- * (record mode), passed rails keep their unplayed look and timing outlines stay on passed notes.
+ * Past the hit line, taps fade out and holds and rails are cut off at the line. While playing, notes
+ * that went by untouched leave the track. With [showPassed] (record mode), passed notes stay drawn
+ * whole below the line.
  * With [editor], the paused field shows the manual editor: every note (also below the hit
  * line), the selection, the note being drawn or moved, and the rail tool's points.
  * [editInput] gets its touches. [issues] are marked in red.
@@ -401,9 +403,9 @@ fun PlayfieldCanvas(
         fun laneX(lane: Double) = ((lane - 0.5) * laneW).toFloat()
         fun yOf(beat: Double) = (hitY - playfield.positionOfBeat(beat, songSeconds) * unit).toFloat()
         val editing = editor != null
-        // In the editor and while recording, passed notes keep the look they had before the hit line.
+        // Passed notes stay drawn (whole) below the hit line in the editor and while recording.
         val keepPassed = editing || showPassed
-        // Notes are drawn until they leave the screen: the whole area below the hit line.
+        // How far back to look: the whole area below the hit line (taps fade out over part of it).
         val behind = playfield.approachSeconds(songSeconds) * unitsBelow + 0.3
         // How far ahead to draw: up to the top of the screen, where the future comes from.
         val ahead = unitsAbove
@@ -611,25 +613,31 @@ fun PlayfieldCanvas(
                     glowSpan(minOf(x - glowW / 2, finger), maxOf(x + glowW / 2, finger), Palette.miss)
                 }
             }
+            val playing = session != null && acceptInput
+            // While playing, a note that went by untouched leaves the track (it is back when paused).
+            if (playing && index >= 0 && session.isUntouchedMiss(index)) continue
+            // Holds and rails: drawn whole, then cut off at the hit line (their head with it) once
+            // they reach it, except where passed notes are kept.
+            fun rail(rail: Note.Rail, holdHead: Boolean) = clipRect(bottom = if (keepPassed || beatNow <= rail.startBeat) size.height else hitY) {
+                drawRail(
+                    rail, ::laneX, ::yOf, tileW, tileH, headReach(note), tailReach(note),
+                    if (keepPassed) Double.NEGATIVE_INFINITY else beatNow,
+                    heldColour, playing = playing, holdHead = holdHead,
+                )
+            }
             when (note) {
-                // Pressed like a held rail: white only while a finger is on it.
+                // A tap turns white (like a held rail) when it is hit, and fades out below the hit line.
                 is Note.Tap -> {
-                    val pressed = session != null && acceptInput && index >= 0 && session.isPressed(index)
-                    tiles.draw(this, laneX(note.lane.toDouble()), yOf(note.beat), tileW, tapHeight(note), note.swipe, tileH, pressed)
+                    val y = yOf(note.beat)
+                    val alpha = if (keepPassed) 1f else (1f - (y - hitY) / tallH).coerceIn(0f, 1f)
+                    if (alpha > 0f) {
+                        val pressed = playing && index >= 0 && session.wasHit(index)
+                        tiles.draw(this, laneX(note.lane.toDouble()), y, tileW, tapHeight(note), note.swipe, tileH, pressed, alpha)
+                    }
                 }
                 // A hold looks like a rail that stays in one lane.
-                is Note.Hold -> drawRail(
-                    Note.Rail(listOf(note.start, NotePoint(note.endBeat, note.lane)), note.lane, note.swipe),
-                    ::laneX, ::yOf, tileW, tileH, headReach(note), tailReach(note),
-                    if (keepPassed) Double.NEGATIVE_INFINITY else beatNow,
-                    heldColour, playing = session != null && acceptInput, holdHead = true,
-                )
-                // Rails are drawn whole (never clipped at the hit line).
-                is Note.Rail -> drawRail(
-                    note, ::laneX, ::yOf, tileW, tileH, headReach(note), tailReach(note),
-                    if (keepPassed) Double.NEGATIVE_INFINITY else beatNow,
-                    heldColour, playing = session != null && acceptInput,
-                )
+                is Note.Hold -> rail(Note.Rail(listOf(note.start, NotePoint(note.endBeat, note.lane)), note.lane, note.swipe), holdHead = true)
+                is Note.Rail -> rail(note, holdHead = false)
             }
         }
 
@@ -821,13 +829,13 @@ private class TileSprites {
     }
 
     /** Draws a tap tile as [drawTile] does, centred on ([cx], [cy]). */
-    fun draw(scope: DrawScope, cx: Float, cy: Float, w: Float, h: Float, swipe: Swipe?, base: Float, pressed: Boolean = false) {
+    fun draw(scope: DrawScope, cx: Float, cy: Float, w: Float, h: Float, swipe: Swipe?, base: Float, pressed: Boolean = false, alpha: Float = 1f) {
         val key = Key(w, Math.round(h), base, swipe, Palette.tileGlow, pressed)
         val sprite = sprites.getOrPut(key) { render(scope, key) }
         // Whole pixels, so the tile stays as sharp as when it was drawn.
         val left = Math.round(cx - sprite.width / 2f).toFloat()
         val top = Math.round(cy - sprite.height / 2f).toFloat()
-        scope.translate(left, top) { drawImage(sprite) }
+        scope.translate(left, top) { drawImage(sprite, alpha = alpha) }
     }
 
     private fun render(scope: DrawScope, key: Key): ImageBitmap {
@@ -1262,8 +1270,8 @@ private fun DrawScope.drawRail(
     // True while playing (a rail is white only while held); false: it is white while it crosses the hit line.
     playing: Boolean = false,
 ) {
-    // The rail is always drawn whole, its dot (or a hold's line across) at its start, and keeps
-    // scrolling past the hit line.
+    // The rail is drawn whole, its dot (or a hold's line across) at its start; the caller clips it at
+    // the hit line.
     val running = beatNow > note.startBeat && beatNow <= note.endBeat
     // As in the game: a long dark tile with a light bevelled edge along the rail, a white line
     // glowing in the note colour down its middle and a glowing dot at the head. Once pressed it

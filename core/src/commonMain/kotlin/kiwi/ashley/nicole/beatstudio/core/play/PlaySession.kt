@@ -146,8 +146,7 @@ class PlaySession(
 
     private val states = Array<State>(notes.size) { State.Pending }
     private val pointerNotes = HashMap<Long, Int>()
-    /** Taps that were hit, by the finger that hit them, until it lets go. */
-    private val tapFingers = HashMap<Long, Int>()
+    private val untouched = HashSet<Int>()
     /** Where each finger is, in lanes (see the class comment). */
     private val pointerX = HashMap<Long, Double>()
     /** The lane each finger came down in. */
@@ -190,11 +189,14 @@ class PlaySession(
     /** The note at [index] of [events] and [noteIndex]. */
     fun note(index: Int): Note = notes[index]
     fun isHeld(index: Int) = states[index] is State.Holding
-    /** Whether a finger is on note [index] now: a tap hit and not let go yet, or a swipe or hold in progress. */
-    fun isPressed(index: Int): Boolean = when (states[index]) {
-        is State.AwaitingSwipe, is State.Holding -> true
-        else -> index in tapFingers.values
+    /** Whether note [index] was touched in time: being swiped or held, or done and not missed. */
+    fun wasHit(index: Int): Boolean = when (val s = states[index]) {
+        State.Pending -> false
+        is State.Done -> s.judgement != Judgement.Miss
+        else -> true
     }
+    /** Whether note [index] went by without being touched at all. */
+    fun isUntouchedMiss(index: Int): Boolean = index in untouched
     /** How the press of a hold or rail that is being held was judged, or null when it is not held. */
     fun heldJudgement(index: Int): Judgement? = (states[index] as? State.Holding)?.startJudgement
     // Equal notes can appear twice, so the lookup is by equality, then by identity among the matches.
@@ -208,6 +210,7 @@ class PlaySession(
     /** Judges a tap, or a whole hold or rail missed at its start (with its end swipe, if any), and closes it. */
     private fun finish(index: Int, judgement: Judgement, at: Double, error: Double = 0.0, touched: Boolean = judgement != Judgement.Miss) {
         report(index, judgement, at, error, touched = touched)
+        if (!touched) untouched += index
         score?.judged(notes[index], judgement)
         close(index, judgement)
     }
@@ -264,11 +267,7 @@ class PlaySession(
         pointerNotes[pointer] = best
         when {
             note is Note.Tap && note.swipe != null -> states[best] = State.AwaitingSwipe(pointer, bestError)
-            note is Note.Tap -> {
-                val j = windows.judge(bestError, perfectSizeAt(t))
-                finish(best, j, t, bestError)
-                if (j != Judgement.Miss) tapFingers[pointer] = best
-            }
+            note is Note.Tap -> finish(best, windows.judge(bestError, perfectSizeAt(t)), t, bestError)
             else -> {
                 val j = windows.judge(bestError, perfectSizeAt(t))
                 if (j == Judgement.Miss) {
@@ -289,7 +288,6 @@ class PlaySession(
     }
 
     fun pointerUp(pointer: Long, t: Double) {
-        tapFingers.remove(pointer)
         val i = pointerNotes.remove(pointer)
         if (i == null) {
             pointerX.remove(pointer)
