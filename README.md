@@ -4,10 +4,10 @@ An Android app to create, edit and test Beatstar custom charts, and export them 
 for Beatstar mods.
 
 <p>
-  <img src="docs/screenshots/editor.png" width="200" alt="Editor">
-  <img src="docs/screenshots/test.png" width="200" alt="Test mode">
-  <img src="docs/screenshots/colours.png" width="200" alt="Song colours">
-  <img src="docs/screenshots/tempo.png" width="200" alt="Tempo page">
+  <img src="docs/screenshots/editor.png" width="24%" alt="Editor">
+  <img src="docs/screenshots/test.png" width="24%" alt="Test mode">
+  <img src="docs/screenshots/colours.png" width="24%" alt="Song colours">
+  <img src="docs/screenshots/tempo.png" width="24%" alt="Tempo page">
 </p>
 
 ## Modules
