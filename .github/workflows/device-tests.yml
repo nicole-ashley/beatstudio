@@ -60,8 +60,21 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
           script: ./gradlew :androidApp:connectedDebugAndroidTest
 
+      # Fail if the device run found no tests, and list the counts in the job summary.
+      - name: Device test summary
+        run: |
+          files=$(find androidApp/build/outputs/androidTest-results -name 'TEST-*.xml')
+          total=0
+          for f in $files; do
+            n=$(grep -o '<testsuite [^>]*tests="[0-9]*"' "$f" | grep -o 'tests="[0-9]*"' | grep -o '[0-9]*')
+            echo "$(basename "$f"): $n tests" | tee -a "$GITHUB_STEP_SUMMARY"
+            total=$((total + n))
+          done
+          echo "Total: $total" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$total" -gt 0 ]
+
       - name: Test reports
-        if: failure() || cancelled()
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: device-test-reports
