@@ -15,6 +15,10 @@ graphicsPath = "1.0.1"
 newpipeExtractor = "v0.27.1"
 # NewPipe Extractor needs java.nio desugaring below API 33.
 desugar = "2.1.5"
+# README screenshots (androidApp/src/test, ./gradlew :androidApp:recordRoborazziDebug).
+roborazzi = "1.81.0"
+robolectric = "4.18.1"
+junit4 = "4.13.2"
 
 [libraries]
 # Put on the buildscript classpath in the root build.gradle.kts (only when the app module is built).
@@ -38,7 +42,14 @@ androidx-graphics-path = { module = "androidx.graphics:graphics-path", version.r
 newpipe-extractor = { module = "com.github.TeamNewPipe:NewPipeExtractor", version.ref = "newpipeExtractor" }
 android-desugar = { module = "com.android.tools:desugar_jdk_libs_nio", version.ref = "desugar" }
 compose-material-icons = { module = "androidx.compose.material:material-icons-extended", version.ref = "materialIcons" }
+junit4 = { module = "junit:junit", version.ref = "junit4" }
+robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
+roborazzi = { module = "io.github.takahirom.roborazzi:roborazzi", version.ref = "roborazzi" }
+roborazzi-compose = { module = "io.github.takahirom.roborazzi:roborazzi-compose", version.ref = "roborazzi" }
+compose-ui-test-junit4 = { module = "androidx.compose.ui:ui-test-junit4" }
+compose-ui-test-manifest = { module = "androidx.compose.ui:ui-test-manifest" }
 
 [plugins]
 kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+roborazzi = { id = "io.github.takahirom.roborazzi", version.ref = "roborazzi" }
