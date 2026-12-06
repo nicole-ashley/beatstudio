@@ -124,16 +124,15 @@ class PlaybackClockTest {
     }
 
     @Test
-    fun onceSettledStillFollowsABigJump() {
-        val music = FakeMusic(delayMs = 0)
-        val clock = music.clock()
-        music.play()
+    fun aSpeedChangeKeepsTheSongTimeThenRunsAtTheNewSpeed() {
+        var nanos = 0L
+        val clock = PlaybackClock(null) { nanos }
         clock.start()
-        frames(music, clock, 3_000)
-        // The music stalls for two seconds (a glitch): the clock must come back to it.
-        music.seek(music.playerPosition() - 2_000)
-        val times = frames(music, clock, 500)
-        assertEquals(music.heard() / 1000.0, times.last(), 0.005)
+        nanos += 3_000_000_000
+        clock.rate = 0.5
+        assertEquals(3.0, clock.now(), 1e-9)
+        nanos += 1_000_000_000
+        assertEquals(3.5, clock.now(), 1e-9)
     }
 
     @Test

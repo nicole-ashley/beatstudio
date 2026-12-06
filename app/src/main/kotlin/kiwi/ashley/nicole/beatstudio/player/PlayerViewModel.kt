@@ -20,6 +20,7 @@ import kotlinx.coroutines.withContext
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -671,7 +672,15 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private fun buildPlayer(): ExoPlayer {
         val context = getApplication<Application>()
         val extractors = DefaultExtractorsFactory().setMp3ExtractorFlags(Mp3Extractor.FLAG_ENABLE_INDEX_SEEKING)
-        return ExoPlayer.Builder(context, DefaultMediaSourceFactory(context, extractors)).build()
+        val player = ExoPlayer.Builder(context, DefaultMediaSourceFactory(context, extractors)).build()
+        player.addListener(object : Player.Listener {
+            // The music stops while it buffers: the song clock waits for it to be heard again.
+            override fun onPlaybackStateChanged(state: Int) {
+                val vm = this@PlayerViewModel
+                if (state == Player.STATE_BUFFERING && vm.isPlaying) vm.clock.seek(vm.clock.now())
+            }
+        })
+        return player
     }
 
     /** Starts judging again from the current position, without moving the music. */
