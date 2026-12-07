@@ -1,6 +1,11 @@
 package kiwi.ashley.nicole.beatstudio.ui
 
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.performTextReplacement
+import kiwi.ashley.nicole.beatstudio.platform.VideoResult
+import kiwi.ashley.nicole.beatstudio.testing.FakePlatform
+import kiwi.ashley.nicole.beatstudio.testing.FakeVideoSource
 import androidx.lifecycle.Lifecycle
 import kiwi.ashley.nicole.beatstudio.core.audio.PcmWem
 import kiwi.ashley.nicole.beatstudio.core.audio.WwiseBank
@@ -21,7 +26,8 @@ import kotlin.test.assertTrue
 /** The whole app on fake platform services: journeys through its pages. */
 @OptIn(ExperimentalTestApi::class)
 class AppTest {
-    private val songs = PlayerTestSongs()
+    private val video = VideoResult("https://v/1", "Song 1", "Channel", 200, null)
+    private val songs = PlayerTestSongs(FakePlatform(video = FakeVideoSource(listOf(video))))
     private val fake = songs.fake
     private val projects = fake.files.makeFolder(fake.files.root, "Projects", emptyMap())
 
@@ -73,6 +79,12 @@ class AppTest {
         click("Edit", index = 1)
         waitForText("2. Check and fine-tune")
         click("Done")
+        waitFor { shows("Project") }
+        // Back from the tempo page opened there also keeps the tempo and returns to the editor.
+        click("Project")
+        click("Edit", index = 1)
+        waitForText("2. Check and fine-tune")
+        clickIcon("Back")
         waitFor { shows("Project") }
         click("Project")
         click("Versions")
@@ -185,5 +197,23 @@ class AppTest {
         waitFor { showsIcon("Back") }
         clickIcon("Back")
         waitForText("Start a new project")
+    }
+
+    @Test
+    fun aDownloadedSongStartsANewProjectAtTheTempoPage() = screenTest(fake) {
+        val audio = fake.video!!.download!!.audio
+        fake.files.put("video/audio.m4a", "m4a".encodeToByteArray())
+        songs.clickTrack(ref = audio)
+        app()
+        fake.pickers.answers += projects
+        click("Start a new project")
+        click("From YouTube Music")
+        ui.onNode(hasSetTextAction()).performTextReplacement("song")
+        clickIcon("Search")
+        waitForText("Song 1")
+        click("Song 1")
+        click("Use this song")
+        waitForText("1. Find the tempo in the music")
+        assertEquals(1, fake.screen.keptOn)
     }
 }

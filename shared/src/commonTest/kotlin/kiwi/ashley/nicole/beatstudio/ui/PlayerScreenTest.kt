@@ -1,9 +1,16 @@
 package kiwi.ashley.nicole.beatstudio.ui
 
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import kiwi.ashley.nicole.beatstudio.core.bundle.ChartBundle
 import kiwi.ashley.nicole.beatstudio.core.compose.ChartDraft
 import kiwi.ashley.nicole.beatstudio.core.compose.EditTool
+import kiwi.ashley.nicole.beatstudio.core.model.Effects
 import kiwi.ashley.nicole.beatstudio.core.model.Note
 import kiwi.ashley.nicole.beatstudio.core.model.NotePoint
 import kiwi.ashley.nicole.beatstudio.core.model.Swipe
@@ -258,5 +265,122 @@ class PlayerScreenTest {
         waitFor { vm.stats != null }
         click("4 notes · stats")
         assertTrue(shows("Stage", substring = true))
+    }
+
+    /** A chart of 32 notes, one a beat: enough taps for the timing report. */
+    private fun ScreenTest.longChart() =
+        fake.files.put("Charts/long.bundle", ChartBundle.write(ChartDraft.empty().copy(notes = (1..32).map { Note.Tap(it.toDouble(), it % 3 + 1) }, sections = listOf(36.0))))
+
+    @Test
+    fun aTestRunIsSummedUpAndItsPassagesVisited() = screenTest {
+        val vm = player(longChart())
+        click("Test")
+        vm.play()
+        vm.onFrame()
+        val session = vm.session!!
+        val timing = vm.playfield!!.timing
+        // The first tap is right on time; the others come 60 ms late.
+        vm.playfield!!.chart.notes.forEachIndexed { i, note ->
+            val t = timing.secondsAt(note.startBeat) + if (i == 0) 0.0 else 0.06
+            session.pointerDown(i.toLong(), note.lane.toDouble(), t)
+            session.pointerUp(i.toLong(), t)
+        }
+        vm.onFrame()
+        vm.pause()
+        frame()
+        assertTrue(shows("Notes: ", substring = true))
+        click("Next")
+        assertEquals("Needs attention: note about 60 ms late (1 tap)", vm.message)
+    }
+
+    @Test
+    fun lateRecordedTapsCanBeCorrected() = screenTest {
+        val vm = player()
+        click("Record")
+        clickIcon("Record")
+        // Every tap 40 ms after a beat (120 BPM: one each half second of song), timed by the
+        // song's clock (a frame takes too long to wait on).
+        repeat(7) {
+            val beat = kotlin.math.ceil(vm.tapNow() / 0.5) * 0.5
+            while (vm.tapNow() < beat + 0.04) continue
+            vm.recordDown(it.toLong(), 1.0)
+            vm.recordUp(it.toLong())
+        }
+        frame()
+        val late = vm.measuredLatenessMs!!
+        assertTrue(shows("Your taps are about $late ms late on the beat"))
+        click("Correct")
+        assertEquals(late, vm.tapDelayMs)
+    }
+
+    @Test
+    fun stageEndsAreAddedUpToTheLimit() = screenTest {
+        val vm = player()
+        click("Mark")
+        // Two stages: three more fit.
+        for (beat in listOf(10.0, 12.0, 14.0)) {
+            vm.editTap(1.0, vm.position(beat))
+            frame()
+            click("Stage")
+        }
+        assertEquals(5, vm.playfield!!.chart.sections.size)
+        assertTrue(shows("End of stage 5 of 5. Drag the line to move it"))
+        vm.editTap(1.0, vm.position(16.0))
+        frame()
+        assertTrue(shows("A chart has at most 5 stages", substring = true))
+        click("Cancel")
+        // A stage end is selected by tapping it, and deleted.
+        vm.editTap(1.0, vm.position(14.0))
+        frame()
+        click("Delete")
+        assertEquals(4, vm.playfield!!.chart.sections.size)
+    }
+
+    @Test
+    fun anEffectTakesOneOrMoreEffects() = screenTest {
+        val vm = player()
+        click("Mark")
+        vm.editTap(1.0, vm.position(6.0))
+        frame()
+        click("Effect")
+        assertTrue(shows("Pick one or more effects. Drag the line to move it"))
+        val before = vm.playfield!!.chart.effects.single { it.beat == 6.0 }.effectIds
+        ui.onNodeWithText("▾", substring = true).performClick()
+        settle()
+        ui.onNodeWithText("BlackCirclePump", substring = true).performClick()
+        settle()
+        assertEquals(before + 2, vm.playfield!!.chart.effects.single { it.beat == 6.0 }.effectIds)
+        val label = (before + 2).joinToString(" + ") { Effects.name(it)!! } + "  ▾"
+        assertTrue(shows(label), "no $label")
+        // The first tap outside the menu closes it.
+        click("Delete")
+        click("Delete")
+        assertTrue(vm.playfield!!.chart.effects.none { it.beat == 6.0 })
+    }
+
+    @Test
+    fun touchesOnTheTrackGoToTheModesInput() = screenTest {
+        val vm = player()
+        val notes = vm.playfield!!.chart.notes.size
+        // Edit, Tap tool: a tap adds a note.
+        vm.selectTool(EditTool.Tap)
+        frame()
+        ui.onRoot().performTouchInput { click(center) }
+        settle()
+        assertEquals(notes + 1, vm.playfield!!.chart.notes.size)
+        // Test, paused: a drag scrolls.
+        click("Test")
+        val at = vm.songSeconds
+        ui.onRoot().performTouchInput { swipeDown(startY = centerY - 200f, endY = centerY + 200f) }
+        settle()
+        assertTrue(vm.songSeconds != at)
+        // Record, live: touches are recorded.
+        click("Record")
+        clickIcon("Record")
+        ui.onRoot().performTouchInput { click(center) }
+        settle()
+        assertTrue(vm.isLiveRecording)
+        clickIcon("Stop recording")
+        assertTrue(vm.playfield!!.chart.notes.size > notes + 1)
     }
 }
