@@ -16,6 +16,13 @@ class FakeFiles : Files {
 
     val root = DocRef("mem:/")
 
+    /** When true, reading a folder and every change fail, like a storage that was removed. */
+    var broken = false
+
+    private fun checkWorking() {
+        if (broken) error("Storage unavailable")
+    }
+
     init {
         nodes[root.value] = Node("", null, folder = true, modified = 0)
     }
@@ -51,12 +58,14 @@ class FakeFiles : Files {
     override fun folderName(ref: DocRef) = nodes[ref.value]?.takeIf { it.folder }?.name
 
     override fun list(dir: DocRef): Map<String, FileEntry> {
+        checkWorking()
         require(isFolder(dir)) { "Not a folder: $dir" }
         return nodes.filterValues { it.parent == dir.value }.entries
             .associate { (ref, n) -> n.name to FileEntry(DocRef(ref), n.name, n.folder, n.modified) }
     }
 
     override fun makeFolder(parent: DocRef, name: String, existing: Map<String, FileEntry>): DocRef {
+        checkWorking()
         existing[name]?.let { if (it.isDirectory) return it.ref else error("$name is a file, not a folder") }
         val ref = childRef(parent, name)
         nodes[ref.value] = Node(name, parent.value, folder = true, modified = ++clock)
@@ -64,6 +73,7 @@ class FakeFiles : Files {
     }
 
     override fun rename(ref: DocRef, name: String): DocRef {
+        checkWorking()
         val n = node(ref)
         val parent = DocRef(requireNotNull(n.parent))
         val to = childRef(parent, name)
@@ -81,9 +91,13 @@ class FakeFiles : Files {
         return to
     }
 
-    override fun delete(ref: DocRef) = nodes.remove(ref.value) != null
+    override fun delete(ref: DocRef): Boolean {
+        checkWorking()
+        return nodes.remove(ref.value) != null
+    }
 
     override fun write(dir: DocRef, name: String, bytes: ByteArray, existing: Map<String, FileEntry>): DocRef {
+        checkWorking()
         // Replaced in one step, as the real write's rename does.
         existing[name]?.let { if (it.ref != childRef(dir, name)) delete(it.ref) }
         val ref = childRef(dir, name)
@@ -92,6 +106,7 @@ class FakeFiles : Files {
     }
 
     override fun overwrite(ref: DocRef, bytes: ByteArray) {
+        checkWorking()
         val n = node(ref)
         require(!n.folder) { "$ref is a folder" }
         n.bytes = bytes.copyOf()

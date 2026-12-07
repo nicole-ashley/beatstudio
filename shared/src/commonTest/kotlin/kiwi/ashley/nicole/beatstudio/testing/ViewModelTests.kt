@@ -23,6 +23,9 @@ class ViewModels(val scope: TestScope) {
     /** Makes a ViewModel the way the app does, so it is cleared at the end of the test. */
     inline fun <reified T : ViewModel> make(noinline create: () -> T): T =
         ViewModelProvider.create(store, viewModelFactory { initializer { create() } })["vm${count++}", T::class]
+
+    /** Clears the ViewModels now, as when their screen closes. */
+    fun clear() = store.clear()
 }
 
 /**
