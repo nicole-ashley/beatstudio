@@ -1,113 +1,189 @@
 package kiwi.ashley.nicole.beatstudio.ui
 
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.ComposeUiTest
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.runComposeUiTest
+import androidx.lifecycle.Lifecycle
+import kiwi.ashley.nicole.beatstudio.core.audio.PcmWem
+import kiwi.ashley.nicole.beatstudio.core.audio.WwiseBank
+import kiwi.ashley.nicole.beatstudio.core.bundle.ChartBundle
+import kiwi.ashley.nicole.beatstudio.core.moonscraper.MoonscraperConverter
+import kiwi.ashley.nicole.beatstudio.core.update.Updates
+import kiwi.ashley.nicole.beatstudio.platform.DocRef
+import kiwi.ashley.nicole.beatstudio.player.PlayerTestSongs
 import kiwi.ashley.nicole.beatstudio.player.TestCharts
-import kiwi.ashley.nicole.beatstudio.testing.FakePlatform
+import kiwi.ashley.nicole.beatstudio.testing.ScreenTest
+import kiwi.ashley.nicole.beatstudio.testing.screenTest
 import kiwi.ashley.nicole.beatstudio.update.AppUpdater
 import kotlin.test.Test
-import kotlin.time.Duration.Companion.seconds
-import kotlin.time.TimeSource
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleOwner
-import androidx.lifecycle.LifecycleRegistry
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.ViewModelStoreOwner
-import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.setMain
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
-/** The whole app on fake platform services: a few journeys through its screens. */
-@OptIn(ExperimentalTestApi::class, ExperimentalCoroutinesApi::class)
+/** The whole app on fake platform services: journeys through its pages. */
+@OptIn(ExperimentalTestApi::class)
 class AppTest {
-    private val fake = FakePlatform()
+    private val songs = PlayerTestSongs()
+    private val fake = songs.fake
     private val projects = fake.files.makeFolder(fake.files.root, "Projects", emptyMap())
-    /** What the platform's activity is: the ViewModels' store (as long as the test) and a started lifecycle. */
-    private val owner = object : ViewModelStoreOwner, LifecycleOwner {
-        override val viewModelStore = ViewModelStore()
-        override val lifecycle = LifecycleRegistry.createUnsafe(this).apply { currentState = Lifecycle.State.RESUMED }
-    }
-    private val chart = fake.files.put("Charts/song.chart", TestCharts.BASIC.encodeToByteArray())
 
-    /**
-     * Shows the app and runs [body]. The ViewModels are cleared at the end, as when the app closes,
-     * so their timers (the project autosave) stop before the test's clock runs out its work.
-     */
-    private fun appTest(body: ComposeUiTest.() -> Unit) = runComposeUiTest {
-        try {
-            showApp()
-            body()
-        } finally {
-            owner.viewModelStore.clear()
-        }
-    }
+    private fun ScreenTest.app(updater: AppUpdater = AppUpdater(fake.services)) = show { App(fake.services, updater) }
 
-    private fun ComposeUiTest.showApp() {
-        // The ViewModels' main thread, as in viewModelTest.
-        Dispatchers.setMain(UnconfinedTestDispatcher())
-        // The editor and progress indicators draw every frame, so the clock is moved by hand.
-        mainClock.autoAdvance = false
-        setContent {
-            CompositionLocalProvider(LocalViewModelStoreOwner provides owner, LocalLifecycleOwner provides owner) {
-                App(fake.services, AppUpdater(fake.services))
-            }
-        }
-    }
+    private fun ScreenTest.waitForText(text: String) = waitFor { shows(text, substring = true) }
 
-    private fun ComposeUiTest.click(text: String) {
-        onNodeWithText(text).performScrollTo().performClick()
-        mainClock.advanceTimeByFrame()
-    }
-
-    /** Moves the clock a frame at a time until [condition] holds (up to 5 s in real time, as work runs on other threads). */
-    private fun ComposeUiTest.waitFor(condition: () -> Boolean) {
-        val end = TimeSource.Monotonic.markNow() + 5.seconds
-        while (!condition()) {
-            check(end.hasNotPassedNow()) { "Timed out" }
-            mainClock.advanceTimeByFrame()
-        }
-    }
-
-    private fun ComposeUiTest.waitForText(text: String) = waitFor {
-        onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
+    /** From the first page to the editor, with the test chart and no music. */
+    private fun ScreenTest.openTheTestChart() {
+        fake.pickers.answers += listOf(projects, songs.chart)
+        click("Start a new project")
+        click("From an existing chart")
+        waitForText("Do you have the song's music?")
+        click("Continue without music")
+        waitFor { shows("Export") }
     }
 
     @Test
-    fun firstPageAsksForAProjectsFolder() = appTest {
+    fun firstPageAsksForAProjectsFolder() = screenTest(fake) {
+        app()
         fake.pickers.answers += projects
-        onNodeWithText("Beatstudio").assertExists()
+        assertTrue(shows("Beatstudio"))
         click("Choose a projects folder")
         assertEquals(listOf<Pair<String, Any>>("folder" to Unit), fake.pickers.launched)
         waitForText("No projects yet in Projects")
     }
 
     @Test
-    fun aChartOpensInTheEditorWithTheScreenKeptOn() = appTest {
-        // No projects folder yet: it is asked for first, then the chart.
-        fake.pickers.answers += listOf(projects, chart)
-        click("Start a new project")
-        click("From an existing chart")
-        assertEquals(listOf("folder", "file"), fake.pickers.launched.map { it.first })
-        waitForText("Do you have the song's music?")
+    fun aChartOpensInTheEditorWithTheScreenKeptOn() = screenTest(fake) {
+        app()
         assertEquals(0, fake.screen.keptOn)
-        click("Continue without music")
+        openTheTestChart()
+        assertEquals(listOf("folder", "file"), fake.pickers.launched.map { it.first })
+        waitFor { fake.screen.keptOn == 1 }
+        // Back to the first page, which offers the chart again.
+        clickIcon("Back")
+        waitForText("Back to Test Song")
+        click("Back to Test Song")
         waitFor { fake.screen.keptOn == 1 }
     }
 
     @Test
-    fun aboutShowsTheLicenceText() = appTest {
+    fun theSettingsPagesLeadBackToTheEditor() = screenTest(fake) {
+        app()
+        openTheTestChart()
+        // Project settings, its tempo page (Done goes back to the editor), history and colours.
+        click("Project")
+        waitForText("Song difficulty")
+        click("Edit", index = 1)
+        waitForText("2. Check and fine-tune")
+        click("Done")
+        waitFor { shows("Project") }
+        click("Project")
+        click("Versions")
+        waitForText("History")
+        clickIcon("Back")
+        waitForText("Song difficulty")
+        click("Edit", index = 0)
+        waitForText("Song colours")
+        clickIcon("Back")
+        waitForText("Song difficulty")
+        clickIcon("Back")
+        // Editor settings and the audio delay calibration, which returns there.
+        waitFor { showsIcon("Editor settings") }
+        clickIcon("Editor settings")
+        click("Calibrate")
+        waitForText("Audio delay")
+        clickIcon("Back")
+        waitForText("Music speed")
+        clickIcon("Back")
+        waitFor { showsIcon("Editor settings") }
+    }
+
+    @Test
+    fun theTempoPageComesFirstForANewSong() = screenTest(fake) {
+        app()
+        fake.pickers.answers += projects
+        songs.clickTrack()
+        fake.pickers.answers += songs.music
+        click("Start a new project")
+        click("From a local audio file")
+        waitForText("1. Find the tempo in the music")
+        // Back in the load flow: the first page, the song not kept for the editor.
+        clickIcon("Back")
+        waitForText("Start a new project")
+        assertEquals(0, fake.screen.keptOn)
+    }
+
+    @Test
+    fun aSongFolderMovesOnOnceItsMusicIsReady() = screenTest(fake) {
+        val chart = MoonscraperConverter.convert(TestCharts.BASIC).chart
+        fake.files.put("Songs/My song/chart.bundle", ChartBundle.write(chart))
+        fake.files.put("Songs/My song/info.json", """{"title": "Song", "bpm": 120}""".encodeToByteArray())
+        fake.files.put("Songs/My song/audio.bundle", WwiseBank.writeBundle(PcmWem.build(ByteArray(4800), channels = 2, sampleRate = 48000)))
+        app()
+        fake.pickers.answers += listOf(projects, DocRef("mem:/Songs/My song"))
+        click("Start a new project")
+        click("From a mod song folder")
+        waitFor { fake.screen.keptOn == 1 }
+    }
+
+    @Test
+    fun theExportPageOpensFromTheEditorAndGoesBack() = screenTest(fake) {
+        app()
+        openTheTestChart()
+        click("Export")
+        click("Beatstar (mod song folder)")
+        waitForText("Export to Beatstar")
+        clickIcon("Back")
+        waitFor { shows("Export") }
+        click("Export")
+        click("Beatstar (mod song folder)")
+        waitForText("Export to Beatstar")
+        click("Edit in Project settings")
+        waitForText("Song difficulty")
+    }
+
+    @Test
+    fun leavingTheAppSavesTheProject() = screenTest(fake) {
+        app()
+        openTheTestChart()
+        val project = fake.files.list(projects).values.single()
+        val saved = fake.files.list(project.ref).values.maxOf { it.lastModified }
+        owner.lifecycle.currentState = Lifecycle.State.CREATED
+        frame()
+        waitFor { fake.files.list(project.ref).values.maxOf { it.lastModified } > saved }
+        owner.lifecycle.currentState = Lifecycle.State.RESUMED
+        frame()
+    }
+
+    @Test
+    fun aNewerVersionIsOfferedAtStartup() = screenTest(fake) {
+        fake.http.page(
+            Updates.RELEASES_URL,
+            """[{"tag_name": "v9.0.0", "draft": false, "prerelease": false, "body": "", "assets": [
+                {"name": "beatstudio-9.0.0-arm64-v8a.apk", "size": 10, "browser_download_url": "https://x/new.apk"}]}]""",
+        )
+        app()
+        waitForText("Update available")
+        click("Later")
+        assertFalse(shows("Update available"))
+    }
+
+    @Test
+    fun aboutShowsTheLicenceText() = screenTest(fake) {
+        app()
         click("About")
         click("Licence")
         waitForText("Licence GPL-3.0.txt")
+        clickIcon("Back")
+        clickIcon("Back")
+        waitForText("Start a new project")
+    }
+
+    @Test
+    fun youTubeIsSearchedFromTheStartDialog() = screenTest(fake) {
+        app()
+        fake.pickers.answers += projects
+        click("Start a new project")
+        click("From YouTube Music")
+        waitFor { showsIcon("Back") }
+        clickIcon("Back")
+        waitForText("Start a new project")
     }
 }
