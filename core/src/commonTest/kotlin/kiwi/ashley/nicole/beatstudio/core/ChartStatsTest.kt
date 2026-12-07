@@ -118,4 +118,18 @@ class ChartStatsTest {
         assertEquals(6.0, stats.stages.single().endSeconds, 1e-9)
         assertEquals(6.0, stats.lastNoteSeconds!!, 1e-9)
     }
+
+    @Test
+    fun `notes per second span the first note to the last`() {
+        val stats = ChartStats.of(chart(listOf(Note.Tap(0.0, 1), Note.Tap(2.0, 2), Note.Tap(4.0, 3))), timing)
+        assertEquals(3 / (stats.lastNoteSeconds!! - stats.firstNoteSeconds!!), stats.notesPerSecond, 1e-9)
+        assertEquals(0.0, ChartStats.of(chart(listOf(Note.Tap(1.0, 1))), timing).notesPerSecond)
+        val stage = stats.stages.single()
+        assertEquals(stage.endSeconds - stage.startSeconds, stage.lengthSeconds, 1e-9)
+    }
+
+    @Test
+    fun `note counts add up kind by kind`() {
+        assertEquals(NoteCounts(3, 5, 7, 9), NoteCounts(1, 2, 3, 4) + NoteCounts(2, 3, 4, 5))
+    }
 }

@@ -93,4 +93,9 @@ class GameScoreTest {
             assertEquals(s.displayMax.toLong(), s.shown, d.name)
         }
     }
+
+    @Test
+    fun `each judgement earns its share of a note`() {
+        assertEquals(listOf(1.0, 0.8, 0.4, 0.0), listOf(Judgement.PerfectPlus, Judgement.Perfect, Judgement.Great, Judgement.Miss).map(GameScore::share))
+    }
 }

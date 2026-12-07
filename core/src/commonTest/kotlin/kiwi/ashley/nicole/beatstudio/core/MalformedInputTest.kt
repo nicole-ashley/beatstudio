@@ -1,5 +1,7 @@
 package kiwi.ashley.nicole.beatstudio.core
 
+import kiwi.ashley.nicole.beatstudio.core.bundle.ChartBundle
+import kiwi.ashley.nicole.beatstudio.core.bundle.BundleEntry
 import kiwi.ashley.nicole.beatstudio.core.bundle.BundleFormatException
 import kiwi.ashley.nicole.beatstudio.core.bundle.Lz4
 import kiwi.ashley.nicole.beatstudio.core.bundle.SerializedFile
@@ -69,5 +71,39 @@ class MalformedInputTest {
     fun `deeply nested JSON is refused`() {
         assertFailsWith<IllegalArgumentException> { Json.parse("[".repeat(100_000)) }
         assertFailsWith<IllegalArgumentException> { Json.parse("\"\\u+123\"") }
+    }
+
+    private fun headerWithCompression(compression: Int) = ByteArrayOutput().apply {
+        write("UnityFS\u0000".encodeToByteArray())
+        write(byteArrayOf(0, 0, 0, 6))
+        write("5.x.x\u00002019.4.23f1\u0000".encodeToByteArray())
+        write(ByteArray(8)) // total size
+        write(byteArrayOf(0, 0, 0, 4)) // compressed info size
+        write(byteArrayOf(0, 0, 0, 4)) // uncompressed info size
+        write(byteArrayOf(0, 0, 0, compression.toByte()))
+        write(ByteArray(4))
+    }.toByteArray()
+
+    @Test
+    fun `LZMA and unknown compression are refused`() {
+        assertFailsWith<BundleFormatException> { UnityBundle.read(headerWithCompression(1)) }
+        assertFailsWith<BundleFormatException> { UnityBundle.read(headerWithCompression(5)) }
+    }
+
+    @Test
+    fun `blocks longer than the bundle are refused`() {
+        val bundle = TestBundles.uncompressedBundle(ByteArray(64))
+        assertFailsWith<BundleFormatException> { UnityBundle.read(bundle.copyOf(bundle.size - 4)) }
+    }
+
+    @Test
+    fun `an LZ4 length running past the output is refused`() {
+        assertFailsWith<BundleFormatException> { Lz4.decompress(byteArrayOf(0xF0.toByte(), 0xFF.toByte(), 0xFF.toByte()), 100) }
+    }
+
+    @Test
+    fun `a bundle without a TextAsset has no chart`() {
+        val bundle = UnityBundle.write(listOf(BundleEntry("CAB-0.resS", 0, ByteArray(4))))
+        assertFailsWith<BundleFormatException> { ChartBundle.extractChartBytes(bundle) }
     }
 }

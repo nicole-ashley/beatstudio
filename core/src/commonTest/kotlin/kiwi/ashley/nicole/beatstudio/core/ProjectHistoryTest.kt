@@ -141,4 +141,13 @@ class ProjectHistoryTest {
         assertTrue(r.tempoConfirmed)
         assertEquals(current.editor, r.editor)
     }
+
+    @Test
+    fun `a version needs a time from the file or its name`() {
+        val text = ProjectHistory.encode(42L, VersionKind.Auto, null, settings, chart)
+            .replace(Regex("\"savedAt\": *[0-9.]+,?"), "")
+        assertFalse("savedAt" in text)
+        assertEquals(42L, ProjectHistory.decode(ProjectHistory.fileName(42L, VersionKind.Auto), text).info.savedAt)
+        assertFailsWith<IllegalArgumentException> { ProjectHistory.decode("notes.json", text) }
+    }
 }

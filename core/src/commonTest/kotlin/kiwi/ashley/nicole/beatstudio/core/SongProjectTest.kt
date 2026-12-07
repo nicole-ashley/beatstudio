@@ -123,4 +123,28 @@ class SongProjectTest {
         assertFailsWith<IllegalArgumentException> { Json.parse("{\"a\": 1,}") }
         assertFailsWith<IllegalArgumentException> { Json.parse("[1] x") }
     }
+
+    @Test
+    fun `damaged notes are refused`() {
+        val bad = listOf(
+            """{"type": "tap", "beat": 1}""",
+            """{"type": "tap", "lane": 1}""",
+            """{"type": "tap", "beat": 1, "lane": 1, "swipe": "Sideways"}""",
+            """{"type": "tap", "beat": 1, "lane": 1, "size": "Huge"}""",
+            """{"type": "hold", "points": [{"beat": 1, "lane": 1}]}""",
+            """{"type": "rail", "points": [{"beat": 1, "lane": 1}]}""",
+            """{"type": "rail", "points": [{"beat": 1}, {"beat": 2, "lane": 1}]}""",
+            """{"type": "rail", "points": [1, 2]}""",
+            """{"type": "slide", "beat": 1, "lane": 1}""",
+        )
+        for (note in bad) {
+            assertFailsWith<IllegalArgumentException>(note) { SongProject.decodeChart("""{"notes": [$note]}""") }
+        }
+    }
+
+    @Test
+    fun `settings give the timing of their tempo map`() {
+        val s = SongProject.decodeSettings("""{"bpm": 100, "offsetSeconds": 0.25}""")
+        assertEquals(0.25 + 0.6, s.timing.secondsAt(1.0), 1e-9)
+    }
 }

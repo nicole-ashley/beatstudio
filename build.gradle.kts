@@ -26,13 +26,3 @@ dependencies {
     kover(project(":shared"))
 }
 
-kover {
-    reports {
-        filters {
-            excludes {
-                // Generated from core/codebooks: data, not logic.
-                classes("kiwi.ashley.nicole.beatstudio.core.audio.CodebookData")
-            }
-        }
-    }
-}
