@@ -140,20 +140,19 @@ fun TempoScreen(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (vm.needsTempo && vm.tempoSource != TempoSource.Typed) {
-                Text(
-                    when (vm.tempoSource) {
-                        TempoSource.Placeholder ->
-                            "No tempo yet (${vm.bpmText} BPM is a placeholder)."
-                        TempoSource.Detected ->
-                            "${vm.bpmText} BPM detected: may not be correct."
-                        TempoSource.Tapped ->
-                            "${vm.bpmText} BPM from taps: may not be correct."
-                        TempoSource.Typed -> ""
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Palette.great,
-                )
+            if (vm.needsTempo) {
+                val warning = when (vm.tempoSource) {
+                    TempoSource.Placeholder ->
+                        "No tempo yet (${vm.bpmText} BPM is a placeholder)."
+                    TempoSource.Detected ->
+                        "${vm.bpmText} BPM detected: may not be correct."
+                    TempoSource.Tapped ->
+                        "${vm.bpmText} BPM from taps: may not be correct."
+                    TempoSource.Typed -> null
+                }
+                if (warning != null) {
+                    Text(warning, style = MaterialTheme.typography.bodyMedium, color = Palette.great)
+                }
             }
 
             // 1. Detection from the music (the main way), done by itself for a chart without tempo.

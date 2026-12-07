@@ -147,7 +147,8 @@ class ChartEditor(
 
     private sealed interface Gesture
     private class Moving(val originals: List<Note>, val beat: Double, val lane: Int) : Gesture
-    private class Reshaping(val original: Note, val point: Int) : Gesture
+    /** Dragging a hold's end or a rail's point: [reshape] gives the note for the finger's beat and lane. */
+    private class Reshaping(val original: Note, val reshape: (beat: Double, lane: Int) -> Note) : Gesture
     private object MovingMarker : Gesture
 
     private var gesture: Gesture? = null
@@ -212,12 +213,12 @@ class ChartEditor(
         }
         when (val sel = selected) {
             is Note.Hold -> if (view.pointAt(listOf(sel.end), laneX, position) != null) {
-                gesture = Reshaping(sel, 1)
+                gesture = Reshaping(sel) { beat, _ -> sel.withEnd(beat, snap.stepBeats) }
                 return true
             }
             is Note.Rail -> view.pointAt(sel.points, laneX, position)?.let { i ->
                 selectedPoint = i
-                gesture = Reshaping(sel, i)
+                gesture = Reshaping(sel) { beat, lane -> sel.withPointMoved(i, NotePoint(beat, lane), laneCount) }
                 return true
             }
             else -> Unit
@@ -353,12 +354,7 @@ class ChartEditor(
                 setPreviews(g.originals, moved)
             }
             is Reshaping -> {
-                val reshaped = when (val n = g.original) {
-                    is Note.Hold -> n.withEnd(beat(view, position), snap.stepBeats)
-                    is Note.Rail -> n.withPointMoved(g.point, NotePoint(beat(view, position), lane(laneX)), laneCount)
-                    is Note.Tap -> n
-                }
-                setPreviews(listOf(g.original), listOf(reshaped))
+                setPreviews(listOf(g.original), listOf(g.reshape(beat(view, position), lane(laneX))))
             }
             MovingMarker -> markerDragBeat = beat(view, position)
             null -> Unit

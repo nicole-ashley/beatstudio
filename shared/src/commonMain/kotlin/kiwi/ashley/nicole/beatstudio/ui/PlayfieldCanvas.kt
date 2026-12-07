@@ -1211,37 +1211,26 @@ private fun distinct(points: List<Offset>): List<Offset> =
     points.fold(mutableListOf()) { out, p -> if (out.isEmpty() || (p - out.last()).getDistance() > 0.5f) out += p; out }
 
 /**
- * A path through [points] whose corners are rounded with the radius that [radius] gives for each
- * point's index (shortened where the segments are short). Open paths keep their end points.
+ * An open path through [points] whose inner corners are rounded with the radius that [radius] gives
+ * for each point's index (shortened where the segments are short). The end points are kept.
  */
-private fun roundedPath(points: List<Offset>, closed: Boolean, radius: (Int) -> Float): Path {
+private fun roundedPath(points: List<Offset>, radius: (Int) -> Float): Path {
     val n = points.size
     val path = Path()
     if (n < 2) return path
     fun corner(i: Int): Pair<Offset, Offset> {
-        val p = points[i]; val a = points[(i - 1 + n) % n]; val c = points[(i + 1) % n]
+        val p = points[i]; val a = points[i - 1]; val c = points[i + 1]
         val inLen = (p - a).getDistance(); val outLen = (c - p).getDistance()
         val r = minOf(radius(i), inLen / 2, outLen / 2)
         return (p + (a - p) * (r / inLen)) to (p + (c - p) * (r / outLen))
     }
-    if (closed) {
-        val (start, _) = corner(0)
-        path.moveTo(start.x, start.y)
-        for (i in 0 until n) {
-            val (from, to) = corner(i)
-            path.lineTo(from.x, from.y)
-            path.quadraticTo(points[i].x, points[i].y, to.x, to.y)
-        }
-        path.close()
-    } else {
-        path.moveTo(points[0].x, points[0].y)
-        for (i in 1 until n - 1) {
-            val (from, to) = corner(i)
-            path.lineTo(from.x, from.y)
-            path.quadraticTo(points[i].x, points[i].y, to.x, to.y)
-        }
-        path.lineTo(points.last().x, points.last().y)
+    path.moveTo(points[0].x, points[0].y)
+    for (i in 1 until n - 1) {
+        val (from, to) = corner(i)
+        path.lineTo(from.x, from.y)
+        path.quadraticTo(points[i].x, points[i].y, to.x, to.y)
     }
+    path.lineTo(points.last().x, points.last().y)
     return path
 }
 
@@ -1347,7 +1336,7 @@ private fun DrawScope.drawRail(
     // for a rail) is part of the same path, so the glow does not pile up where they meet.
     val thick = tileH * 0.1f
     val ink = if (pressed) PRESSED_INK else Color.White
-    val centrePath = roundedPath(centre, closed = false) { bend * 0.6f }
+    val centrePath = roundedPath(centre) { bend * 0.6f }
     val dot = tileH * 0.13f
     if (!pressed) {
         val glowPath = Path().apply {
