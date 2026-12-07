@@ -1,5 +1,6 @@
 package kiwi.ashley.nicole.beatstudio.core
 
+import kotlin.test.assertTrue
 import kiwi.ashley.nicole.beatstudio.core.model.EffectEvent
 import kiwi.ashley.nicole.beatstudio.core.model.Note
 import kiwi.ashley.nicole.beatstudio.core.model.NotePoint
@@ -60,5 +61,14 @@ class MoonscraperWriterTest {
         assertEquals("My 'Song'", song["Name"])
         assertEquals("Me", song["Artist"])
         assertEquals("0.120", song["Offset"])
+    }
+
+    @Test
+    fun `notes outside lanes 1 to 5 are written as lane events`() {
+        val gimmick = chart.copy(notes = listOf(Note.Tap(1.0, 6), Note.Hold(NotePoint(2.0, 7), NotePoint(3.0, 7))))
+        val text = MoonscraperWriter.write(gimmick, bpm = 120.0, meta = SongMeta("S", "A", 0.0))
+        assertTrue("E n6" in text)
+        assertTrue("E n7+192" in text)
+        assertEquals(listOf(6, 7), MoonscraperConverter.convert(text, ConversionOptions(defaultsFor = null)).chart.notes.map { it.lane })
     }
 }

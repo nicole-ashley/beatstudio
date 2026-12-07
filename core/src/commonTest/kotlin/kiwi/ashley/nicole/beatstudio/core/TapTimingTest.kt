@@ -230,4 +230,16 @@ class TapTimingTest {
         timings.collect(PlaySession(c, timing)) // a seek: a new session
         assertEquals(0, timings.size)
     }
+
+    @Test
+    fun `a report counts its findings by level and each finding has a beat to show`() {
+        val passage = TimingPassage(4.0, 8.0, TimingLevel.Worst, 0.1, 12)
+        val note = TimingNote(6.0, 2, TimingLevel.Attention, 0.05, 3)
+        val report = TimingReport(listOf(passage, passage.copy(level = TimingLevel.Ok)), listOf(note), overall = 0.0, spread = 0.02, taps = 12)
+        assertEquals(1, report.count(TimingLevel.Worst))
+        assertEquals(0, report.count(TimingLevel.Attention))
+        assertEquals(1, report.noteCount(TimingLevel.Attention))
+        assertEquals(4.0, passage.focusBeat)
+        assertEquals(6.0, note.focusBeat)
+    }
 }

@@ -20,6 +20,10 @@ import kiwi.ashley.nicole.beatstudio.core.compose.shifted
 import kiwi.ashley.nicole.beatstudio.core.compose.withPointAfter
 import kiwi.ashley.nicole.beatstudio.core.compose.withPointMoved
 import kiwi.ashley.nicole.beatstudio.core.compose.withoutPoint
+import kiwi.ashley.nicole.beatstudio.core.compose.mirrored
+import kiwi.ashley.nicole.beatstudio.core.compose.stageNumberOf
+import kiwi.ashley.nicole.beatstudio.core.compose.withSize
+import kiwi.ashley.nicole.beatstudio.core.compose.withSwipe
 import kiwi.ashley.nicole.beatstudio.core.model.Note
 import kiwi.ashley.nicole.beatstudio.core.model.NotePoint
 import kiwi.ashley.nicole.beatstudio.core.model.NoteSize
@@ -28,6 +32,8 @@ import kiwi.ashley.nicole.beatstudio.core.model.TimedMultiplier
 import kiwi.ashley.nicole.beatstudio.core.model.BeatstarChart
 import kiwi.ashley.nicole.beatstudio.core.play.Playfield
 import kiwi.ashley.nicole.beatstudio.core.play.SongTiming
+import kiwi.ashley.nicole.beatstudio.core.model.EffectEvent
+import kotlin.test.assertNotNull
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
@@ -610,5 +616,208 @@ class EditorTest {
         e.copy()
         e.paste(scrolledTo(v, 16.0))
         assertEquals(listOf(Note.Tap(16.0, 1)), e.selection)
+    }
+
+    @Test
+    fun `speed perfect and effect markers move unless the beat is taken`() {
+        val d = ChartDraft(
+            chart(emptyList()).copy(
+                speeds = listOf(TimedMultiplier(null, 0.8), TimedMultiplier(4.0, 0.6), TimedMultiplier(6.0, 0.7)),
+                perfectSizes = listOf(TimedMultiplier(null, 1.0), TimedMultiplier(4.0, 1.2), TimedMultiplier(6.0, 1.1)),
+                effects = listOf(EffectEvent(4.0, listOf(1)), EffectEvent(6.0, listOf(2))),
+            ),
+        )
+        for (kind in listOf(MarkerKind.Speed, MarkerKind.Perfect, MarkerKind.Effect)) {
+            val m = Marker(kind, 4.0)
+            assertEquals(m, d.moveMarker(m, 6.0), "$kind onto a taken beat")
+            assertEquals(m, d.moveMarker(m, -1.0), "$kind before the start")
+            assertEquals(Marker(kind, 5.0), d.moveMarker(m, 5.0), "$kind")
+        }
+        assertEquals(listOf(null, 5.0, 6.0), d.base.speeds.map { it.beat })
+        assertEquals(listOf(null, 5.0, 6.0), d.base.perfectSizes.map { it.beat })
+        assertEquals(listOf(5.0, 6.0), d.base.effects.map { it.beat })
+    }
+
+    @Test
+    fun `a stage end keeps changes on its new beat and refuses a taken or start beat`() {
+        val d = ChartDraft(
+            chart(emptyList()).copy(
+                sections = listOf(4.0, 8.0),
+                speeds = listOf(TimedMultiplier(null, 0.8), TimedMultiplier(4.0, 0.6), TimedMultiplier(6.0, 0.7)),
+                perfectSizes = listOf(TimedMultiplier(null, 1.0), TimedMultiplier(4.0, 1.2)),
+            ),
+        )
+        val stage = Marker(MarkerKind.Stage, 4.0)
+        assertEquals(stage, d.moveMarker(stage, 8.0))
+        assertEquals(stage, d.moveMarker(stage, 0.0))
+        assertEquals(Marker(MarkerKind.Stage, 6.0), d.moveMarker(stage, 6.0))
+        // A speed change already on beat 6 stays as it is; the perfect size moves with the stage end.
+        assertEquals(listOf(null, 4.0, 6.0), d.base.speeds.map { it.beat })
+        assertEquals(listOf(null, 6.0), d.base.perfectSizes.map { it.beat })
+        assertEquals(2, d.base.stageNumberOf(Marker(MarkerKind.Stage, 8.0)))
+    }
+
+    @Test
+    fun `new markers follow the difficulty tables and the start entry`() {
+        val d = ChartDraft(ChartDraft.empty().copy(sections = listOf(4.0)))
+        assertNull(d.addMarker(MarkerKind.Speed, -1.0))
+        // On an empty list a marker at the start is the start entry.
+        assertEquals(Marker(MarkerKind.Perfect, 0.0, isStart = true), d.addMarker(MarkerKind.Perfect, 0.0))
+        assertEquals(listOf(TimedMultiplier(null, d.difficulty.defaultPerfectSizes.first())), d.base.perfectSizes)
+        // Later in an empty list: a start entry and the stage's default.
+        assertEquals(Marker(MarkerKind.Speed, 5.0), d.addMarker(MarkerKind.Speed, 5.0))
+        assertEquals(
+            listOf(TimedMultiplier(null, d.difficulty.defaultSpeeds[0]), TimedMultiplier(5.0, d.difficulty.defaultSpeeds[1])),
+            d.base.speeds,
+        )
+        assertNotNull(d.addMarker(MarkerKind.Effect, 2.0))
+        assertNull(d.addMarker(MarkerKind.Effect, 2.0))
+        assertNull(d.addMarker(MarkerKind.Stage, 4.0))
+    }
+
+    @Test
+    fun `multipliers apply only to speed and perfect markers`() {
+        val d = ChartDraft(chart(emptyList()).copy(sections = listOf(4.0), perfectSizes = listOf(TimedMultiplier(null, 1.0))))
+        val stage = Marker(MarkerKind.Stage, 4.0)
+        assertNull(d.base.multiplierOf(stage))
+        assertFalse(d.setMultiplier(stage, 1.0))
+        val start = Marker(MarkerKind.Perfect, 0.0, isStart = true)
+        assertTrue(d.setMultiplier(start, 9.0))
+        assertEquals(3.0, d.base.multiplierOf(start))
+        assertFalse(d.setMultiplier(start, 3.0))
+        assertEquals(emptyList(), d.base.effectsOf(stage))
+        assertFalse(d.setEffects(stage, listOf(1)))
+    }
+
+    @Test
+    fun `speed perfect and effect markers are removed`() {
+        val d = ChartDraft(
+            chart(emptyList()).copy(
+                speeds = listOf(TimedMultiplier(null, 0.8), TimedMultiplier(4.0, 0.6)),
+                perfectSizes = listOf(TimedMultiplier(null, 1.0), TimedMultiplier(4.0, 1.2)),
+                effects = listOf(EffectEvent(4.0, listOf(1))),
+            ),
+        )
+        assertTrue(d.removeMarker(Marker(MarkerKind.Speed, 4.0)))
+        assertTrue(d.removeMarker(Marker(MarkerKind.Perfect, 4.0)))
+        assertTrue(d.removeMarker(Marker(MarkerKind.Effect, 4.0)))
+        assertFalse(d.removeMarker(Marker(MarkerKind.Effect, 4.0)))
+        assertEquals(listOf(null), d.base.speeds.map { it.beat })
+        assertEquals(listOf(null), d.base.perfectSizes.map { it.beat })
+        assertTrue(d.base.effects.isEmpty())
+    }
+
+    @Test
+    fun `mirroring flips lanes and sideways swipes of every note kind`() {
+        val swipes = mapOf(
+            Swipe.Left to Swipe.Right, Swipe.Right to Swipe.Left, Swipe.UpLeft to Swipe.UpRight, Swipe.UpRight to Swipe.UpLeft,
+            Swipe.DownLeft to Swipe.DownRight, Swipe.DownRight to Swipe.DownLeft, Swipe.Up to Swipe.Up, Swipe.Down to Swipe.Down,
+        )
+        for ((from, to) in swipes) assertEquals(Note.Tap(1.0, 3, to), Note.Tap(1.0, 1, from).mirrored(3))
+        assertEquals(Note.Tap(1.0, 2), Note.Tap(1.0, 2).mirrored(3))
+        assertEquals(
+            Note.Hold(NotePoint(1.0, 3), NotePoint(2.0, 3), swipe = Swipe.Right),
+            Note.Hold(NotePoint(1.0, 1), NotePoint(2.0, 1), swipe = Swipe.Left).mirrored(3),
+        )
+        assertEquals(
+            Note.Rail(listOf(NotePoint(1.0, 3), NotePoint(2.0, 2)), swipe = Swipe.UpLeft),
+            Note.Rail(listOf(NotePoint(1.0, 1), NotePoint(2.0, 2)), swipe = Swipe.UpRight).mirrored(3),
+        )
+    }
+
+    @Test
+    fun `a rail takes a swipe and a size`() {
+        val rail = Note.Rail(listOf(NotePoint(1.0, 1), NotePoint(2.0, 2)))
+        assertEquals(Swipe.Up, rail.withSwipe(Swipe.Up).swipe)
+        assertEquals(NoteSize.SameAsNext, rail.withSize(NoteSize.SameAsNext).size)
+    }
+
+    @Test
+    fun `a rail point is added halfway when the grid has no room and refused when there is none`() {
+        val rail = Note.Rail(listOf(NotePoint(1.0, 1), NotePoint(1.1, 2), NotePoint(1.1, 3)))
+        assertEquals(NotePoint(1.05, 1), rail.withPointAfter(0, BeatSnap.Quarter)!!.points[1])
+        assertNull(rail.withPointAfter(1, BeatSnap.Quarter))
+        assertNull(rail.withPointAfter(5, BeatSnap.Quarter))
+        assertNull(rail.withoutPoint(5))
+    }
+
+    @Test
+    fun `toggling an effect adds it or takes it out but keeps one`() {
+        val d = ChartDraft(chart(emptyList()).copy(effects = listOf(EffectEvent(2.0, listOf(1)))))
+        val e = ChartEditor(d)
+        assertFalse(e.toggleEffect(3))
+        e.tool = EditTool.Mark
+        e.tap(1.0, pos(2.0), view(d))
+        assertTrue(e.toggleEffect(3))
+        assertEquals(listOf(1, 3), d.base.effects.single().effectIds)
+        assertTrue(e.toggleEffect(1))
+        assertEquals(listOf(3), d.base.effects.single().effectIds)
+        assertFalse(e.toggleEffect(3))
+    }
+
+    @Test
+    fun `dragging a marker shows where it goes`() {
+        val d = ChartDraft(chart(emptyList()).copy(sections = listOf(2.0, 8.0)))
+        val e = ChartEditor(d)
+        val v = view(d)
+        e.tool = EditTool.Mark
+        e.tap(1.0, pos(2.0), v)
+        assertTrue(e.press(1.0, pos(2.0), v))
+        e.drag(1.0, pos(3.0), v)
+        assertEquals(3.0, e.markerDragBeat)
+    }
+
+    @Test
+    fun `a marker undone away is no longer selected`() {
+        val d = ChartDraft(chart(emptyList()))
+        val e = ChartEditor(d)
+        e.tool = EditTool.Mark
+        e.tap(1.0, pos(2.0), view(d))
+        assertTrue(e.createMarker(MarkerKind.Effect))
+        assertEquals(Marker(MarkerKind.Effect, 2.0), e.selectedMarker)
+        d.undo()
+        e.sync()
+        assertNull(e.selectedMarker)
+    }
+
+    @Test
+    fun `pending marker range and rail points are cancelled`() {
+        val (d, e) = editor()
+        val v = view(d)
+        e.tool = EditTool.Mark
+        e.tap(1.0, pos(2.0), v)
+        e.cancelMarker()
+        assertNull(e.pendingMarkerBeat)
+        e.startRange(v)
+        e.cancelRange()
+        assertNull(e.rangeStart)
+        e.tool = EditTool.Rail
+        e.tap(1.0, pos(1.0), v)
+        e.cancelRail()
+        assertTrue(e.railPoints.isEmpty())
+    }
+
+    @Test
+    fun `the hold tool selects a note it lands on`() {
+        val tap = Note.Tap(1.0, 1)
+        val (d, e) = editor(tap)
+        e.tool = EditTool.Hold
+        assertFalse(e.tap(1.0, pos(1.0), view(d)))
+        assertEquals(tap, e.selected)
+        assertNull(e.holdStart)
+    }
+
+    @Test
+    fun `dragging a note back to where it was shows no preview`() {
+        val tap = Note.Tap(1.0, 1)
+        val (d, e) = editor(tap)
+        val v = view(d)
+        e.tap(1.0, pos(1.0), v)
+        assertTrue(e.press(1.0, pos(1.0), v))
+        e.drag(2.0, pos(2.0), v)
+        assertTrue(e.previews.isNotEmpty())
+        e.drag(1.0, pos(1.0), v)
+        assertTrue(e.previews.isEmpty())
+        assertTrue(e.hidden.isEmpty())
     }
 }

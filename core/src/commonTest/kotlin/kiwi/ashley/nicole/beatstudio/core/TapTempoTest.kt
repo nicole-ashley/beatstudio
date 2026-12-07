@@ -1,5 +1,6 @@
 package kiwi.ashley.nicole.beatstudio.core
 
+import kiwi.ashley.nicole.beatstudio.core.compose.TempoEstimate
 import kotlin.math.roundToLong
 import kiwi.ashley.nicole.beatstudio.core.compose.TapTempo
 import kotlin.test.assertEquals
@@ -70,5 +71,11 @@ class TapTempoTest {
     fun `rounds near whole bpm`() {
         assertEquals(140.0, TapTempo.roundBpm(139.9))
         assertEquals(139.5, TapTempo.roundBpm(139.5))
+    }
+
+    @Test
+    fun `the drift grows with the BPM error and the song length`() {
+        assertEquals(0.5, TempoEstimate(bpm = 120.0, offsetSeconds = 0.0, tapCount = 8, bpmError = 0.5).driftSeconds(120.0), 1e-9)
+        assertEquals(0.0, TempoEstimate(bpm = 120.0, offsetSeconds = 0.0, tapCount = 8).driftSeconds(120.0))
     }
 }

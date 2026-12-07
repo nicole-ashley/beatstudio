@@ -54,4 +54,10 @@ class SoundBankTest {
         // CRC-32 with polynomial 0x04c11db7, no reflection, initial value 0, as Ogg uses.
         assertEquals(0x89A1897F.toInt(), OggCrcAccess.checksum("123456789".encodeToByteArray()))
     }
+
+    @Test
+    fun `a bundle holding a bare wem gives that wem`() {
+        val bundle = TestBundles.lz4Bundle(TestBundles.serializedFile(22, "TST00001", wemB).bytes)
+        assertContentEquals(wemB, SoundBank.extractWem(bundle))
+    }
 }

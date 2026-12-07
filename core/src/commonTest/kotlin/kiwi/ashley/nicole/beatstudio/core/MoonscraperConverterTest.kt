@@ -1,5 +1,8 @@
 package kiwi.ashley.nicole.beatstudio.core
 
+import kiwi.ashley.nicole.beatstudio.core.moonscraper.ChartParseException
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kiwi.ashley.nicole.beatstudio.core.model.Difficulty
 import kiwi.ashley.nicole.beatstudio.core.model.EffectEvent
 import kiwi.ashley.nicole.beatstudio.core.model.Note
@@ -118,5 +121,19 @@ class MoonscraperConverterTest {
             // Offsets are stored as float32; integral beats survive exactly.
             assertEquals(chart, decoded)
         }
+    }
+
+    @Test
+    fun `an unknown event is a warning`() {
+        val text = TestResources.text("charts/basic.chart").replace("  0 = E s070,p090", "  0 = E s070,p090\n  192 = E frobnicate")
+        val issue = MoonscraperConverter.convert(text, ConversionOptions()).issues.single { "frobnicate" in it.message }
+        assertEquals(192L, issue.tick)
+        assertFalse(issue.isError)
+    }
+
+    @Test
+    fun `a chart without a resolution is refused`() {
+        val text = TestResources.text("charts/basic.chart").replace("Resolution = 192", "Resolution = 0")
+        assertFailsWith<ChartParseException> { MoonscraperChart.parse(text) }
     }
 }

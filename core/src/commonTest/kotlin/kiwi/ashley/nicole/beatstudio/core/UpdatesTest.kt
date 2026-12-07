@@ -129,4 +129,10 @@ class UpdatesTest {
         val md = "<!-- Release notes -->\r\n## What's Changed\r\n* **Faster** `track` by @someone in [#42](https://x/42)\r\n  - nested\r\n\r\n\r\n\r\nFull list"
         assertEquals("What's Changed\n• Faster track by @someone in #42\n  • nested\n\nFull list", Updates.plainNotes(md))
     }
+
+    @Test
+    fun `equal versions hash alike and print their name`() {
+        assertEquals(v("1.2.0").hashCode(), v("1.2.0").hashCode())
+        assertEquals("1.2.0-beta.3", v("1.2.0-beta.3").toString())
+    }
 }

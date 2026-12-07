@@ -317,4 +317,36 @@ class ComposerTest {
         // Inside the hold's span.
         assertEquals(chart.notes[2], pf.noteAt(lane = 3, position = 0.9, songSeconds = 0.5))
     }
+
+    @Test
+    fun `a finger lifted on its way into another lane ends the rail there`() {
+        val r = TapRecorder(timing, BeatSnap.Quarter)
+        r.down(1, 1.0, t = 1.0) // beat 2
+        r.move(1, 1.7, t = 1.5) // into lane 2, short of its centre
+        val note = r.up(1, t = 2.0)
+        assertEquals(Note.Rail::class, note!!::class)
+        assertEquals(2, (note as Note.Rail).points.last().lane)
+    }
+
+    @Test
+    fun `calibration taps are counted and reset`() {
+        val r = TapRecorder(timing)
+        r.down(1, 1.0, t = 1.01)
+        r.up(1, 1.05)
+        assertEquals(1, r.calibrationTapCount)
+        r.resetCalibration()
+        assertEquals(0, r.calibrationTapCount)
+        assertNull(r.measuredLateness)
+    }
+
+    @Test
+    fun `diagonal flicks are ignored on charts that are not deluxe`() {
+        val r = TapRecorder(timing).apply { deluxe = false }
+        r.down(1, 2.0, t = 1.0)
+        r.flick(1, Swipe.UpLeft, 1.05)
+        assertNull(r.up(1, 1.1)!!.swipe)
+        r.down(1, 2.0, t = 2.0)
+        r.flick(1, Swipe.Up, 2.05)
+        assertEquals(Swipe.Up, r.up(1, 2.1)!!.swipe)
+    }
 }

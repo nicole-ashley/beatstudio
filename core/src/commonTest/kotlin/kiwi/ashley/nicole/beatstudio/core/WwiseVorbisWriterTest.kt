@@ -1,5 +1,7 @@
 package kiwi.ashley.nicole.beatstudio.core
 
+import kotlin.test.assertFailsWith
+import kiwi.ashley.nicole.beatstudio.core.audio.WwiseFormatException
 import kiwi.ashley.nicole.beatstudio.core.audio.OggPacketsAccess
 import kiwi.ashley.nicole.beatstudio.core.audio.WemRiff
 import kiwi.ashley.nicole.beatstudio.core.audio.WwiseVorbis
@@ -34,6 +36,22 @@ class WwiseVorbisWriterTest {
             // Going through Wwise may add one zero byte of padding at the end of a packet.
             assertContentEquals(a, b.copyOf(a.size), "packet $i")
             assertTrue(b.drop(a.size).all { it.toInt() == 0 }, "packet $i padding")
+        }
+    }
+
+    /** [wem] with a vorb chunk of [size] bytes before its other chunks. */
+    private fun withVorbChunk(wem: ByteArray, size: Int): ByteArray {
+        fun le32(v: Int) = byteArrayOf(v.toByte(), (v shr 8).toByte(), (v shr 16).toByte(), (v shr 24).toByte())
+        val out = wem.copyOf(12) + "vorb".encodeToByteArray() + le32(size) + ByteArray(size) + wem.copyOfRange(12, wem.size)
+        le32(out.size - 8).copyInto(out, 4)
+        return out
+    }
+
+    @Test
+    fun `old and unknown vorb chunk layouts are refused`() {
+        val wem = WwiseVorbisWriter.fromOgg(ogg)
+        for (size in listOf(0x28, 0x2C, 0x30)) {
+            assertFailsWith<WwiseFormatException>("vorb size $size") { WwiseVorbis(withVorbChunk(wem, size)) }
         }
     }
 }
