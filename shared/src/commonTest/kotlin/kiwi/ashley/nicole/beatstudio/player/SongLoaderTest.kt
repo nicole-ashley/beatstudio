@@ -1,7 +1,15 @@
 package kiwi.ashley.nicole.beatstudio.player
 
+import kiwi.ashley.nicole.beatstudio.core.moonscraper.MoonscraperConverter
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kiwi.ashley.nicole.beatstudio.platform.DocRef
+import kiwi.ashley.nicole.beatstudio.core.proto.ChartProto
+import kiwi.ashley.nicole.beatstudio.core.bundle.ChartBundle
 import kiwi.ashley.nicole.beatstudio.core.audio.AudioFileKind
 import kiwi.ashley.nicole.beatstudio.core.audio.PcmWem
+import kiwi.ashley.nicole.beatstudio.core.audio.WwiseBank
 import kiwi.ashley.nicole.beatstudio.testing.FakeFileCache
 import kiwi.ashley.nicole.beatstudio.testing.FakeFiles
 import kotlin.test.Test
@@ -47,5 +55,82 @@ class SongLoaderTest {
         for (wem in wems.drop(1)) loader.prepareAudio(wem)
         assertEquals(12, cache.names("audio").size)
         assertTrue(first.toString().substringAfterLast('/') !in cache.names("audio"))
+    }
+
+    @Test
+    fun aWemInAnUnknownCodecIsRefusedInABundleAndPlayedAsItIsAlone() {
+        // MP3 in a RIFF wrapper (format tag 0x55): no Wwise codec this app converts.
+        val wem = PcmWem.build(ByteArray(400), channels = 2, sampleRate = 48000).also { it[20] = 0x55; it[21] = 0 }
+        val alone = files.put("Music/odd.wem", wem)
+        assertEquals(alone, loader.prepareAudio(alone))
+        val bundle = files.put("Music/odd.bundle", WwiseBank.writeBundle(wem))
+        val e = assertFailsWith<IllegalArgumentException> { loader.prepareAudio(bundle) }
+        assertTrue(e.message!!.startsWith("Unsupported .wem codec"))
+    }
+
+    private val chart = MoonscraperConverter.convert(TestCharts.BASIC).chart
+    private val folder = DocRef("mem:/Songs/My song")
+
+    private fun songFolder(info: String? = null, config: String? = null, audio: Boolean = false) {
+        files.put("Songs/My song/chart.bundle", ChartBundle.write(chart))
+        info?.let { files.put("Songs/My song/info.json", it.encodeToByteArray()) }
+        config?.let { files.put("Songs/My song/config.json", it.encodeToByteArray()) }
+        if (audio) files.put("Songs/My song/audio.bundle", ByteArray(4))
+    }
+
+    @Test
+    fun aSongFolderWithoutInfoNeedsItsTempo() {
+        songFolder(config = "{ not json", audio = true)
+        val loaded = loader.loadSongFolder(folder)
+        assertEquals("My song", loaded.sourceName)
+        assertEquals(chart.notes, loaded.chart.notes)
+        assertNull(loaded.bpm)
+        assertNull(loaded.offsetSeconds)
+        assertTrue(loaded.needsTempo)
+        assertTrue(loaded.offsetBakedIn)
+        assertNull(loaded.song.colours)
+        assertEquals(DocRef("mem:/Songs/My song/audio.bundle"), loaded.audioBundle)
+    }
+
+    @Test
+    fun aGameSongFolderStartsOnBeatZero() {
+        songFolder(info = """{"title": "Song", "artist": "Band", "bpm": 120, "maxScore": 5000}""")
+        val loaded = loader.loadSongFolder(folder)
+        assertEquals(120.0, loaded.bpm)
+        assertEquals(0.0, loaded.offsetSeconds)
+        assertEquals(5000, loaded.maxScore)
+        assertEquals("Song", loaded.song.title)
+        assertEquals("Band", loaded.song.artist)
+        assertNull(loaded.audioBundle)
+    }
+
+    @Test
+    fun anExportedSongFolderGetsItsNotesMovedBackByTheOffset() {
+        songFolder(info = """{"bpm": 120, "offset": 0.5}""")
+        val loaded = loader.loadSongFolder(folder)
+        assertEquals(chart.notes.map { it.startBeat - 1.0 }, loaded.chart.notes.map { it.startBeat })
+        assertEquals(0.5, loaded.offsetSeconds)
+        assertFalse(loaded.offsetBakedIn)
+    }
+
+    @Test
+    fun aFolderWithoutAChartIsRefused() {
+        files.put("Songs/My song/info.json", "{}".encodeToByteArray())
+        assertFailsWith<IllegalStateException> { loader.loadSongFolder(folder) }
+    }
+
+    @Test
+    fun rawChartBytesLoadAsAChart() {
+        val ref = files.put("Charts/508.bytes", ChartProto.encode(chart))
+        val loaded = loader.loadChart(ref)
+        assertEquals(chart.notes, loaded.chart.notes)
+        assertNull(loaded.bpm)
+        assertFalse(loaded.offsetBakedIn)
+    }
+
+    @Test
+    fun aPlainWavIsPlayedAsItIs() {
+        val wav = files.put("Music/song.wav", PcmWem.build(ByteArray(400), channels = 2, sampleRate = 48000).also { it[20] = 1; it[21] = 0 })
+        assertEquals(wav, loader.prepareAudio(wav))
     }
 }

@@ -4,6 +4,8 @@ import kiwi.ashley.nicole.beatstudio.core.moonscraper.ConversionOptions
 import kiwi.ashley.nicole.beatstudio.core.moonscraper.MoonscraperChart
 import kiwi.ashley.nicole.beatstudio.core.moonscraper.MoonscraperConverter
 import kiwi.ashley.nicole.beatstudio.player.TestCharts
+import kiwi.ashley.nicole.beatstudio.core.audio.PcmWem
+import kiwi.ashley.nicole.beatstudio.core.audio.WwiseBank
 import kiwi.ashley.nicole.beatstudio.core.export.SongExport
 import kiwi.ashley.nicole.beatstudio.core.export.SongSettings
 import kiwi.ashley.nicole.beatstudio.platform.InstalledApp
@@ -106,5 +108,60 @@ class ExportViewModelTest {
         assertFalse(vm.canPlayGame)
         assertNull(vm.game)
         assertFalse(vm.canExportAndPlay)
+    }
+
+    @Test
+    fun remembersThePickedGame() = viewModelTest {
+        val notes = apps.apps[1]
+        val vm = make { ExportViewModel(fake.services) }
+        vm.pickGame(notes)
+        assertEquals(notes, vm.game)
+        assertEquals(listOf(notes, beatstar), vm.gameCandidates())
+        val again = make { ExportViewModel(fake.services) }
+        assertEquals(notes, again.game)
+    }
+
+    @Test
+    fun saysWhenTheGameCannotBeOpened() = viewModelTest {
+        fake.decoder.songs[music] = pcm16Chunks(listOf(480), channels = 1, rate = 48000) { _, _ -> 0 }
+        val vm = make { ExportViewModel(fake.services) }
+        vm.pickSongsFolder(songs)
+        vm.start(input())
+        apps.launchError = IllegalStateException("blocked")
+        vm.exportAndPlay()
+        waitUntil { !vm.busy }
+        assertEquals("Could not open Beatstar: blocked", vm.error)
+        assertTrue(apps.launched.isEmpty())
+    }
+
+    @Test
+    fun reportsAFailedExport() = viewModelTest {
+        val vm = make { ExportViewModel(fake.services) }
+        vm.pickSongsFolder(songs)
+        vm.start(input().copy(musicUri = null))
+        vm.export()
+        waitUntil { !vm.busy }
+        assertEquals("Export failed: Load the music in the player first", vm.error)
+        assertNull(vm.status)
+        assertTrue(fake.files.list(songs).isEmpty())
+    }
+
+    @Test
+    fun usesGameAudioAsItIs() = viewModelTest {
+        val wem = PcmWem.build(ByteArray(480 * 4), channels = 2, sampleRate = 48000)
+        val sources = listOf(
+            fake.files.put("Music/song.wem", wem),
+            fake.files.put("Music/audio.bundle", WwiseBank.writeBundle(wem)),
+        )
+        for (source in sources) {
+            val vm = make { ExportViewModel(fake.services) }
+            vm.pickSongsFolder(songs)
+            vm.start(input().copy(musicUri = source))
+            vm.export()
+            waitUntil { !vm.busy }
+            // The fake decoder has no audio for these files, so any decoding would fail the export.
+            assertNull(vm.error)
+        }
+        assertEquals(1, fake.files.list(songs).size)
     }
 }

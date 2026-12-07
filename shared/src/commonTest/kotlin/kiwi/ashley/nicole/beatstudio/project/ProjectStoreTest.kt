@@ -108,4 +108,34 @@ class ProjectStoreTest {
         assertFailsWith<IllegalStateException> { store.open(other) }
         assertFailsWith<IllegalStateException> { store.create("No folder") }
     }
+
+    @Test
+    fun copiesTheCoverAndFindsProjectFiles() {
+        store.chooseProjectsFolder(root)
+        val dir = store.create("Song")
+        assertNull(store.copyArtwork(dir, null))
+        val png = files.put("Pictures/cover.png", byteArrayOf(7))
+        val cover = assertNotNull(store.copyArtwork(dir, png))
+        assertEquals("cover.png", cover.originalName)
+        assertEquals(listOf<Byte>(7), files.bytes(assertNotNull(store.fileUri(dir, cover))).toList())
+        assertNull(store.fileUri(dir, null))
+        assertNull(store.fileUri(dir, cover.copy(file = "missing.png")))
+    }
+
+    @Test
+    fun keepsAccessToAFolderPickedDirectly() {
+        val elsewhere = files.makeFolder(files.root, "Elsewhere")
+        store.keepAccess(elsewhere)
+        assertTrue(elsewhere in files.kept)
+    }
+
+    @Test
+    fun keepsAnAutomaticVersionWhenTheNewestCannotBeRead() {
+        store.chooseProjectsFolder(root)
+        val dir = store.create("Song")
+        store.save(dir, settings("Song"), chart)
+        val history = files.makeFolder(dir, ProjectHistory.FOLDER)
+        files.write(history, ProjectHistory.fileName(500, VersionKind.Auto), "not json".encodeToByteArray(), files.list(history))
+        assertNotNull(store.keepVersion(dir, VersionKind.Auto, now = 1_000))
+    }
 }

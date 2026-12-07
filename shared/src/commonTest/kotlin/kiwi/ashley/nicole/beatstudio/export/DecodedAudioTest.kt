@@ -1,6 +1,7 @@
 package kiwi.ashley.nicole.beatstudio.export
 
 import kiwi.ashley.nicole.beatstudio.platform.DocRef
+import kiwi.ashley.nicole.beatstudio.platform.PcmChunk
 import kiwi.ashley.nicole.beatstudio.platform.PcmEncoding
 import kiwi.ashley.nicole.beatstudio.testing.FakeAudioDecoder
 import kotlinx.coroutines.test.runTest
@@ -72,5 +73,16 @@ class DecodedAudioTest {
     fun failsWithoutAudio() = runTest {
         decoder.songs[song] = emptyList()
         assertFailsWith<IllegalArgumentException> { decoder.decodeAll(song) }
+    }
+
+    @Test
+    fun growsWhenTheLengthIsUnknown() = runTest {
+        // No duration: the buffer starts empty and grows as chunks come.
+        decoder.songs[song] = pcm16Chunks(listOf(20000, 20000, 20000), channels = 2) { f, c -> f % 1000 + c }
+            .map { PcmChunk(it.bytes, it.size, it.encoding, it.channels, it.sampleRate, it.positionSeconds, 0.0) }
+        val audio = decoder.decodeAll(song)
+        val samples = shortsOf(audio.pcm)
+        assertEquals(120000, samples.size)
+        assertEquals((0 until 60000).flatMap { listOf(it % 1000, it % 1000 + 1) }, samples)
     }
 }
