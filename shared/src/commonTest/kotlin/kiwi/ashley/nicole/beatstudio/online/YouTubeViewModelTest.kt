@@ -61,4 +61,91 @@ class YouTubeViewModelTest {
         waitUntil { vm.downloading == null }
         assertEquals("Title", assertNotNull(got).song.title)
     }
+
+    private val source get() = fake.video!!
+
+    @Test
+    fun tappingASongPlaysItsPreviewAndTappingAgainStopsIt() = viewModelTest {
+        val vm = make { YouTubeViewModel(fake.services) }
+        vm.tap(videos[0])
+        waitUntil { !vm.previewLoading }
+        assertEquals(videos[0], vm.selected)
+        assertTrue(vm.previewing)
+        assertEquals(listOf("https://v/1#audio"), source.previews)
+        vm.tap(videos[0])
+        assertFalse(vm.previewing)
+        assertEquals(videos[0], vm.selected)
+        // Tapped again, it plays from the stream found before.
+        vm.tap(videos[0])
+        waitUntil { !vm.previewLoading }
+        assertEquals(2, source.previews.size)
+    }
+
+    @Test
+    fun theEndOrAnErrorOfThePreviewStopsIt() = viewModelTest {
+        val vm = make { YouTubeViewModel(fake.services) }
+        vm.tap(videos[0])
+        waitUntil { !vm.previewLoading }
+        source.endPreview()
+        assertFalse(vm.previewing)
+        vm.tap(videos[1])
+        waitUntil { !vm.previewLoading }
+        source.failPreview("Cannot play")
+        assertFalse(vm.previewing)
+        assertEquals("Cannot play", vm.error)
+    }
+
+    @Test
+    fun aSongWhoseAudioCannotBeFoundSaysSo() = viewModelTest {
+        source.failing = true
+        val vm = make { YouTubeViewModel(fake.services) }
+        vm.tap(videos[0])
+        waitUntil { !vm.previewLoading }
+        assertFalse(vm.previewing)
+        assertEquals("Could not play this song: No connection", vm.error)
+    }
+
+    @Test
+    fun songsCannotBeTappedDuringADownload() = viewModelTest {
+        val vm = make { YouTubeViewModel(fake.services) }
+        vm.download(videos[0]) {}
+        vm.tap(videos[1])
+        assertNull(vm.selected)
+        vm.cancelDownload()
+        assertNull(vm.downloading)
+    }
+
+    @Test
+    fun aFailedSearchSaysSo() = viewModelTest {
+        source.failing = true
+        val vm = make { YouTubeViewModel(fake.services) }
+        vm.query = "song"
+        vm.search()
+        waitUntil { !vm.searching }
+        assertEquals("Could not search YouTube: No connection", vm.error)
+    }
+
+    @Test
+    fun aFailedLoadMoreSaysSo() = viewModelTest {
+        val vm = make { YouTubeViewModel(fake.services) }
+        vm.query = "song"
+        vm.search()
+        waitUntil { !vm.searching }
+        source.failing = true
+        vm.loadMore()
+        waitUntil { !vm.loadingMore }
+        assertEquals("Could not load more results: No connection", vm.error)
+        assertEquals(10, vm.results.size)
+    }
+
+    @Test
+    fun aFailedDownloadSaysSo() = viewModelTest {
+        source.download = null
+        val vm = make { YouTubeViewModel(fake.services) }
+        var got: DownloadedVideo? = null
+        vm.download(videos[0]) { got = it }
+        waitUntil { vm.downloading == null }
+        assertNull(got)
+        assertEquals("Could not download this video: Download failed", vm.error)
+    }
 }

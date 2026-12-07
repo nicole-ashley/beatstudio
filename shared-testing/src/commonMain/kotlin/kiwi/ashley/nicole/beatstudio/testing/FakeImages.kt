@@ -70,11 +70,15 @@ class FakeInstalledApps(vararg apps: InstalledApp) : InstalledApps {
     val apps = apps.toMutableList()
     val launched = mutableListOf<String>()
 
+    /** Thrown by [launch] when set, like a platform that refuses to start the app. */
+    var launchError: Exception? = null
+
     override fun find(id: String) = apps.firstOrNull { it.id == id }
 
     override fun launchable() = apps.sortedBy { it.label.lowercase() }
 
     override fun launch(id: String): Boolean {
+        launchError?.let { throw it }
         if (find(id) == null) return false
         launched += id
         return true

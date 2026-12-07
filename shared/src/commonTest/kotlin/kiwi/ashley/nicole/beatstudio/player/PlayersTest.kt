@@ -40,6 +40,15 @@ class PlayersTest {
     }
 
     @Test
+    fun clickPlayerPlaysATouchAtOnce() {
+        val player = ClickPlayer(factory)
+        val out = factory.opened.single()
+        out.heardAtNanos = 1_000_000_000L
+        player.play(ClickSound.Tick)
+        assertTrue(out.pump(1).take(10).any { it.toInt() != 0 })
+    }
+
+    @Test
     fun scrubPlayerSleepsUntilTheTrackMoves() {
         val rate = 22050
         val audio = ScrubAudio(ShortArray(rate * 2) { (sin(2 * PI * 300 * it / rate) * 20000).toInt().toShort() }, rate)
@@ -54,8 +63,22 @@ class PlayersTest {
         assertEquals(1, out.wakes)
         assertTrue(out.pump(20).any { it.toInt() != 0 })
 
+        // A drag sounds once the finger moves the track on from where the drag started.
+        player.drag(1.0)
+        assertEquals(2, out.wakes)
+        out.pump(2)
+        player.drag(1.1)
+        assertTrue(out.pump(20).any { it.toInt() != 0 })
+
         player.stop()
         player.release()
         assertTrue(out.released)
+    }
+
+    @Test
+    fun timingOffsetSaysWhichWayTheNotesAreOff() {
+        assertEquals("12 ms early", timingOffsetText(0.012))
+        assertEquals("5 ms late", timingOffsetText(-0.005))
+        assertEquals("0 ms late", timingOffsetText(0.0))
     }
 }
