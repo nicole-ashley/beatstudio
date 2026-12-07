@@ -107,6 +107,7 @@ class YouTubeViewModelTest {
 
     @Test
     fun songsCannotBeTappedDuringADownload() = viewModelTest {
+        source.held = true
         val vm = make { YouTubeViewModel(fake.services) }
         vm.download(videos[0]) {}
         vm.tap(videos[1])

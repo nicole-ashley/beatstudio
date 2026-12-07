@@ -14,6 +14,7 @@ import kiwi.ashley.nicole.beatstudio.platform.VideoSearch
 import kiwi.ashley.nicole.beatstudio.platform.VideoSource
 import kiwi.ashley.nicole.beatstudio.platform.VideoStream
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.awaitCancellation
 
 /** [Http] that answers from [pages]: unknown addresses get a 404. */
 class FakeHttp : Http {
@@ -62,7 +63,7 @@ class FakeAppInstaller : AppInstaller {
 
 /**
  * [VideoSource] with fixed [results]; downloads give [download] or fail. [failing] makes searches
- * and stream lookups throw; [endPreview] and [failPreview] act as the preview player would.
+ * and stream lookups throw; [held] keeps downloads going; [endPreview] and [failPreview] act as the preview player would.
  */
 class FakeVideoSource(
     private val results: List<VideoResult> = emptyList(),
@@ -71,6 +72,8 @@ class FakeVideoSource(
 ) : VideoSource {
     val previews = mutableListOf<String>()
     var failing = false
+    /** Downloads wait until they are cancelled, as a long one would. */
+    var held = false
     private var onPreviewEnded: (() -> Unit)? = null
     private var onPreviewError: ((String) -> Unit)? = null
 
@@ -98,6 +101,7 @@ class FakeVideoSource(
     }
 
     override suspend fun download(video: VideoResult, stream: VideoStream?, progress: (Float) -> Unit): DownloadedVideo {
+        if (held) awaitCancellation()
         progress(1f)
         return download ?: error("Download failed")
     }
