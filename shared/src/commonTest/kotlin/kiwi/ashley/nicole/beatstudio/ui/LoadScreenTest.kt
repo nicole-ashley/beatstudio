@@ -17,6 +17,7 @@ import kiwi.ashley.nicole.beatstudio.player.TestCharts
 import kiwi.ashley.nicole.beatstudio.project.ProjectStore
 import kiwi.ashley.nicole.beatstudio.testing.ScreenTest
 import kiwi.ashley.nicole.beatstudio.testing.screenTest
+import kotlinx.coroutines.CompletableDeferred
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -261,5 +262,18 @@ class LoadScreenTest {
         click("Back")
         assertEquals(1, calls.continued)
         assertEquals(1, calls.back)
+    }
+
+    @Test
+    fun thePreparingStepWaitsWhileTheMusicIsConverted() = screenTest(fake) {
+        val gate = CompletableDeferred<Unit>()
+        fake.tags.gate = gate
+        val vm = viewModel { PlayerViewModel(fake.services) }
+        vm.newChartFromAudio(songs.music)
+        load(LoadStep.Preparing, vm = vm)
+        assertTrue(shows("Preparing the music..."))
+        assertFalse(shows("Continue"))
+        gate.complete(Unit)
+        waitFor { !vm.audioConverting }
     }
 }

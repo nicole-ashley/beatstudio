@@ -195,4 +195,31 @@ class TempoScreenTest {
         click("Calibrate")
         assertEquals(1, calls.calibrate)
     }
+
+    @Test
+    fun tappedTempoShowsItsPrecision() = screenTest(fake) {
+        val vm = tempoPage(newChart = true, withMusic = true)
+        waitFor { vm.detectedTempo != null && !vm.detectingTempo }
+        // Taps are timed by the music's position: one each half second is 120 BPM.
+        repeat(6) {
+            vm.tempoTap()
+            fake.songPlayer.opened.last().positionMs += 500
+        }
+        frame()
+        assertEquals(TempoSource.Tapped, vm.tempoSource)
+        val estimate = vm.tempoEstimate!!
+        assertEquals(6, estimate.tapCount)
+        assertTrue(shows("${vm.bpmText} BPM from taps: may not be correct."))
+        assertTrue(shows("(6 taps)", substring = true))
+    }
+
+    @Test
+    fun tempoChangesAreMarkedOnTheWaveformBar() = screenTest(fake) {
+        val vm = tempoPage(withMusic = true)
+        assertNotNull(vm.waveform)
+        vm.seekTo(4.0)
+        frame()
+        click("Add a tempo change at 0:04.0")
+        assertEquals(1, vm.tempoChanges.size)
+    }
 }

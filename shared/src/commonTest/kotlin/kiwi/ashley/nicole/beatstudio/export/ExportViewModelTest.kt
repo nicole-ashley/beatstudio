@@ -4,11 +4,20 @@ import kiwi.ashley.nicole.beatstudio.core.moonscraper.ConversionOptions
 import kiwi.ashley.nicole.beatstudio.core.moonscraper.MoonscraperChart
 import kiwi.ashley.nicole.beatstudio.core.moonscraper.MoonscraperConverter
 import kiwi.ashley.nicole.beatstudio.player.TestCharts
+import kiwi.ashley.nicole.beatstudio.core.TestPaths
 import kiwi.ashley.nicole.beatstudio.core.audio.PcmWem
+import kiwi.ashley.nicole.beatstudio.core.audio.SoundBank
+import kiwi.ashley.nicole.beatstudio.core.audio.WwiseVorbis
 import kiwi.ashley.nicole.beatstudio.core.audio.WwiseBank
 import kiwi.ashley.nicole.beatstudio.core.export.SongExport
 import kiwi.ashley.nicole.beatstudio.core.export.SongSettings
 import kiwi.ashley.nicole.beatstudio.platform.InstalledApp
+import kiwi.ashley.nicole.beatstudio.platform.VorbisEncoder
+import kiwi.ashley.nicole.beatstudio.platform.VorbisStream
+import kotlinx.io.buffered
+import kotlinx.io.files.Path
+import kotlinx.io.files.SystemFileSystem
+import kotlinx.io.readByteArray
 import kiwi.ashley.nicole.beatstudio.testing.FakeInstalledApps
 import kiwi.ashley.nicole.beatstudio.testing.FakePlatform
 import kiwi.ashley.nicole.beatstudio.testing.FakeVorbisEncoder
@@ -163,5 +172,40 @@ class ExportViewModelTest {
             assertNull(vm.error)
         }
         assertEquals(1, fake.files.list(songs).size)
+    }
+
+    /** A [VorbisEncoder] that gives a fixed Ogg Vorbis stream (3 s at 44.1 kHz stereo) whatever it is given. */
+    private class FixedOggEncoder : VorbisEncoder {
+        override val available = true
+        val started = mutableListOf<Triple<Int, Int, Float>>()
+        private val ogg = SystemFileSystem.source(Path(TestPaths.RESOURCES, "fixtures/tones-q4.ogg")).buffered().use { it.readByteArray() }
+
+        override fun start(channels: Int, rate: Int, quality: Float): VorbisStream {
+            started += Triple(channels, rate, quality)
+            return object : VorbisStream {
+                override fun headers() = ogg
+                override fun write(pcm: ShortArray, frames: Int) = ByteArray(0)
+                override fun finish() = ByteArray(0)
+                override fun release() {}
+            }
+        }
+    }
+
+    @Test
+    fun withTheVorbisEncoderTheMusicBecomesWwiseVorbisAt44kHzStereo() = viewModelTest {
+        val encoder = FixedOggEncoder()
+        fake.decoder.songs[music] = pcm16Chunks(listOf(4800), channels = 1, rate = 48000) { f, _ -> f % 100 }
+        val vm = make { ExportViewModel(fake.services.copy(vorbis = encoder)) }
+        vm.pickSongsFolder(songs)
+        vm.start(input())
+        vm.export()
+        waitUntil { !vm.busy }
+        assertNull(vm.error)
+        // Mono music is encoded as stereo.
+        assertEquals(listOf(Triple(2, 44100, 0.4f)), encoder.started)
+        val folder = fake.files.list(songs).values.single()
+        val bundle = fake.files.readBytes(fake.files.list(folder.ref).getValue("audio.bundle").ref)
+        val wem = SoundBank.extractWem(bundle)
+        assertEquals(44100, WwiseVorbis(wem).sampleRate)
     }
 }

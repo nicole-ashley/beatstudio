@@ -5,7 +5,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.test.hasProgressBarRangeInfo
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextReplacement
+import kotlinx.coroutines.CompletableDeferred
 import kiwi.ashley.nicole.beatstudio.online.YouTubeViewModel
 import kiwi.ashley.nicole.beatstudio.platform.DownloadedVideo
 import kiwi.ashley.nicole.beatstudio.platform.VideoResult
@@ -119,5 +123,41 @@ class YouTubeScreenTest {
         open = false
         frame()
         assertTrue(source.stops > stops)
+    }
+
+    @Test
+    fun theKeyboardsSearchKeySearches() = screenTest(fake) {
+        val vm = youTube()
+        ui.onNode(hasSetTextAction()).performTextReplacement("song")
+        ui.onNode(hasSetTextAction()).performImeAction()
+        waitFor { !vm.searching }
+        assertEquals(10, vm.results.size)
+    }
+
+    @Test
+    fun aSearchShowsWhileItRuns() = screenTest(fake) {
+        val gate = CompletableDeferred<Unit>()
+        source.searchGate = gate
+        val vm = viewModel { YouTubeViewModel(fake.services) }
+        vm.query = "song"
+        vm.search()
+        show { YouTubeScreen(vm, onDownloaded = {}, onBack = {}) }
+        assertTrue(shows("Searching..."))
+        gate.complete(Unit)
+        waitFor { !vm.searching }
+    }
+
+    @Test
+    fun aDownloadShowsItsProgress() = screenTest(fake) {
+        source.held = true
+        source.heldProgress = 0.4f
+        val vm = youTube()
+        search(vm, "song")
+        click("Song 1")
+        click("Use this song")
+        waitFor { vm.progress == 0.4f }
+        frame()
+        assertTrue(ui.onAllNodes(hasProgressBarRangeInfo(ProgressBarRangeInfo(0.4f, 0f..1f))).fetchSemanticsNodes().isNotEmpty())
+        click("Cancel")
     }
 }

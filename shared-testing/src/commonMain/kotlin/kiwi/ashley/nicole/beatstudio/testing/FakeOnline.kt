@@ -13,8 +13,10 @@ import kiwi.ashley.nicole.beatstudio.platform.VideoResult
 import kiwi.ashley.nicole.beatstudio.platform.VideoSearch
 import kiwi.ashley.nicole.beatstudio.platform.VideoSource
 import kiwi.ashley.nicole.beatstudio.platform.VideoStream
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.runBlocking
 
 /** [Http] that answers from [pages]: unknown addresses get a 404. */
 class FakeHttp : Http {
@@ -74,6 +76,10 @@ class FakeVideoSource(
     var failing = false
     /** Downloads wait until they are cancelled, as a long one would. */
     var held = false
+    /** The progress a held download reports before it waits. */
+    var heldProgress = 0f
+    /** When set, a search waits for it, so a test can see the app while it searches. */
+    var searchGate: CompletableDeferred<Unit>? = null
     private var onPreviewEnded: (() -> Unit)? = null
     private var onPreviewError: ((String) -> Unit)? = null
 
@@ -87,7 +93,10 @@ class FakeVideoSource(
 
         override val hasMore get() = shown < matching.size
 
-        override fun first() = more()
+        override fun first(): List<VideoResult> {
+            searchGate?.let { runBlocking { it.await() } }
+            return more()
+        }
 
         override fun more(): List<VideoResult> {
             if (failing) error("No connection")
@@ -101,7 +110,10 @@ class FakeVideoSource(
     }
 
     override suspend fun download(video: VideoResult, stream: VideoStream?, progress: (Float) -> Unit): DownloadedVideo {
-        if (held) awaitCancellation()
+        if (held) {
+            if (heldProgress > 0f) progress(heldProgress)
+            awaitCancellation()
+        }
         progress(1f)
         return download ?: error("Download failed")
     }
