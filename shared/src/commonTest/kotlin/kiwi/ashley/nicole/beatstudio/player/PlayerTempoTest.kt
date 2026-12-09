@@ -118,6 +118,23 @@ class PlayerTempoTest {
     }
 
     @Test
+    fun withNoHitsBeforeTheFirstTempoChangeTheFoundOffsetIsKept() = viewModelTest {
+        // The clicks start after the change at beat 1 (0.5 s), so there is nothing to align to before it.
+        songs.clickTrack(bpm = 128.0, offsetSeconds = 0.6)
+        val vm = make { PlayerViewModel(fake.services) }
+        with(songs) { vm.openAndStart() }
+        vm.seekTo(0.5)
+        vm.addTempoChange()
+        assertEquals(1.0, vm.tempoChanges.single().beat)
+        vm.detectTempo()
+        waitUntil { !vm.detectingTempo }
+        assertEquals(128.0, vm.bpm)
+        // 0.6 s is 131 ms after a beat of the 128 BPM grid.
+        assertEquals(131.0, vm.audioOffsetMs.toDouble(), 10.0)
+        assertEquals(1, vm.tempoChanges.size)
+    }
+
+    @Test
     fun silenceHasNoTempo() = viewModelTest {
         fake.decoder.songs[songs.music] = PlayerTestSongs.clicks(120.0, offsetSeconds = 1000.0, seconds = 20.0)
         val vm = make { PlayerViewModel(fake.services) }

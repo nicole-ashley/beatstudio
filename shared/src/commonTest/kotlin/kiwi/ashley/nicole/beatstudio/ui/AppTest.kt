@@ -1,7 +1,12 @@
 package kiwi.ashley.nicole.beatstudio.ui
 
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasSetTextAction
+import kiwi.ashley.nicole.beatstudio.core.update.AppRelease
+import kiwi.ashley.nicole.beatstudio.core.update.AppVersion
+import kiwi.ashley.nicole.beatstudio.core.update.ReleaseChannel
 import androidx.compose.ui.test.performTextReplacement
 import kiwi.ashley.nicole.beatstudio.platform.VideoResult
 import kiwi.ashley.nicole.beatstudio.testing.FakePlatform
@@ -18,6 +23,8 @@ import kiwi.ashley.nicole.beatstudio.player.TestCharts
 import kiwi.ashley.nicole.beatstudio.testing.ScreenTest
 import kiwi.ashley.nicole.beatstudio.testing.screenTest
 import kiwi.ashley.nicole.beatstudio.update.AppUpdater
+import kiwi.ashley.nicole.beatstudio.core.update.UpdateState
+import kiwi.ashley.nicole.beatstudio.platform.HttpResponse
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -136,6 +143,23 @@ class AppTest {
     }
 
     @Test
+    fun aSongFolderWhoseMusicCannotBeReadStopsAtThePreparingStep() = screenTest(fake) {
+        val chart = MoonscraperConverter.convert(TestCharts.BASIC).chart
+        fake.files.put("Songs/My song/chart.bundle", ChartBundle.write(chart))
+        fake.files.put("Songs/My song/info.json", """{"title": "Song", "bpm": 120}""".encodeToByteArray())
+        // A .wem in a codec this app does not convert (MP3 in a RIFF wrapper).
+        val wem = PcmWem.build(ByteArray(400), channels = 2, sampleRate = 48000).also { it[20] = 0x55; it[21] = 0 }
+        fake.files.put("Songs/My song/audio.bundle", WwiseBank.writeBundle(wem))
+        app()
+        fake.pickers.answers += listOf(projects, DocRef("mem:/Songs/My song"))
+        click("Start a new project")
+        click("From a mod song folder")
+        waitForText("Unsupported .wem codec")
+        click("Continue")
+        waitFor { shows("Export") }
+    }
+
+    @Test
     fun theExportPageOpensFromTheEditorAndGoesBack() = screenTest(fake) {
         app()
         openTheTestChart()
@@ -175,6 +199,33 @@ class AppTest {
         waitForText("Update available")
         click("Later")
         assertFalse(shows("Update available"))
+    }
+
+    @Test
+    fun installingTheNewerVersionShowsItsProgressOnTheAboutPage() = screenTest(fake) {
+        fake.http.page(
+            Updates.RELEASES_URL,
+            """[{"tag_name": "v9.0.0", "draft": false, "prerelease": false, "body": "", "assets": [
+                {"name": "beatstudio-9.0.0-arm64-v8a.apk", "size": 10, "browser_download_url": "https://x/new.apk"}]}]""",
+        )
+        fake.http.pages["https://x/new.apk"] = HttpResponse(200, ByteArray(10))
+        val updater = AppUpdater(fake.services)
+        app(updater)
+        waitForText("Update available")
+        click("Install")
+        assertFalse(shows("Update available"))
+        waitFor { updater.state is UpdateState.Installing }
+        frame()
+        assertTrue(shows("Installing 9.0.0"))
+        assertTrue(shows("Third-party licences"))
+    }
+
+    @Test
+    fun aDownloadingUpdateShowsHowFarItIs() = screenTest(fake) {
+        val release = AppRelease(AppVersion.parse("9.0.0")!!, prerelease = false, apks = emptyList())
+        show { UpdateSection(ReleaseChannel.Stable, UpdateState.Downloading(release, 0.25f), {}, {}, {}) }
+        assertTrue(shows("Downloading 9.0.0"))
+        assertTrue(ui.onAllNodes(hasProgressBarRangeInfo(ProgressBarRangeInfo(0.25f, 0f..1f))).fetchSemanticsNodes().isNotEmpty())
     }
 
     @Test

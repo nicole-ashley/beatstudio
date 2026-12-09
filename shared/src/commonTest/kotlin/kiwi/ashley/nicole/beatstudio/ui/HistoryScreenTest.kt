@@ -11,6 +11,7 @@ import kiwi.ashley.nicole.beatstudio.testing.screenTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
@@ -119,5 +120,36 @@ class HistoryScreenTest {
         waitFor { vm.versions.none { it.label == "Unwanted" } }
         frame()
         assertFalse(shows("Unwanted"))
+    }
+
+    @Test
+    fun theMessageGoesAfterAWhile() = screenTest(fake) {
+        val vm = history()
+        keep(vm, "Kept")
+        assertTrue(vm.message != null)
+        ui.mainClock.advanceTimeBy(2600)
+        assertNull(vm.message)
+    }
+
+    @Test
+    fun anOpenedProjectStartsWithTheVersionItWasOpenedAt() = screenTest(fake) {
+        val first = viewModel { PlayerViewModel(fake.services) }
+        first.openChart(songs.chart)
+        waitFor { first.loaded != null && !first.opening }
+        first.startPlayer()
+        first.seekTo(1.0)
+        first.addTempoChange()
+        first.seekTo(3.0)
+        first.addTempoChange()
+        first.chooseProjectsFolder(fake.files.makeFolder(fake.files.root, "Projects"))
+        first.ensureProject()
+        waitFor { first.projectUri != null && !first.projectSaving }
+        val vm = viewModel { PlayerViewModel(fake.services) }
+        vm.openProject(first.projectUri!!)
+        waitFor { vm.projectUri != null && vm.versions.isNotEmpty() && !vm.versionsLoading }
+        show { HistoryScreen(vm, onBack = {}, onRestored = {}) }
+        assertEquals(VersionKind.Opened, vm.versions.single().info.kind)
+        assertTrue(shows("When the project was opened", substring = true))
+        assertTrue(shows("120 BPM, 2 tempo changes", substring = true))
     }
 }
