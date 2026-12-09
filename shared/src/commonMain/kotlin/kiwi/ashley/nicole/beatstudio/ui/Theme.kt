@@ -44,9 +44,6 @@ object Palette {
     val surfaceHigh get() = themed.surfaceHigh
     val onSurface = Color(0xFFF4EFFF)
     val onSurfaceMuted get() = themed.onSurfaceMuted
-    val outline get() = themed.outline
-    /** Selected chips and segmented buttons. */
-    val selected get() = themed.selected
 
     // Track
     val laneA = Color(0x1AFFFFFF)
@@ -57,11 +54,7 @@ object Palette {
 
     // Notes
     val tile = Color(0xFFFFFFFF)
-    val tileShade get() = themed.tileShade
     val tileGlow get() = themed.tileGlow
-    /** The mark in the middle of a tap tile, and swipe arrows drawn on a tile. */
-    val tileMark get() = themed.tileMark
-    val hold get() = themed.hold
     val rail = Color(0xFFFFFFFF)
     val swipe = Color(0xFFFFC94D)
 
@@ -102,10 +95,7 @@ data class ThemeColours(
     val outline: Color,
     val selected: Color,
     val trackEdge: Color,
-    val tileShade: Color,
     val tileGlow: Color,
-    val tileMark: Color,
-    val hold: Color,
     val accent: Color,
     val accentAlt: Color,
 ) {
@@ -121,11 +111,8 @@ data class ThemeColours(
             outline = Color(0xFF5B4A8C),
             selected = Color(0xFF6A35C9),
             trackEdge = Color(0xFFB77BFF),
-            tileShade = Color(0xFFD8CCFF),
             // The warm glow of the game's notes.
             tileGlow = Color(0xFFFFB878),
-            tileMark = Color(0xFF5A2BB8),
-            hold = Color(0xFF8C6BFF),
             accent = Color(0xFFFF5FC8),
             accentAlt = Color(0xFF5CE1FF),
         )
@@ -156,11 +143,8 @@ data class ThemeColours(
                 outline = lerp(dim(main, 0.3f), Color.Gray, 0.3f),
                 selected = dim(main, 0.25f),
                 trackEdge = accent,
-                tileShade = lerp(Color.White, main, 0.18f),
                 // The game's note glow: the first streak level's note colour, brightened.
                 tileGlow = c.streaks.firstOrNull()?.let { bright(rgb(it.glow), 0.5f) } ?: accent,
-                tileMark = dim(main, 0.3f),
-                hold = bright(rgb(c.dark), 0.4f),
                 accent = accent,
                 accentAlt = accentAlt,
             )

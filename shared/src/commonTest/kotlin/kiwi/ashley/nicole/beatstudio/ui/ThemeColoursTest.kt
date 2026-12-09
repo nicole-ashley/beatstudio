@@ -22,7 +22,6 @@ class ThemeColoursTest {
         val theme = ThemeColours.fromSong(dark)
         assertTrue(theme.accent.luminance() >= 0.45f, "accent ${theme.accent}")
         assertTrue(theme.accentAlt.luminance() >= 0.55f, "accentAlt ${theme.accentAlt}")
-        assertTrue(theme.hold.luminance() >= 0.4f, "hold ${theme.hold}")
         assertTrue(theme.tileGlow.luminance() >= 0.5f, "tileGlow ${theme.tileGlow}")
         // The backdrop is darkened, so white text stays readable.
         assertTrue(theme.background.luminance() < 0.05f)
