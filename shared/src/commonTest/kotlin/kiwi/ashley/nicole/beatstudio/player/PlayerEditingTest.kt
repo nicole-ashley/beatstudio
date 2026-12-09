@@ -182,7 +182,10 @@ class PlayerEditingTest {
     @Test
     fun issuesAreVisitedInTurn() = viewModelTest {
         val vm = make { PlayerViewModel(fake.services) }
-        with(songs) { vm.openAndStart() }
+        vm.openChart(fake.files.put("Charts/five.chart", TestCharts.FIVE_STAGES.encodeToByteArray()))
+        waitUntil { vm.loaded != null && !vm.opening }
+        with(songs) { vm.openTestMusic() }
+        vm.startPlayer()
         vm.nextIssue()
         assertNull(vm.message)
         vm.addTap(10.0, 1)
