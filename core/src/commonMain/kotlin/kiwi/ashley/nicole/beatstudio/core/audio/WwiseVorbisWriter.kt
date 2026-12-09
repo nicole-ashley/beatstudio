@@ -307,13 +307,10 @@ object WwiseVorbisWriter {
         private val out = ByteArrayOutput()
         private var buffer = 0
         private var count = 0
-        var bits = 0L
-            private set
 
         fun bit(b: Int) {
             if (b != 0) buffer = buffer or (1 shl count)
             count++
-            bits++
             if (count == 8) { out.write(buffer); buffer = 0; count = 0 }
         }
 

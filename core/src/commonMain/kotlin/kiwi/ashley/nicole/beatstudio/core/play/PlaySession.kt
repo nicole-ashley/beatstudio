@@ -264,14 +264,11 @@ class PlaySession(
             note is Note.Tap && note.swipe != null -> states[best] = State.AwaitingSwipe(pointer, bestError)
             note is Note.Tap -> finish(best, windows.judge(bestError, perfectSizeAt(t)), t, bestError)
             else -> {
+                // Never a Miss: the note was only found within the Great window.
                 val j = windows.judge(bestError, perfectSizeAt(t))
-                if (j == Judgement.Miss) {
-                    finish(best, j, t)
-                } else {
-                    report(best, j, t, bestError)
-                    score?.judgedPart(pressScoring(j))
-                    states[best] = State.Holding(pointer, j)
-                }
+                report(best, j, t, bestError)
+                score?.judgedPart(pressScoring(j))
+                states[best] = State.Holding(pointer, j)
             }
         }
     }

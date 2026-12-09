@@ -111,9 +111,10 @@ internal class OggWriter {
         bitBuffer = 0
     }
 
-    fun flushPage(nextContinued: Boolean = false, last: Boolean = false) {
+    /** Writes the page so far; an empty page is skipped unless [empty] asks for an empty packet. */
+    fun flushPage(nextContinued: Boolean = false, last: Boolean = false, empty: Boolean = false) {
         if (payloadBytes != payload.size) flushBits()
-        if (payloadBytes == 0) return
+        if (payloadBytes == 0 && !empty) return
         var segments = (payloadBytes + SEGMENT_SIZE) / SEGMENT_SIZE
         if (segments == MAX_SEGMENTS + 1) segments = MAX_SEGMENTS
         val lacing = ByteArray(segments)
@@ -325,7 +326,9 @@ class WwiseVorbis(private val wem: ByteArray) {
                 packet.next >= dataEnd && sampleCount > 0 -> sampleCount
                 else -> minOf(samples, if (sampleCount > 0) sampleCount else Long.MAX_VALUE)
             }
-            if (modPackets) {
+            if (packet.size == 0) {
+                // An empty packet stays empty (there is no mode to read or byte to copy).
+            } else if (modPackets) {
                 os.bit(0) // packet type: audio
                 val ss = BitReader(wem, p, packet.next)
                 val mode = ss.read(modeBits)
@@ -350,7 +353,7 @@ class WwiseVorbis(private val wem: ByteArray) {
             }
             for (i in 1 until packet.size) os.write(wem[p + i].toInt() and 0xff, 8)
             offset = packet.next
-            os.flushPage(false, offset == dataEnd)
+            os.flushPage(false, offset == dataEnd, empty = packet.size == 0)
         }
         if (offset > dataEnd) throw WwiseFormatException("Page truncated")
         return os.toByteArray()

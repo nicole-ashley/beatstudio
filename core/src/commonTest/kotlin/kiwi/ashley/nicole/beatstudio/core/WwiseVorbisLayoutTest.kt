@@ -113,5 +113,21 @@ class WwiseVorbisLayoutTest {
         // One more 2-byte packet header, and the same length.
         assertEquals(plain.size + 2, withEmpty.size)
         assertEquals(WwiseVorbis(plain).info, WwiseVorbis(withEmpty).info)
+        // And back to Ogg, the empty packet is still there.
+        val back = OggPacketsAccess.packets(WwiseVorbis(withEmpty).toOgg())
+        assertEquals(packets.size + 1, back.size)
+        assertEquals(0, back[4].size)
+    }
+
+    @Test
+    fun `empty Wwise packets become empty Ogg packets in both packet layouts`() {
+        val audio = listOf(byteArrayOf(0, 1), ByteArray(0), byteArrayOf(0, 2), ByteArray(0))
+        for (granules in listOf(true, false)) {
+            val ogg = WwiseVorbis(wem(setup(), audio, granules)).toOgg()
+            val sizes = OggPacketsAccess.packets(ogg).drop(3).map { it.size }
+            assertEquals(4, sizes.size, "granules $granules")
+            assertEquals(listOf(0, 0), listOf(sizes[1], sizes[3]), "granules $granules")
+            assertEquals(true, sizes[0] > 0 && sizes[2] > 0, "granules $granules")
+        }
     }
 }
