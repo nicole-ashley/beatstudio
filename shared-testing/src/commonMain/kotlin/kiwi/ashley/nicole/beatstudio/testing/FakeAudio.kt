@@ -19,14 +19,19 @@ import kiwi.ashley.nicole.beatstudio.platform.SongPlayer
 import kiwi.ashley.nicole.beatstudio.platform.SongPlayerFactory
 import kiwi.ashley.nicole.beatstudio.platform.VorbisEncoder
 import kiwi.ashley.nicole.beatstudio.platform.VorbisStream
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.ensureActive
 
 /** [AudioDecoder] that plays back the chunks given for each file. */
 class FakeAudioDecoder : AudioDecoder {
     val songs = mutableMapOf<DocRef, List<PcmChunk>>()
+    /** When set, decoding waits for it, so a test can see the app while it decodes. */
+    var gate: CompletableDeferred<Unit>? = null
 
     override suspend fun decode(ref: DocRef, onChunk: (PcmChunk) -> Unit) {
+        gate?.await()
         val chunks = songs[ref] ?: throw IllegalArgumentException("No audio track in this file")
         for (chunk in chunks) {
             currentCoroutineContext().ensureActive()
@@ -160,8 +165,13 @@ class FakeAudioRoute(private val onChange: (AudioDevice) -> Unit) : AudioRoute {
 /** [AudioTagReader] with the tags given for each file. */
 class FakeAudioTags : AudioTagReader {
     val tags = mutableMapOf<DocRef, AudioTags>()
+    /** When set, reading tags waits for it, so a test can see the app while it reads them. */
+    var gate: CompletableDeferred<Unit>? = null
 
-    override fun readTags(ref: DocRef) = tags[ref] ?: AudioTags.NONE
+    override fun readTags(ref: DocRef): AudioTags {
+        gate?.let { runBlocking { it.await() } }
+        return tags[ref] ?: AudioTags.NONE
+    }
 }
 
 /** [SongPlayerFactory] whose players move only when the test sets [FakeSongPlayer.positionMs]. */

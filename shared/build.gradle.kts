@@ -19,6 +19,8 @@ val desktopTarget: String = run {
     }
 }
 
+evaluationDependsOn(":core")
+
 kotlin {
     jvm {
         compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
@@ -44,8 +46,11 @@ kotlin {
             }
         }
         commonTest {
+            // Core's TestPaths, so tests here can read core's test fixtures.
+            kotlin.srcDir(project(":core").tasks.named("generateTestPaths"))
             dependencies {
                 implementation(project(":shared-testing"))
+                implementation(libs.kotlinx.io)
                 implementation(libs.kotlin.test)
                 implementation(libs.kotlinx.coroutines.test)
                 implementation(libs.compose.mp.ui.test)
