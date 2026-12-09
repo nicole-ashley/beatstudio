@@ -154,13 +154,16 @@ object SongExport {
     }
 
     /**
-     * The game needs at least one stage end. A chart without any gets one on the first whole bar
-     * (of 4 beats) after its last note, so the whole song is one stage.
+     * The chart with a stage end for the end of the song. The game ends the song at the last
+     * stage end; its own charts put it on the last note. A last stage end placed on or after the
+     * last note is kept, as is a chart that already has [MAX_STAGES]. Otherwise a stage end goes
+     * on the end of the last note, so the song ends there instead of the game waiting.
      */
-    fun withFinalStage(chart: BeatstarChart): BeatstarChart {
-        if (chart.sections.isNotEmpty() || chart.notes.isEmpty()) return chart
-        val bar = (floor(chart.notes.maxOf { it.endBeat } / 4.0) + 1) * 4.0
-        return chart.copy(sections = listOf(bar))
+    fun withSongEnd(chart: BeatstarChart): BeatstarChart {
+        if (chart.notes.isEmpty() || chart.sections.size >= MAX_STAGES) return chart
+        val end = chart.lastBeat
+        if (chart.sections.any { it >= end - EPS }) return chart
+        return chart.copy(sections = chart.sections.sorted() + end)
     }
 
     /**
@@ -174,7 +177,7 @@ object SongExport {
     fun errors(chart: BeatstarChart): List<String> = buildList {
         if (chart.notes.isEmpty()) add("The chart has no notes.")
         if (chart.sections.isEmpty()) add("The chart has no stages (sections).")
-        if (chart.sections.size > 5) add("The chart has ${chart.sections.size} stages; Beatstar allows at most 5.")
+        if (chart.sections.size > MAX_STAGES) add("The chart has ${chart.sections.size} stages; Beatstar allows at most $MAX_STAGES.")
         val first = chart.notes.minOfOrNull { it.startBeat }
         if (first != null && first < 0) add("Some notes start before the music (the audio offset is negative). Move them later or change the offset.")
     }
@@ -268,7 +271,7 @@ object SongExport {
     ): SongFolder {
         require(bpm > 0) { "BPM must be positive" }
         val shiftSeconds = if (audioAligned) wholeBeatAlignment(bpm, offsetSeconds).first * 60.0 / bpm else offsetSeconds
-        val aligned = alignToAudio(withFinalStage(chart), bpm, shiftSeconds).copy(
+        val aligned = alignToAudio(withSongEnd(chart), bpm, shiftSeconds).copy(
             id = BeatstarChart.CUSTOM_ID,
             interactionsId = BeatstarChart.CUSTOM_INTERACTIONS_ID,
         )
@@ -309,6 +312,9 @@ object SongExport {
     }
 
     private const val EPS = 1e-6
+
+    /** The most stages a chart can have. */
+    const val MAX_STAGES = 5
 
     /** The file the mod reads first; written last so a song is only seen once it is complete. */
     const val INFO_FILE = "info.json"

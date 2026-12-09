@@ -173,7 +173,7 @@ fun ChartDraft.setEffects(marker: Marker, ids: List<Int>): Boolean {
 
 /**
  * Deletes [marker] in one undo step. The start entries cannot be deleted. Deleting every stage
- * end leaves one stage; the export then ends it after the last note ([SongExport.withFinalStage]).
+ * end leaves one stage; the export then ends it on the last note ([SongExport.withSongEnd]).
  */
 fun ChartDraft.removeMarker(marker: Marker): Boolean {
     val b = base

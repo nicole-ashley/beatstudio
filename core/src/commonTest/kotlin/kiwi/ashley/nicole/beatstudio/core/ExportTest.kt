@@ -127,17 +127,32 @@ class ExportTest {
     }
 
     @Test
-    fun `a chart without stage ends gets one after its last note`() {
+    fun `a chart without stage ends gets one on its last note`() {
         val c = chart(listOf(Note.Tap(1.0, 1), Note.Hold(NotePoint(5.0, 2), NotePoint(8.0, 2))), sections = emptyList())
-        assertEquals(listOf(12.0), SongExport.withFinalStage(c).sections)
-        // A chart with stage ends keeps them.
-        assertEquals(listOf(16.0), SongExport.withFinalStage(chart(listOf(Note.Tap(1.0, 1)))).sections)
+        assertEquals(listOf(8.0), SongExport.withSongEnd(c).sections)
         val audio = WwiseBank.writeBundle(PcmWem.build(ByteArray(8), 2, 44100))
         val folder = SongExport.build(c, 120.0, 0.0, details, audio, null)
-        assertTrue("chart.bundle" in folder.files)
+        assertEquals(listOf(8.0), ChartBundle.readChart(folder.files.getValue("chart.bundle")).sections)
         // One stage from the start: one speed and one perfect size.
         val one = SongExport.withDefaultTimelines(c, Difficulty.Hard)
         assertEquals(listOf(null), one.speeds.map { it.beat })
+    }
+
+    @Test
+    fun `the song ends on the last note unless a stage end is placed there or later`() {
+        val notes = listOf(Note.Tap(1.0, 1), Note.Hold(NotePoint(5.0, 2), NotePoint(10.0, 2)))
+        // A placed last stage end on or after the last note is kept.
+        assertEquals(listOf(4.0, 16.0), SongExport.withSongEnd(chart(notes, sections = listOf(4.0, 16.0))).sections)
+        assertEquals(listOf(4.0, 10.0), SongExport.withSongEnd(chart(notes, sections = listOf(4.0, 10.0))).sections)
+        // Without one, a stage end goes on the end of the last note.
+        assertEquals(listOf(4.0, 10.0), SongExport.withSongEnd(chart(notes, sections = listOf(4.0))).sections)
+        // Five stages is the most: the fifth is the last stage end, wherever it is.
+        val five = listOf(1.0, 2.0, 3.0, 4.0, 8.0)
+        assertEquals(five, SongExport.withSongEnd(chart(notes, sections = five)).sections)
+        // The exported chart ends on its last note, after the offset moved it.
+        val audio = WwiseBank.writeBundle(PcmWem.build(ByteArray(8), 2, 44100))
+        val folder = SongExport.build(chart(notes, sections = listOf(4.0)), 120.0, 0.25, details, audio, null)
+        assertEquals(listOf(4.5, 10.5), ChartBundle.readChart(folder.files.getValue("chart.bundle")).sections.map { it })
     }
 
     @Test

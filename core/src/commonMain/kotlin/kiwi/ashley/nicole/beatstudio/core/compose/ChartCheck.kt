@@ -1,6 +1,7 @@
 package kiwi.ashley.nicole.beatstudio.core.compose
 
 import kotlin.math.roundToLong
+import kiwi.ashley.nicole.beatstudio.core.export.SongExport
 import kiwi.ashley.nicole.beatstudio.core.fixed
 import kiwi.ashley.nicole.beatstudio.core.model.BeatstarChart
 import kiwi.ashley.nicole.beatstudio.core.model.Difficulty
@@ -96,7 +97,8 @@ object ChartCheck {
         fun ms(seconds: Double) = (seconds * 1000).roundToLong()
 
         // Lanes, Deluxe features and the last stage.
-        val lastStage = chart.sections.maxOrNull()
+        // The stage end the export writes (it adds one on the last note when there is room).
+        val lastStage = SongExport.withSongEnd(chart).sections.maxOrNull()
         for (n in notes) {
             val lanes = if (n is Note.Rail) n.points.map { it.lane } else listOf(n.lane)
             if (lanes.any { it !in 1..laneCount }) {
