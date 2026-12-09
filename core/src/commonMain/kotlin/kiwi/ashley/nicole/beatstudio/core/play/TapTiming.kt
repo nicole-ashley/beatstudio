@@ -254,9 +254,9 @@ class TapTimings {
 
             val windows = taps.groupBy { floor(it.beat / WINDOW_BEATS).toInt() }.entries.sortedBy { it.key }
             val bars = windows.mapNotNull { (index, inWindow) ->
+                if (inWindow.size < MIN_WINDOW_TAPS) return@mapNotNull null
                 val start = index * WINDOW_BEATS
-                val (level, offset) = judge(inWindow.map { it.error - overall }, spread, MIN_WINDOW_TAPS, BAR_CONFIDENCE)
-                    ?: return@mapNotNull null
+                val (level, offset) = judge(inWindow.map { it.error - overall }, spread, BAR_CONFIDENCE)
                 index to TimingPassage(start, start + WINDOW_BEATS, level, offset, inWindow.size)
             }
             val passages = join(bars)
@@ -280,8 +280,8 @@ class TapTimings {
                     .filter { it.beat != beat || it.lane != lane }
                 val context = if (around.size >= MIN_CONTEXT_TAPS) median(around.map { it.error }) else overall
                 val (level, offset) = judge(
-                    onNote.map { it.error - context }, spread, 1, NOTE_CONFIDENCE, NOTE_ATTENTION_SECONDS, NOTE_WORST_SECONDS,
-                ) ?: return@mapNotNull null
+                    onNote.map { it.error - context }, spread, NOTE_CONFIDENCE, NOTE_ATTENTION_SECONDS, NOTE_WORST_SECONDS,
+                )
                 val capped = if (level == TimingLevel.Worst && onNote.size < MIN_WORST_NOTE_TAPS) TimingLevel.Attention else level
                 if (capped == TimingLevel.Ok) null else TimingNote(beat, lane, capped, offset, onNote.size)
             }.sortedBy { it.beat }
@@ -299,19 +299,17 @@ class TapTimings {
         }
 
         /**
-         * The level and median offset of a group of offsets, or null with fewer than [minTaps].
+         * The level and median offset of a group of offsets (at least one).
          * The offset must be [confidence] times what chance explains to need attention, one more
          * for the worst.
          */
         private fun judge(
             offsets: List<Double>,
             spread: Double,
-            minTaps: Int,
             confidence: Double,
             attention: Double = ATTENTION_SECONDS,
             worst: Double = WORST_SECONDS,
-        ): Pair<TimingLevel, Double>? {
-            if (offsets.size < minTaps) return null
+        ): Pair<TimingLevel, Double> {
             val m = median(offsets)
             // The median of n taps scatters about 1.25 spread / sqrt(n) by chance alone (from 3
             // taps; the median of one or two is their mean, spread / sqrt(n)).
