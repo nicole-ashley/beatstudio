@@ -254,7 +254,7 @@ class PlayerScreenTest {
 
     @Test
     fun issuesAreCountedAndVisited() = screenTest {
-        val vm = player()
+        val vm = player(fake.files.put("Charts/five.chart", TestCharts.FIVE_STAGES.encodeToByteArray()))
         vm.selectTool(EditTool.Tap)
         vm.editTap(1.0, vm.position(10.0))
         waitFor { shows("⚠ 1 issue") }

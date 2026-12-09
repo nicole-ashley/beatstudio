@@ -28,4 +28,13 @@ object TestCharts {
   960 = N 0 0
 }
 """
+
+    /**
+     * [BASIC] with all five stages (the most a chart can have), so notes after the last stage end
+     * stay there in the export and the chart check reports them.
+     */
+    val FIVE_STAGES = BASIC.replace(
+        "  768 = E \"section stage1\"\n  1536 = E \"section stage2\"\n",
+        listOf(384, 768, 960, 1152, 1536).mapIndexed { i, tick -> "  $tick = E \"section stage${i + 1}\"\n" }.joinToString(""),
+    )
 }

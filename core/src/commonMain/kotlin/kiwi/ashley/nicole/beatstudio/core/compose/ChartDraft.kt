@@ -13,7 +13,7 @@ import kotlin.math.abs
  * perfect sizes, effects) can change; the ids come from [base].
  *
  * A new chart has no stage ends: it is one stage until stage ends are added (the export adds
- * one after the last note, see [SongExport.withFinalStage]). While it has none, [toChart] uses
+ * one on the last note, see [SongExport.withSongEnd]). While it has none, [toChart] uses
  * [difficulty]'s first-stage speed and perfect size from the start of the song, until
  * [materializeTimelines] makes them part of the draft (before editing them).
  */

@@ -103,7 +103,10 @@ class ChartCheckTest {
         assertEquals(listOf(IssueKind.DeluxeOnly, IssueKind.DeluxeOnly), kinds(chart(rail, diagonal)))
         assertEquals(emptyList<IssueKind>(), kinds(chart(rail, diagonal), deluxe = true))
         assertEquals(listOf(IssueKind.OutsideLanes), kinds(chart(Note.Tap(0.0, 4))))
-        assertEquals(listOf(IssueKind.AfterLastStage), kinds(chart(Note.Tap(0.0, 1), Note.Tap(9.0, 1), sections = listOf(8.0))))
+        // With fewer than 5 stages the export ends the song on the last note, so nothing is after it.
+        assertEquals(emptyList<IssueKind>(), kinds(chart(Note.Tap(0.0, 1), Note.Tap(9.0, 1), sections = listOf(8.0))))
+        val five = listOf(2.0, 4.0, 6.0, 7.0, 8.0)
+        assertEquals(listOf(IssueKind.AfterLastStage), kinds(chart(Note.Tap(0.0, 1), Note.Tap(9.0, 1), sections = five)))
     }
 
     @Test

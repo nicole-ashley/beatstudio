@@ -1,5 +1,6 @@
 package kiwi.ashley.nicole.beatstudio.core.moonscraper
 
+import kiwi.ashley.nicole.beatstudio.core.export.SongExport
 import kiwi.ashley.nicole.beatstudio.core.model.BeatstarChart
 import kiwi.ashley.nicole.beatstudio.core.model.Difficulty
 import kiwi.ashley.nicole.beatstudio.core.model.EffectEvent
@@ -112,7 +113,7 @@ object MoonscraperConverter {
         }
         sectionTicks.sort()
         if (sectionTicks.isEmpty()) error(null, "The chart has no sections. Add at least one in Moonscraper.")
-        if (sectionTicks.size > 5) error(null, "The chart has ${sectionTicks.size} sections; Beatstar supports at most 5.")
+        if (sectionTicks.size > SongExport.MAX_STAGES) error(null, "The chart has ${sectionTicks.size} sections; Beatstar supports at most ${SongExport.MAX_STAGES}.")
 
         val track = source.tracks[options.trackName]
         if (track == null) error(null, "No [${options.trackName}] track found")
