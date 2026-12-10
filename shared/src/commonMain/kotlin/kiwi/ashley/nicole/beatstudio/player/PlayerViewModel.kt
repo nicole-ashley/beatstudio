@@ -51,6 +51,8 @@ import kiwi.ashley.nicole.beatstudio.core.play.HapticKind
 import kiwi.ashley.nicole.beatstudio.core.audio.ClickSound
 import kiwi.ashley.nicole.beatstudio.core.audio.BeatAlign
 import kiwi.ashley.nicole.beatstudio.core.audio.PlaybackClock
+import kiwi.ashley.nicole.beatstudio.core.audio.Spread
+import kiwi.ashley.nicole.beatstudio.core.audio.SpreadTracker
 import kiwi.ashley.nicole.beatstudio.core.audio.ScrubAudio
 import kiwi.ashley.nicole.beatstudio.core.audio.TempoDetection
 import kiwi.ashley.nicole.beatstudio.core.audio.Waveform
@@ -180,6 +182,12 @@ class PlayerViewModel(private val platform: PlatformServices) : ViewModel() {
     var audioDelayMs by mutableIntStateOf(prefs.getInt(audioDelayKey(outputDevice), 0)); private set
     /** [outputDevice] has an audio delay set (by calibration or by hand). */
     var audioDelaySet by mutableStateOf(prefs.contains(audioDelayKey(outputDevice))); private set
+    /** Shows what the phone reports about audio sync over the track while it plays (see [syncReading]). */
+    var syncDiagnostics by mutableStateOf(prefs.getBoolean(PREF_SYNC_DIAGNOSTICS, false)); private set
+    /** How far the music player's position (as heard) is from the song clock, in ms. */
+    private val playerOffset = SpreadTracker()
+    /** When the sync diagnostics started again ([PlatformServices.nanoTime]). */
+    private var syncSinceNanos = 0L
     /** How late touches arrive after the beat they were meant for, in ms (see [tapNow]). For the whole app. */
     var tapDelayMs by mutableIntStateOf(prefs.getInt(PREF_TAP_DELAY, 0)); private set
     /** Bumped on every chart edit, so undo buttons and counts refresh. */
@@ -527,6 +535,40 @@ class PlayerViewModel(private val platform: PlatformServices) : ViewModel() {
         prefs.edit { putBoolean(PREF_VIBRATE_NOTES, value) }
     }
 
+    fun changeSyncDiagnostics(value: Boolean) {
+        syncDiagnostics = value
+        restartSyncDiagnostics()
+        prefs.edit { putBoolean(PREF_SYNC_DIAGNOSTICS, value) }
+    }
+
+    /**
+     * What the sync diagnostics show, or null when they are off: since when they ran, the output
+     * delay the phone reports, and how far the player's position is from the song clock (once
+     * the clock has settled on the music, [SYNC_SETTLE_NANOS] after a start or a seek).
+     */
+    fun syncReading(): SyncReading? {
+        if (!syncDiagnostics) return null
+        return SyncReading(
+            seconds = ((platform.nanoTime() - syncSinceNanos) / 1_000_000_000L).toInt(),
+            outputDelayMs = clicks?.outputDelay?.spread,
+            playerOffsetMs = playerOffset.spread,
+            audioDelayMs = audioDelayMs,
+        )
+    }
+
+    /** The music started again or the song clock moved: what was measured before does not apply. */
+    private fun restartSyncDiagnostics() {
+        syncSinceNanos = platform.nanoTime()
+        playerOffset.reset()
+        clicks?.outputDelay?.reset()
+    }
+
+    private fun measureSync() {
+        val p = player ?: return
+        if (!syncDiagnostics || !isPlaying || platform.nanoTime() - syncSinceNanos < SYNC_SETTLE_NANOS) return
+        playerOffset.add(heardMs(p) - clock.now() * 1000)
+    }
+
     fun changeScrubSound(value: Boolean) {
         scrubSound = value
         if (!value) scrubber?.stop()
@@ -603,7 +645,10 @@ class PlayerViewModel(private val platform: PlatformServices) : ViewModel() {
 
     private fun openPlayer(uri: DocRef): SongPlayer = platform.songPlayer.open(uri) {
         // The music stops while it buffers: the song clock waits for it to be heard again.
-        if (isPlaying) clock.seek(clock.now())
+        if (isPlaying) {
+            clock.seek(clock.now())
+            restartSyncDiagnostics()
+        }
     }
 
     /** Starts judging again from the current position, without moving the music. */
@@ -725,6 +770,7 @@ class PlayerViewModel(private val platform: PlatformServices) : ViewModel() {
         listenStart = songSeconds
         player?.play()
         clock.start()
+        restartSyncDiagnostics()
         isPlaying = true
     }
 
@@ -815,6 +861,7 @@ class PlayerViewModel(private val platform: PlatformServices) : ViewModel() {
         player?.seekTo((s * 1000).toLong())
         pendingSeek = false
         clock.seek(s)
+        restartSyncDiagnostics()
         songSeconds = s
         lastFrameSeconds = s
         // Judging restarts from the new position.
@@ -829,6 +876,7 @@ class PlayerViewModel(private val platform: PlatformServices) : ViewModel() {
         rate = newRate
         clock.rate = newRate
         player?.setRate(newRate)
+        restartSyncDiagnostics()
     }
 
     fun changeScrollScale(value: Double) {
@@ -886,6 +934,7 @@ class PlayerViewModel(private val platform: PlatformServices) : ViewModel() {
             collectTimings()
         }
         if (isPlaying) playCues(lastFrameSeconds, t)
+        measureSync()
         scheduleCues(t)
         lastFrameSeconds = t
         val pf = playfield
@@ -919,7 +968,7 @@ class PlayerViewModel(private val platform: PlatformServices) : ViewModel() {
 
     /** The click player and the buzzer, made once and shared by the song and the calibration. */
     private fun ensureCuePlayers(): CueScheduler {
-        val c = clicks ?: ClickPlayer(platform.pcmOut).also { clicks = it }
+        val c = clicks ?: ClickPlayer(platform.pcmOut, platform.nanoTime).also { clicks = it }
         val b = buzzer ?: platform.haptics().also { buzzer = it }
         return cueScheduler ?: CueScheduler(c, b, platform.nanoTime).also { cueScheduler = it }
     }
@@ -1278,6 +1327,7 @@ class PlayerViewModel(private val platform: PlatformServices) : ViewModel() {
         if (ms != audioDelayMs) clearTimings()
         audioDelayMs = ms
         clock.resettle()
+        restartSyncDiagnostics()
     }
 
     /** Another output device: its own audio delay. */
@@ -2081,6 +2131,9 @@ class PlayerViewModel(private val platform: PlatformServices) : ViewModel() {
         const val PLACEHOLDER_BPM = 120.0
         // A new key: the old setting compensated a delay that the click player now handles itself.
         private const val PREF_SCRUB_SOUND = "scrubSound"
+        private const val PREF_SYNC_DIAGNOSTICS = "syncDiagnostics"
+        /** The song clock follows the music for about this long after a start or a seek (see [PlaybackClock]). */
+        private const val SYNC_SETTLE_NANOS = 4_000_000_000L
         private const val PREF_VIBRATE_METRONOME = "vibrateMetronome"
         private const val PREF_VIBRATE_NOTES = "vibrateNotes"
         /** Followed by the output device's key (see [AudioDevice.key]). */
@@ -2112,3 +2165,11 @@ class PlayerViewModel(private val platform: PlatformServices) : ViewModel() {
         player = null
     }
 }
+
+/** What the sync diagnostics show (see [PlayerViewModel.syncReading]); spreads in ms, null until measured. */
+data class SyncReading(
+    val seconds: Int,
+    val outputDelayMs: Spread?,
+    val playerOffsetMs: Spread?,
+    val audioDelayMs: Int,
+)

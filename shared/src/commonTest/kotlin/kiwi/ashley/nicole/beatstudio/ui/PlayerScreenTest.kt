@@ -300,6 +300,29 @@ class PlayerScreenTest {
     }
 
     @Test
+    fun syncDiagnosticsShowOverTheTrack() = screenTest {
+        val vm = player()
+        frame()
+        assertFalse(shows("Audio delay: 0 ms"))
+        vm.changeSyncDiagnostics(true)
+        frame()
+        assertTrue(shows("Output delay: –"))
+        assertTrue(shows("Player − track: –"))
+        assertTrue(shows("Audio delay: 0 ms"))
+        // The click output says each chunk is heard 150 ms after it is rendered, for over a second.
+        val clicks = fake.pcmOut.opened.single { it.spec.timed }
+        clicks.heardAtNanos = fake.nanos + 150_000_000L
+        clicks.pump(1)
+        fake.nanos += 1_000_000_000L
+        clicks.heardAtNanos = fake.nanos + 150_000_000L
+        clicks.pump(1)
+        vm.keepDrawing()
+        frame()
+        assertTrue(shows("Sync diagnostics, 1 s"))
+        assertTrue(shows("Output delay: 150.0 ms (150.0 to 150.0)"))
+    }
+
+    @Test
     fun lateRecordedTapsCanBeCorrected() = screenTest {
         val vm = player()
         click("Record")

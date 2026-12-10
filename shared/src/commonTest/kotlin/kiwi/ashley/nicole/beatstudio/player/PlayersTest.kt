@@ -14,7 +14,7 @@ class PlayersTest {
 
     @Test
     fun clickPlayerPlaysAClickAtItsTime() {
-        val player = ClickPlayer(factory)
+        val player = ClickPlayer(factory) { 0L }
         val out = factory.opened.single()
         assertTrue(out.spec.timed)
         assertEquals(null, out.spec.keepRunningChunks)
@@ -32,7 +32,7 @@ class PlayersTest {
 
     @Test
     fun clickPlayerDropsCancelledClicks() {
-        val player = ClickPlayer(factory)
+        val player = ClickPlayer(factory) { 0L }
         val out = factory.opened.single()
         player.schedule(50_000_000L, ClickSound.Tick)
         player.cancelScheduled()
@@ -41,7 +41,7 @@ class PlayersTest {
 
     @Test
     fun clickPlayerPlaysATouchAtOnce() {
-        val player = ClickPlayer(factory)
+        val player = ClickPlayer(factory) { 0L }
         val out = factory.opened.single()
         out.heardAtNanos = 1_000_000_000L
         player.play(ClickSound.Tick)

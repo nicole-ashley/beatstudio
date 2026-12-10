@@ -2,6 +2,7 @@ package kiwi.ashley.nicole.beatstudio.player
 
 import kiwi.ashley.nicole.beatstudio.core.audio.ClickMixer
 import kiwi.ashley.nicole.beatstudio.core.audio.ClickSound
+import kiwi.ashley.nicole.beatstudio.core.audio.OutputDelayMeter
 import kiwi.ashley.nicole.beatstudio.core.play.ClickOutput
 import kiwi.ashley.nicole.beatstudio.platform.PcmOutFactory
 import kiwi.ashley.nicole.beatstudio.platform.PcmSource
@@ -13,16 +14,23 @@ import kiwi.ashley.nicole.beatstudio.platform.PcmSpec
  * output says when each chunk will be heard, so a click lands at its time whatever the phone's
  * output delay, as long as it is scheduled further ahead than that delay. The music is timed the
  * same way, so clicks scheduled on the song clock line up with it.
+ *
+ * The output runs all the time, so [outputDelay] follows the output delay the phone reports
+ * ([nanoTime] is the platform's clock).
  */
-class ClickPlayer(pcmOut: PcmOutFactory) : ClickOutput {
+class ClickPlayer(pcmOut: PcmOutFactory, private val nanoTime: () -> Long) : ClickOutput {
     private val mixer = ClickMixer()
+    val outputDelay = OutputDelayMeter()
 
     private val out = pcmOut.open(
         PcmSpec(sampleRate = mixer.sampleRate, chunkFrames = mixer.chunkFrames, timed = true),
         object : PcmSource {
             override val idle: Boolean get() = false
 
-            override fun render(out: ShortArray, heardAtNanos: Long) = mixer.mix(heardAtNanos, out)
+            override fun render(out: ShortArray, heardAtNanos: Long) {
+                outputDelay.record(nanoTime(), heardAtNanos)
+                mixer.mix(heardAtNanos, out)
+            }
         },
     )
 

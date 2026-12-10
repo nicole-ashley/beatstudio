@@ -50,6 +50,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.Canvas
 import androidx.compose.material3.Slider
 import androidx.compose.ui.geometry.Offset
+import kiwi.ashley.nicole.beatstudio.core.audio.Spread
 import kiwi.ashley.nicole.beatstudio.core.audio.Waveform
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -91,6 +92,7 @@ import kiwi.ashley.nicole.beatstudio.core.play.TimingLevel
 import kiwi.ashley.nicole.beatstudio.core.play.TimingReport
 import kiwi.ashley.nicole.beatstudio.player.PlayMode
 import kiwi.ashley.nicole.beatstudio.player.PlayerViewModel
+import kiwi.ashley.nicole.beatstudio.player.SyncReading
 import kotlin.math.roundToInt
 
 @Composable
@@ -292,6 +294,7 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit, onExport: () -> Unit, 
                         TextButton(onClick = vm::applyMeasuredLateness) { Text("Correct") }
                     }
                 }
+                Scoped { if (vm.frame >= 0) vm.syncReading()?.let { SyncDiagnostics(it, Modifier.align(Alignment.TopStart)) } }
                 if (vm.mode == PlayMode.Test) vm.session?.let { s -> Scoped {
                     if (vm.frame >= 0) {
                         Column(
@@ -867,6 +870,7 @@ private fun EditorSettings(vm: PlayerViewModel, onCalibrate: () -> Unit) {
             }
         }
         AudioDelaySetting(vm, onCalibrate)
+        FilterChip(selected = vm.syncDiagnostics, onClick = { vm.changeSyncDiagnostics(!vm.syncDiagnostics) }, label = { Text("Sync diagnostics") })
         Text("Tap delay: ${vm.tapDelayMs} ms", style = MaterialTheme.typography.labelLarge)
         DelaySlider(vm.tapDelayMs, PlayerViewModel.TAP_DELAY_RANGE, vm::changeTapDelay)
         // Each cue can be heard, felt, both, or neither.
@@ -1082,3 +1086,21 @@ internal fun CoverPreview(uri: DocRef, modifier: Modifier) {
 /** Its own recomposition scope: state read inside [content] recomposes only [content]. */
 @Composable
 private fun Scoped(content: @Composable () -> Unit) = content()
+
+/**
+ * Sync diagnostics over the track: the output delay the phone reports and how far the music
+ * player's position is from the track, each now and its lowest and highest since the music started.
+ */
+@Composable
+private fun SyncDiagnostics(r: SyncReading, modifier: Modifier) {
+    fun ms(v: Double, signed: Boolean) = (if (signed && v > 0) "+" else "") + fixed(v, 1)
+    fun line(label: String, s: Spread?, signed: Boolean) =
+        "$label: " + (s?.let { "${ms(it.now, signed)} ms (${ms(it.low, signed)} to ${ms(it.high, signed)})" } ?: "–")
+    Column(modifier.padding(8.dp).background(PANEL, RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 6.dp)) {
+        val style = MaterialTheme.typography.bodySmall
+        Text("Sync diagnostics, ${r.seconds} s", style = style)
+        Text(line("Output delay", r.outputDelayMs, signed = false), style = style)
+        Text(line("Player − track", r.playerOffsetMs, signed = true), style = style)
+        Text("Audio delay: ${r.audioDelayMs} ms", style = style)
+    }
+}
