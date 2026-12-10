@@ -181,6 +181,8 @@ class SettingsScreensTest {
         click("Vibration", index = 1)
         click("Scrub sound")
         assertEquals(before.map { !it }, listOf(vm.metronome, vm.vibrateMetronome, vm.hitSounds, vm.vibrateNotes, vm.scrubSound))
+        click("Sync diagnostics")
+        assertTrue(vm.syncDiagnostics)
         click("Calibrate")
         clickIcon("Back")
         assertEquals(1, calls.calibrate)
