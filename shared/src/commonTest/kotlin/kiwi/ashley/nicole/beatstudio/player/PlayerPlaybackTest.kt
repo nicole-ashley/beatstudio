@@ -296,6 +296,29 @@ class PlayerPlaybackTest {
     }
 
     @Test
+    fun syncDiagnosticsMeasureOnceTheClockHasSettled() = viewModelTest {
+        val vm = make { PlayerViewModel(fake.services) }
+        with(songs) { vm.openAndStart() }
+        assertNull(vm.syncReading())
+        vm.changeSyncDiagnostics(true)
+        vm.togglePlay()
+        vm.onFrame()
+        // The clock is still settling on the music.
+        assertNull(vm.syncReading()!!.playerOffsetMs)
+        fake.nanos += 5_000_000_000L
+        vm.onFrame()
+        val r = vm.syncReading()!!
+        assertEquals(5, r.seconds)
+        assertNotNull(r.playerOffsetMs)
+        assertEquals(vm.audioDelayMs, r.audioDelayMs)
+        // A seek starts again.
+        vm.seekTo(1.0)
+        assertNull(vm.syncReading()!!.playerOffsetMs)
+        vm.changeSyncDiagnostics(false)
+        assertNull(vm.syncReading())
+    }
+
+    @Test
     fun playToggles() = viewModelTest {
         val vm = make { PlayerViewModel(fake.services) }
         with(songs) { vm.openAndStart() }
