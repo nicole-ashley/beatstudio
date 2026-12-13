@@ -34,17 +34,18 @@ interface EditView {
  * Every method that changes the chart returns true, so the caller can redraw.
  *
  * A touch is either a [tap] (the finger lifts without moving), a [longPress], or a drag. A
- * drag that starts on a note that can be selected (or on the selected marker with the mark
- * tool) moves it: [press] returns true, then [drag] and [release]. Any other drag scrolls the
- * track, which the caller handles.
+ * drag that starts on a selected note (or on the selected marker with the mark tool) moves it:
+ * [press] returns true, then [drag] and [release]. Any other drag, including one that starts
+ * on a note that is not selected, scrolls the track, which the caller handles. So a track full
+ * of notes still scrolls: tap a note to select it before dragging it.
  *
  * Selecting and moving go together: whatever a tool lets you select, it lets you drag (and
  * reshape, for a hold's end or a rail's points), and a tool that cannot move notes keeps
  * nothing selected. So the erase tool clears the selection, and the hold and rail tools clear
  * it once a new note is under way (they need those taps for the new note).
  *
- * - [EditTool.Select]: tap a note to select it, drag it to move it (on the grid and across
- *   lanes). On the selected note, drag the end of a hold to change its length, or a rail point
+ * - [EditTool.Select]: tap a note to select it, then drag it to move it (on the grid and
+ *   across lanes). On the selected note, drag the end of a hold to change its length, or a rail point
  *   to move it (touching a point also selects it, see [selectedPoint]). Tap an empty spot to
  *   clear the selection. A long press starts a multi-selection (see [multiSelect]).
  *   To take a whole section of the song (a chorus, say), [selectStage] selects the stage at
@@ -59,9 +60,9 @@ interface EditView {
  * - [EditTool.Erase]: tap a note to delete it.
  *
  * With the tap, hold and rail tools, a new note is selected, so its swipe and size can be set
- * right away, and it can be dragged into place. With the tap and hold tools, touching an
- * existing note selects it and a drag moves it; the rail tool moves only the selected note
- * (its taps on other notes place rail points).
+ * right away, and it can be dragged into place. With the tap and hold tools, tapping an
+ * existing note selects it; the rail tool selects only the rails it makes (its taps on other
+ * notes place rail points).
  */
 class ChartEditor(
     private val draft: ChartDraft,
@@ -190,7 +191,6 @@ class ChartEditor(
      */
     fun press(laneX: Double, position: Double, view: EditView): Boolean {
         cancel()
-        selectionBeforePress = null
         when (tool) {
             EditTool.Select, EditTool.Tap -> Unit
             // Once a hold or rail is under way, its taps place it instead.
@@ -223,12 +223,9 @@ class ChartEditor(
             }
             else -> Unit
         }
+        // Only the selected note moves: a drag from any other note scrolls.
         val hit = view.noteAt(laneX, position) ?: return false
-        // The rail tool selects only the rails it makes; a tap on another note is a rail point.
-        if (tool == EditTool.Rail && hit != selected) return false
-        // The touch may turn out to be a long press, which builds on the selection from before it.
-        selectionBeforePress = selectionList
-        select(hit)
+        if (hit != selected) return false
         gesture = Moving(listOf(hit), beat(view, position), lane(laneX))
         return true
     }
@@ -312,23 +309,15 @@ class ChartEditor(
     }
 
     /**
-     * The selection before [press] selected the touched note, so a long press (which starts
-     * with a press) adds the note to what was selected instead of starting from that note.
-     */
-    private var selectionBeforePress: List<Note>? = null
-
-    /**
      * A long press: with the select tool, starts a multi-selection with the touched note (and
      * the note selected before, if any), or, in a multi-selection, adds the touched note or
      * takes it out. Afterwards taps add and remove notes until the selection is cleared.
      */
     fun longPress(laneX: Double, position: Double, view: EditView): Boolean {
         cancel()
-        val before = selectionBeforePress
-        selectionBeforePress = null
         if (tool != EditTool.Select) return false
         val hit = view.noteAt(laneX, position) ?: return false
-        val current = before ?: selectionList
+        val current = selectionList
         val next = when {
             !multiSelect -> if (hit in current) current else current + hit
             hit in current -> current - hit

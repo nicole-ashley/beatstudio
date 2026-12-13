@@ -140,6 +140,7 @@ class EditorTest {
         val tap = Note.Tap(1.0, 1)
         val (d, e) = editor(tap)
         val v = view(d)
+        e.tap(1.2, pos(1.05), v)
         assertTrue(e.press(1.2, pos(1.05), v))
         assertEquals(tap, e.selected)
         e.drag(2.2, pos(1.5), v)
@@ -165,6 +166,27 @@ class EditorTest {
         assertFalse(d.canUndo)
         e.tap(3.0, pos(3.0), v)
         assertNull(e.selected)
+    }
+
+    @Test
+    fun `a drag from a note that is not selected scrolls`() {
+        val a = Note.Tap(1.0, 1)
+        val b = Note.Tap(2.0, 2)
+        val (d, e) = editor(a, b)
+        val v = view(d)
+        assertFalse(e.press(1.0, pos(1.0), v))
+        assertNull(e.selected)
+        e.tap(1.0, pos(1.0), v)
+        assertFalse(e.press(2.0, pos(2.0), v)) // another note
+        assertEquals(a, e.selected)
+        e.tool = EditTool.Tap
+        assertFalse(e.press(2.0, pos(2.0), v))
+        assertTrue(e.press(1.0, pos(1.0), v))
+        e.longPress(1.0, pos(1.0), v) // with the tap tool, a long press does nothing
+        e.tool = EditTool.Select
+        e.longPress(1.0, pos(1.0), v)
+        assertFalse(e.press(2.0, pos(2.0), v)) // not in the multi-selection
+        assertFalse(d.canUndo)
     }
 
     @Test
@@ -237,6 +259,8 @@ class EditorTest {
         val (d, e) = editor(tap)
         val v = view(d)
         e.tool = EditTool.Tap
+        assertFalse(e.press(1.0, pos(1.0), v)) // not selected yet: a drag would scroll
+        e.tap(1.0, pos(1.0), v)
         assertTrue(e.press(1.0, pos(1.0), v))
         assertEquals(tap, e.selected)
         e.drag(2.0, pos(2.0), v)
@@ -308,7 +332,8 @@ class EditorTest {
     fun `a second finger cancels the drag`() {
         val tap = Note.Tap(1.0, 1)
         val (d, e) = editor(tap)
-        e.press(1.0, pos(1.0), view(d))
+        e.tap(1.0, pos(1.0), view(d))
+        assertTrue(e.press(1.0, pos(1.0), view(d)))
         e.drag(2.0, pos(2.0), view(d))
         e.cancel()
         assertFalse(e.release())
