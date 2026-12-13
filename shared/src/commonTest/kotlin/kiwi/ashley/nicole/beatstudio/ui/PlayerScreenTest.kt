@@ -451,6 +451,17 @@ class PlayerScreenTest {
         settle()
         assertTrue(vm.editor!!.multiSelect)
         assertEquals(1, vm.editor!!.selection.size)
+        // On a selected note, the drag it took is dropped and the note stays selected.
+        vm.editor!!.clearSelection()
+        ui.onRoot().performTouchInput { click(at) }
+        settle()
+        ui.onRoot().performTouchInput { down(at) }
+        ui.mainClock.advanceTimeBy(1000)
+        ui.onRoot().performTouchInput { up() }
+        settle()
+        assertTrue(vm.editor!!.multiSelect)
+        assertEquals(1, vm.editor!!.selection.size)
+        assertTrue(vm.editor!!.previews.isEmpty())
     }
 
     @Test
