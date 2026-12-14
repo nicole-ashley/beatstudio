@@ -150,12 +150,12 @@ class PlayerScreenTest {
         vm.changeDeluxe(true)
         frame()
         for ((tool, hint) in listOf(
-            EditTool.Tap to "Tap to add a tap. Drag a note to move it, elsewhere to scroll",
-            EditTool.Hold to "Tap where the hold starts, then where it ends. Drag a note to move it",
+            EditTool.Tap to "Tap to add a tap. Drag a selected note to move it, elsewhere to scroll",
+            EditTool.Hold to "Tap where the hold starts, then where it ends. Drag a selected note to move it",
             EditTool.Rail to "Tap each point of the rail, then Done. Drag the new rail to move it",
             EditTool.Mark to "Tap a line to edit it, or an empty spot to add a stage end, speed, perfect or effect",
             EditTool.Erase to "Tap a note to delete it",
-            EditTool.Select to "Tap a note to select it, drag it to move it, long press to select several. Drag elsewhere to scroll",
+            EditTool.Select to "Tap a note to select it, then drag it to move it. Long press to select several. Drag elsewhere to scroll",
         )) {
             click(tool.name)
             assertEquals(tool, vm.editTool)
@@ -416,16 +416,26 @@ class PlayerScreenTest {
     }
 
     @Test
-    fun aNoteIsDraggedToAnotherLane() = screenTest {
+    fun aSelectedNoteIsDraggedToAnotherLane() = screenTest {
         val vm = player()
         val at = noteOnScreen(vm, 1)
         val laneWidth = ui.onRoot().fetchSemanticsNode().size.width.toFloat() / vm.playfield!!.laneCount
-        ui.onRoot().performTouchInput {
+        fun dragAcross() = ui.onRoot().performTouchInput {
             down(at)
             moveBy(Offset(laneWidth, 0f))
             moveBy(Offset(laneWidth, 0f))
             up()
         }
+        // A note that is not selected stays put: the drag scrolls instead.
+        val before = vm.playfield!!.chart.notes
+        dragAcross()
+        settle()
+        assertNull(vm.editor!!.selected)
+        assertEquals(before, vm.playfield!!.chart.notes)
+        ui.onRoot().performTouchInput { click(at) }
+        settle()
+        assertEquals(1, vm.editor!!.selected!!.lane)
+        dragAcross()
         settle()
         assertEquals(3, vm.editor!!.selected!!.lane)
         assertEquals(4, vm.playfield!!.chart.notes.size)
@@ -441,6 +451,17 @@ class PlayerScreenTest {
         settle()
         assertTrue(vm.editor!!.multiSelect)
         assertEquals(1, vm.editor!!.selection.size)
+        // On a selected note, the drag it took is dropped and the note stays selected.
+        vm.editor!!.clearSelection()
+        ui.onRoot().performTouchInput { click(at) }
+        settle()
+        ui.onRoot().performTouchInput { down(at) }
+        ui.mainClock.advanceTimeBy(1000)
+        ui.onRoot().performTouchInput { up() }
+        settle()
+        assertTrue(vm.editor!!.multiSelect)
+        assertEquals(1, vm.editor!!.selection.size)
+        assertTrue(vm.editor!!.previews.isEmpty())
     }
 
     @Test
